@@ -2,9 +2,10 @@
 //   bt.h      — Bluetooth: pairing with a code, bonding, the link (a HID media remote)
 //   display.h — the panel and drawing (bands in the internal memory); touch.h — taps, drags, a palm
 //   clock.h   — the time (the PCF85063 chip keeps it); power.h — the battery; settings.h — what the user set
-//   i2c.h     — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps and freezes, in the log
-// The screens: the clock face (Home); pulled down from the top edge — the shade with a tile for each kind of setting;
-// a tile opens its window: Display, Bluetooth, Clock (> Date), System. A window's title goes back to the shade.
+//   button.h  — the side button; i2c.h — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps, freezes
+// The screens: the clock face (Home) and the windows (Settings and its Display, Bluetooth, Clock > Date, System); a
+// window's title goes back. Over any of them, two sheets: the notifications, pulled down from the top edge, and the apps,
+// pulled up from the bottom one. The side button: to the face; on the face — the screen off; off — on again.
 // Pairing takes the Home screen while it lasts (its code wakes the screen).
 // The screen sleeps after the set time without a touch (not while pairing), or at once under a palm; a tap wakes it
 // (that tap presses nothing).
@@ -17,16 +18,17 @@
 #include "clock.h"
 #include "power.h"
 #include "bt.h"
+#include "button.h"
 
 #define PIN_MOTOR 18
 #define ARM_MS 3000     // a second tap within this does what the first one only armed
-#define EDGE_Y 60       // a tap above this opens the shade
-#define PULL_Y 100      // a drag that begins above this pulls the shade (the first report may come late, and lower)
-#define PULL_FAST_Y (LCD_H / 3)  // ... or above this, if it goes down fast
+#define EDGE_Y 60       // a tap above this on the face opens the notifications
+#define PULL_Y 100      // a drag that begins this near an edge pulls its sheet (the first report may come late, further in)
+#define PULL_FAST_Y (LCD_H / 3)  // ... or this near, if it goes fast
 #define FADE_MS 200     // the screen goes dark
-#define FIRMWARE "step 05"
+#define FIRMWARE "step 06"
 
-enum View { HOME, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM };
+enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM };
 static View view = HOME;
 static bool redraw = true;
 enum { AWAKE, FADING, ASLEEP, WAKING };
@@ -36,11 +38,13 @@ static uint32_t active_ms;     // the last touch (or what woke the screen)
 static uint32_t armed_ms;      // a two-tap button armed (0: none)
 static int armed_what;
 
-// The shade: how far it is pulled down (0 closed .. LCD_H open), where it is going, a finger dragging it
-static float shade = 0, shade_to = 0;
-enum { DRAG_NONE, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE };  // MAYBE: from the top third, not known yet whether it is fast
+// The sheets over the view: how far each is out (0 closed .. LCD_H open) and where it goes when no finger drags it
+struct Sheet { float at, to; };
+static Sheet notes, apps;      // the notifications (from the top; over the apps too), the apps (from the bottom)
+enum { DRAG_NONE, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE };  // MAYBE: further from the edge, not known yet whether it is fast
 static int drag = DRAG_NONE;
-static bool drag_on;           // it moved past TAP_SLOP: the shade follows (till then it may be a tap)
+static Sheet *drag_sheet;      // whose drag it is
+static bool drag_on;           // it moved past TAP_SLOP: the sheet follows (till then it may be a tap)
 static TouchEv drag_0;         // where and when it began
 
 static uint32_t buzz_ms, buzz_len;  // the vibration: since when (0: off), how long
@@ -54,11 +58,16 @@ static void save() {  // (the flash: the log says if it takes long)
   mark(was);
 }
 static void go(View v) { view = v, armed_ms = 0, redraw = true; }
-static void shade_set(float to, bool at_once = false) {
-  shade_to = to;
-  if (at_once) shade = to;
+static bool dragged(const Sheet &h) { return drag != DRAG_NONE && drag_on && drag_sheet == &h; }
+static bool out(const Sheet &h) { return h.at > 0.5f || h.to > 0; }  // (seen, or about to be)
+static bool open_all(const Sheet &h) { return h.at > LCD_H - 1; }
+static void sheet_set(Sheet &h, float to, bool at_once = false) {
+  h.to = to;
+  if (at_once) h.at = to;
   redraw = true;
 }
+static void drag_cancel() { drag = DRAG_NONE, redraw = true; }  // (the sheet goes back to where it was: its `to`)
+static void face_now() { drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), go(HOME); }
 static bool armed(int what) { return armed_ms && armed_what == what; }
 static bool arm(int what) {  // true on the second tap
   if (armed(what)) return armed_ms = 0, true;
@@ -66,6 +75,7 @@ static bool arm(int what) {  // true on the second tap
   return false;
 }
 static bool pairing_shown() { return st == PAIRING || st == CONFIRM || st == FAILED; }
+static bool pairing_here() { return view == HOME && pairing_shown(); }  // (it is answered first: no sheets over it)
 
 // ---------- Drawing: the parts ----------
 #define BG 0x000000
@@ -88,9 +98,9 @@ static void chevron(int x, int y, bool left, uint32_t c) {
   const int d = left ? 1 : -1;
   stroke(x + 6 * d, y - 11, x - 5 * d, y, 2.5f, c), stroke(x - 5 * d, y, x + 6 * d, y + 11, 2.5f, c);
 }
-static void header(const char *s) {  // a window's title; tapping it goes back
-  chevron(62, 72, true, INK);
-  text(f_mid, s, LCD_W / 2, 72, INK);
+static void header(const char *s, int dy = 0) {  // a window's title; tapping it goes back
+  chevron(62, 72 + dy, true, INK);
+  text(f_mid, s, LCD_W / 2, 72 + dy, INK);
 }
 static void toggle(int xr, int y, bool on) {  // a switch, its right edge at xr
   rrect(xr - 64, y - 18, 64, 36, 18, on ? ACC : OFFC);
@@ -141,6 +151,13 @@ static void icon_clock(int x, int y, uint32_t c, uint32_t bg) {
 static void icon_battery(int x, int y, int pct, uint32_t c, uint32_t bg) {
   rrect(x - 15, y - 9, 28, 18, 4, c), rrect(x - 13, y - 7, 24, 14, 3, bg), rrect(x + 13, y - 4, 3, 8, 1, c);
   if (pct > 0) rrect(x - 11, y - 5, max(2, 20 * pct / 100), 10, 2, pct <= 15 ? BAD : c);
+}
+static void icon_gear(int x, int y, uint32_t c, uint32_t bg) {
+  for (int i = 0; i < 8; i++) {
+    const float a = i * (float)PI / 4;
+    stroke(x, y, x + cosf(a) * 13, y + sinf(a) * 13, 3, c);
+  }
+  circle(x, y, 11, c), circle(x, y, 5, bg);
 }
 
 // ---------- The screens ----------
@@ -219,12 +236,12 @@ static const char *bt_word() {
   }
 }
 
-// The shade's tiles: 2 x 2 (x, y: the top left, with the shade open)
+// The Settings window's tiles: 2 x 2 (x, y: the top left)
 #define TILE_W 169
 #define TILE_H 140
 static const int TILE_X[2] = {X0, X0 + TILE_W + 16}, TILE_Y[2] = {120, 276};
-static void tile(int k, int dy, const char *title, const char *value, bool on) {
-  const int x = TILE_X[k % 2], y = TILE_Y[k / 2] + dy;
+static void tile(int k, const char *title, const char *value, bool on) {
+  const int x = TILE_X[k % 2], y = TILE_Y[k / 2];
   const uint32_t bg = on ? 0x1E3358 : PANE;
   rrect(x, y, TILE_W, TILE_H, 30, bg);
   const int ix = x + 38, iy = y + 40;
@@ -237,20 +254,60 @@ static void tile(int k, int dy, const char *title, const char *value, bool on) {
   text(f_tile, title, x + 20, y + 90, INK, LEFT);
   text(f_small, value, x + 20, y + 120, on ? ACC : DIM, LEFT);
 }
-static uint32_t prof[8];  // (the log: what the shade's frame spent its time on, µs)
-#define PROF(k, what) do { const uint32_t t_ = micros(); what; prof[k] += micros() - t_; } while (0)
-static void draw_shade() {
-  const int h = (int)shade, dy = h - LCD_H;  // (its content slides down with it)
-  PROF(0, rrect(0, -40, LCD_W, h + 40, 44, SHADE_BG));
+static void draw_settings_w() {
+  header("Settings");
+  char b[8];
+  battery_text(b, sizeof b);
+  tile(0, "Display", BRIGHT_S[set.bright], false);
+  tile(1, "Bluetooth", bt_word(), st == CONNECTED);
+  tile(2, "Clock", set.h24 ? "24 hours" : "12 hours", false);
+  tile(3, "System", b, false);
+}
+
+// The notifications: none yet (step 08)
+static void draw_notes() {
+  const int h = (int)notes.at, dy = h - LCD_H;  // (its content slides down with it)
+  if (open_all(notes)) fill(SHADE_BG);
+  else rrect(0, -48, LCD_W, h + 48, 44, SHADE_BG);
   char s[24], b[8];
   time_text(s, sizeof s, f_now);
   battery_text(b, sizeof b);
-  PROF(1, text(f_mid, s, X0 + 40, 70 + dy, INK, LEFT); text(f_small, b, X0 + RW - 40, 70 + dy, bat_charging ? OK : DIM, RIGHT));
-  PROF(2, tile(0, dy, "Display", BRIGHT_S[set.bright], false));
-  PROF(3, tile(1, dy, "Bluetooth", bt_word(), st == CONNECTED));
-  PROF(4, tile(2, dy, "Clock", set.h24 ? "24 hours" : "12 hours", false));
-  PROF(5, tile(3, dy, "System", b, false));
-  PROF(6, rrect(LCD_W / 2 - 30, h - 26, 60, 6, 3, OFFC));  // the handle
+  text(f_mid, s, X0 + 40, 70 + dy, INK, LEFT), text(f_small, b, X0 + RW - 40, 70 + dy, bat_charging ? OK : DIM, RIGHT);
+  text(f_mid, "No notifications", LCD_W / 2, LCD_H / 2 + dy, DIM);
+  rrect(LCD_W / 2 - 30, h - 26, 60, 6, 3, OFFC);  // the handle
+}
+
+// The apps: a grid, 2 in a row. One more app is one more line here (its name APP_NAME_W wide at most, in f_tile)
+struct App {
+  const char *name;
+  void (*icon)(int x, int y, uint32_t c, uint32_t bg);
+  View view;  // what its tile opens
+};
+static const App APPS[] = {
+    {"Settings", icon_gear, W_SETTINGS},
+};
+#define APP_N ((int)(sizeof APPS / sizeof APPS[0]))
+#define APP_H 110
+#define APP_NAME_W (TILE_W - 40)
+static_assert(APP_N <= 6, "the grid shows 3 rows: more apps need it to scroll");  // (lower: past the glass's corners)
+static int app_x(int i) { return TILE_X[i % 2]; }
+static int app_y(int i) { return 112 + i / 2 * (APP_H + 13); }
+static int app_at(int x, int y) {  // the tile there, -1: none
+  for (int i = 0; i < APP_N; i++)
+    if (x >= app_x(i) && x < app_x(i) + TILE_W && y >= app_y(i) && y < app_y(i) + APP_H) return i;
+  return -1;
+}
+static void draw_apps() {
+  const int top = LCD_H - (int)apps.at;
+  if (open_all(apps)) fill(SHADE_BG);
+  else rrect(0, top, LCD_W, LCD_H - top + 48, 44, SHADE_BG);
+  header("Apps", top);
+  for (int i = 0; i < APP_N; i++) {
+    const int x = app_x(i), y = app_y(i) + top;
+    rrect(x, y, TILE_W, APP_H, 30, PANE);
+    APPS[i].icon(x + 38, y + 36, INK, PANE);
+    text(f_tile, APPS[i].name, x + 20, y + 82, INK, LEFT);
+  }
 }
 
 static void draw_display_w() {
@@ -309,15 +366,10 @@ static void draw_system_w() {
   button(445, armed(3) ? "Tap again" : "Restart", armed(3) ? BAD : PANE, armed(3) ? 0x000000 : BAD);
 }
 
-static void paint() {  // one band (display.h: lcd_frame) — draws only
-  PROF(7, fill(BG));
+static void paint_view() {
   switch (view) {
-    case HOME:
-      // (a band the shade covers wholly: no face under it — the open shade alone, its drags ~twice as fast)
-      if (pairing_shown()) draw_pairing();
-      else if (clip1 > shade - 44) draw_face();
-      if (shade > 0.5f) draw_shade();
-      break;
+    case HOME: pairing_shown() ? draw_pairing() : draw_face(); break;
+    case W_SETTINGS: draw_settings_w(); break;
     case W_DISPLAY: draw_display_w(); break;
     case W_BT: draw_bt_w(); break;
     case W_CLOCK: draw_clock_w(); break;
@@ -325,16 +377,22 @@ static void paint() {  // one band (display.h: lcd_frame) — draws only
     case W_SYSTEM: draw_system_w(); break;
   }
 }
+static void paint() {  // one band (display.h: lcd_frame) — draws only
+  // (what a sheet covers wholly in this band is not drawn under it: 44 — its round corners)
+  const bool by_notes = open_all(notes) || clip1 <= notes.at - 44;
+  const bool by_apps = open_all(apps) || clip0 >= LCD_H - apps.at + 44;
+  if (!by_notes) {
+    if (!by_apps) fill(BG), paint_view();
+    if (apps.at > 0.5f) draw_apps();
+  }
+  if (notes.at > 0.5f) draw_notes();
+}
 static void draw() {
   const Stage was = mark(S_DRAW);
   const uint32_t t0 = micros();
   f_bonds = bonds(), f_left = max(0, (int)(pair_until - millis()) / 1000), f_now = clock_now();
-  memset(prof, 0, sizeof prof);
   lcd_frame(paint);
-  if (shade > LCD_H - 1 && drag == DRAG_NONE)
-    Serial.printf("shade: panel %lu, top %lu, tiles %lu %lu %lu %lu, handle %lu, fill %lu (us)\n", prof[0], prof[1], prof[2],
-                  prof[3], prof[4], prof[5], prof[6], prof[7]);
-  if (drag == DRAG_NONE && shade == shade_to)  // (not every frame of a drag)
+  if (drag == DRAG_NONE && notes.at == notes.to && apps.at == apps.to)  // (not every frame of a drag)
     Serial.printf("frame: %02d:%02d:%02d, %lu ms (drawing %lu, waiting for the bus %lu, for TE %lu; %lu bands sent)\n",
                   f_now.tm_hour, f_now.tm_min, f_now.tm_sec, (micros() - t0) / 1000, f_paint_us / 1000, f_wait_us / 1000,
                   f_te_us / 1000, f_sent);
@@ -357,18 +415,17 @@ static void time_step(int field, int d) {  // the clock: 0 hour, 1 minute, 2 day
 }
 static int step_dir(int x) { return x < 190 ? 0 : x < 292 ? -1 : 1; }  // (the controls' left half: minus; right: plus)
 
+static void tap_notes(int, int y) {
+  if (open_all(notes) && y > 430) sheet_set(notes, 0);  // (the handle: close)
+}
+static void tap_apps(int x, int y) {
+  if (!open_all(apps)) return;
+  if (y < 105) return sheet_set(apps, 0);  // (its title: back)
+  const int i = app_at(x, y);
+  if (i >= 0) sheet_set(apps, 0, true), go(APPS[i].view);
+}
 static void tap_home(int x, int y) {
-  if (shade > LCD_H - 1) {  // the shade open: its tiles
-    for (int k = 0; k < 4; k++)
-      if (x >= TILE_X[k % 2] && x < TILE_X[k % 2] + TILE_W && y >= TILE_Y[k / 2] && y < TILE_Y[k / 2] + TILE_H) {
-        static const View W[4] = {W_DISPLAY, W_BT, W_CLOCK, W_SYSTEM};
-        return go(W[k]);
-      }
-    if (y > 430) shade_set(0);  // (the handle: close)
-    return;
-  }
-  if (shade > 0.5f) return;
-  if (y < EDGE_Y && !pairing_shown()) return shade_set(LCD_H);  // (a tap on the top edge opens it too)
+  if (y < EDGE_Y && !pairing_shown()) return sheet_set(notes, LCD_H);  // (a tap on the top edge opens them too)
   switch (st) {
     case PAIRING:
       if (y > 395) bt_cancel_pair(), changed = true;
@@ -385,14 +442,22 @@ static void tap_home(int x, int y) {
 }
 static void on_tap(int x, int y) {
   Serial.printf("tap %d,%d\n", x, y);
+  if (out(notes)) return tap_notes(x, y);
+  if (out(apps)) return tap_apps(x, y);
   if (view != HOME && y < 105) {  // a window's title: back
-    if (view == W_DATE) return go(W_CLOCK);
-    shade_set(LCD_H, true);
-    return go(HOME);
+    if (view == W_SETTINGS) return sheet_set(apps, LCD_H, true), go(HOME);
+    return go(view == W_DATE ? W_CLOCK : W_SETTINGS);
   }
   switch (view) {
     case HOME:
       tap_home(x, y);
+      break;
+    case W_SETTINGS:
+      for (int k = 0; k < 4; k++)
+        if (x >= TILE_X[k % 2] && x < TILE_X[k % 2] + TILE_W && y >= TILE_Y[k / 2] && y < TILE_Y[k / 2] + TILE_H) {
+          static const View W[4] = {W_DISPLAY, W_BT, W_CLOCK, W_SYSTEM};
+          return go(W[k]);
+        }
       break;
     case W_DISPLAY:
       if (y > 140 && y < 200) set.bright = chip_at(x, 4), lcd_brightness(BRIGHT_V[set.bright]);
@@ -406,7 +471,7 @@ static void on_tap(int x, int y) {
       if (y > 105 && y < 175) bt_enable(!set.bt), changed = true;
       else if (!set.bt) break;
       else if (y > 305 && y < 385) {
-        if (!f_bonds || arm(1)) bt_pair(), changed = true, shade_set(0, true), go(HOME);
+        if (!f_bonds || arm(1)) bt_pair(), changed = true, face_now();
       } else if (y > 390 && y < 470 && f_bonds) {
         if (arm(2)) bt_forget(), changed = true;
       }
@@ -429,29 +494,49 @@ static void on_tap(int x, int y) {
   }
 }
 
-// ---------- Drags: the shade ----------
+// ---------- Drags: the sheets ----------
+// Whose a touch is, is settled where it begins, the same on every screen: near the top edge — the notifications', near
+// the bottom — the apps', a little further in — theirs too, if it goes fast and straight. A tap (TAP_SLOP) or a drag
+// mostly sideways (a slider's) is never a sheet's. An open sheet closes by a drag back from anywhere; over the open apps
+// the top edge is still the notifications'. A palm lets go of the sheet.
 static void drag_to(const TouchEv &e) {  // the finger is there now
-  const int dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
-  if (drag == DRAG_MAYBE && dy >= 24 && dy > 2 * abs(e.x - drag_0.x) && dy * 4 >= ms) drag = DRAG_OPEN;  // (250 px/s)
+  const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
+  const bool top = drag_sheet == &notes;
+  const int d = top ? dy : -dy;  // (the way it opens: +)
+  if (drag == DRAG_MAYBE && d >= 24 && d > 2 * abs(dx) && d * 4 >= ms) drag = DRAG_OPEN;  // (250 px/s)
   if (drag != DRAG_OPEN && drag != DRAG_CLOSE) return;
-  if (!drag_on && (drag == DRAG_OPEN ? dy : -dy) <= TAP_SLOP) return;
+  if (!drag_on) {
+    if (abs(dx) > 2 * TAP_SLOP && abs(dx) > abs(dy)) return (void)(drag = DRAG_NONE);
+    if ((drag == DRAG_OPEN ? d : -d) <= TAP_SLOP) return;
+  }
   drag_on = true;
-  const float to = constrain(drag == DRAG_OPEN ? e.y + 30 : LCD_H + dy, 0, LCD_H);
-  if (to != shade) shade_set(to, true);
+  const float at = constrain(drag == DRAG_OPEN ? (top ? e.y : LCD_H - e.y) + 30 : LCD_H + d, 0, LCD_H);
+  if (at != drag_sheet->at) drag_sheet->at = at, redraw = true;
 }
 static void on_touch(const TouchEv &e) {
-  const bool here = view == HOME && !pairing_shown();
-  if (e.type == T_DOWN && here) {
-    drag_0 = e, drag_on = false;
-    if (shade < 0.5f) drag = e.y < PULL_Y ? DRAG_OPEN : e.y < PULL_FAST_Y ? DRAG_MAYBE : DRAG_NONE;
-    else if (shade > LCD_H - 1) drag = DRAG_CLOSE;
+  if (e.type == T_DOWN) {
+    drag = DRAG_NONE, drag_0 = e, drag_on = false;
+    if (pairing_here()) return;
+    const int bottom = LCD_H - 1 - e.y;
+    auto take = [](Sheet &h, int how) { drag_sheet = &h, drag = how; };
+    if (notes.to > 0) take(notes, DRAG_CLOSE);
+    else if (e.y < PULL_Y) take(notes, DRAG_OPEN);
+    else if (apps.to > 0) take(apps, DRAG_CLOSE);
+    else if (bottom < PULL_Y) take(apps, DRAG_OPEN);
+    else if (e.y < PULL_FAST_Y) take(notes, DRAG_MAYBE);
+    else if (bottom < PULL_FAST_Y) take(apps, DRAG_MAYBE);
   } else if (e.type == T_UP) {
-    if (here && drag != DRAG_NONE && e.id == drag_0.id) {
+    if (drag != DRAG_NONE && e.id == drag_0.id) {
       drag_to(e);  // (a swipe may begin and end between two frames)
-      const int dy = e.y - drag_0.y;
-      const bool flick = dy >= 40 && dy * 2 >= (int)(e.ms - drag_0.ms);  // (500 px/s: opens however short)
-      if (drag_on && drag == DRAG_OPEN) shade_set(shade > LCD_H * 0.3f || flick ? LCD_H : 0);
-      else if (drag_on) shade_set(shade < LCD_H * 0.75f ? 0 : LCD_H);
+      if (dragged(*drag_sheet)) {
+        const int dy = e.y - drag_0.y, d = drag_sheet == &notes ? dy : -dy;
+        const bool fast = abs(d) * 2 >= (int)(e.ms - drag_0.ms);  // (500 px/s: a flick, however short)
+        const float at = drag_sheet->at;
+        const bool opens = drag == DRAG_OPEN ? at > LCD_H * 0.3f || (fast && d >= 40) : at >= LCD_H * 0.75f && !(fast && d <= -40);
+        sheet_set(*drag_sheet, opens ? LCD_H : 0);
+        Serial.printf("sheet: %s %s (from y %d, moved %d in %lu ms)\n", drag_sheet == &notes ? "notifications" : "apps",
+                      opens ? "open" : "closed", drag_0.y, dy, (unsigned long)(e.ms - drag_0.ms));
+      }
     }
     drag = DRAG_NONE;
   }
@@ -460,19 +545,31 @@ static void on_touch(const TouchEv &e) {
 // ---------- The screen's sleep ----------
 static void sleep_now() {  // a quick fade, then the panel off (screen_poll)
   if (screen != AWAKE) return;
-  screen = FADING, fade_ms = millis(), drag = DRAG_NONE;
+  screen = FADING, fade_ms = millis(), drag_cancel();
 }
 static void wake() {
   active_ms = millis();
   if (screen == FADING) screen = AWAKE, lcd_dim(lcd_level), redraw = true;  // (not dark yet)
   else if (screen == ASLEEP) screen = WAKING;
 }
+static void on_button() {
+  Serial.printf("button: pressed, the screen %s\n", screen == AWAKE ? "on" : screen == FADING ? "going off" : screen == ASLEEP ? "off" : "coming on");
+  if (screen != AWAKE) return wake();
+  active_ms = millis();
+  if (pairing_here()) {  // (it keeps the Home screen; the code waits for its answer)
+    if (st != CONFIRM) sleep_now();
+  } else if (view == HOME && notes.to == 0 && apps.to == 0 && !(drag != DRAG_NONE && drag_on)) {
+    sleep_now();
+  } else {
+    drag_cancel(), sheet_set(notes, 0), sheet_set(apps, 0), go(HOME);
+  }
+}
 static void screen_poll() {
   if (screen == FADING) {
     const int left = FADE_MS - (int)(millis() - fade_ms);
     if (left > 0) return lcd_dim(lcd_level * left / FADE_MS);
     lcd_dim(0), lcd_sleep(), screen = ASLEEP;
-    drag = DRAG_NONE, shade_set(0, true), go(HOME);  // (wakes on the clock face)
+    face_now();  // (wakes on the clock face)
     Serial.println("screen: asleep");
   } else if (screen == WAKING && lcd_wake()) {
     screen = AWAKE;
@@ -523,6 +620,7 @@ void setup() {
   clock_begin();
   power_begin();
   touch_begin();  // (the I2C bus is its task's from here on)
+  button_begin();
   bt_begin();
   bt_settle();
   active_ms = millis();
@@ -537,6 +635,7 @@ void loop() {
   while (touch_get(e)) {  // (all that came since the last loop)
     if (e.type == T_PALM) {
       Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : screen != AWAKE ? " (asleep already)" : "");
+      drag_cancel();
       if (set.palm && st != CONFIRM) sleep_now();
     } else if (screen != AWAKE) {
       if (e.type == T_TAP) wake();  // (the waking tap presses nothing)
@@ -552,12 +651,13 @@ void loop() {
   }
 
   mark(S_KEYS);
+  if (button_get()) on_button();
   media_poll(), buzz_poll();
   mark(S_BT);
   bt_poll();
   static State last = UNPAIRED;
   if (st != last) {
-    if (st == CONFIRM) wake(), drag = DRAG_NONE, shade_set(0, true), go(HOME), buzz(120);  // (the code: wake for it)
+    if (st == CONFIRM) wake(), face_now(), buzz(120);  // (the code: wake for it)
     if (st == CONNECTED) {
       buzz(60);
       // A remote needs no fast link: every 30..60 ms, and it may sleep through 4 of them while it has nothing to
@@ -575,7 +675,7 @@ void loop() {
   // The clock: a new minute (a new second, when shown); the battery
   static int shown_t = -1;
   const tm now = clock_now();
-  const bool secs_seen = set.secs && view == HOME && shade < 1 && !pairing_shown();
+  const bool secs_seen = set.secs && view == HOME && notes.at < 1 && apps.at < 1 && !pairing_shown();
   const int t = secs_seen ? now.tm_sec : now.tm_min;
   if (t != shown_t) shown_t = t, redraw = true;
   static int shown_bat = -2;
@@ -585,12 +685,13 @@ void loop() {
   }
   if (armed_ms && millis() - armed_ms > ARM_MS) armed_ms = 0, redraw = true;
 
-  // The shade going where it was let go
-  const bool moving = drag == DRAG_NONE && shade != shade_to;
-  if (moving) {
-    shade += (shade_to - shade) * 0.35f;
-    if (fabsf(shade_to - shade) < 2) shade = shade_to;
-    redraw = true;
+  // The sheets going where they were let go
+  bool moving = false;
+  for (Sheet *h : {&notes, &apps}) {
+    if (dragged(*h) || h->at == h->to) continue;
+    h->at += (h->to - h->at) * 0.35f;
+    if (fabsf(h->to - h->at) < 2) h->at = h->to;
+    moving = redraw = true;
   }
 
   mark(S_SCREEN);

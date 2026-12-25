@@ -5,7 +5,7 @@
 // The chip's own sleep ("monitor", after ~10 s untouched): it only looks for a finger and reports none until it is
 // awake again, so a quick tap or the start of a swipe was gone. 0x89 = 10 (its own is 50) makes it look 5 times as often.
 // What it finds — events, in a queue: touch_get() in loop():
-//   T_DOWN, T_UP — the finger, for drags (the shade); T_UP also when the touch ends as a tap or is cut;
+//   T_DOWN, T_UP — the finger, for drags (the sheets); T_UP also when the touch ends as a tap or is cut;
 //   T_TAP  — the finger lifted within 400 ms, moved TAP_SLOP px at most, one finger (PopkaStudio's rules);
 //   T_PALM — the chip tells it itself: the gesture register 0x01 = 0x01 (seen with 0 or 1 "fingers"). The touch the
 //            palm began is no tap, nor is the palm's edge leaving the glass (a touch beginning within PALM_AFTER_MS).
