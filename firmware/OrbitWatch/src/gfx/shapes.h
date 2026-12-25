@@ -4,20 +4,22 @@
 
 #define SHAPES_MAX 512
 #define SHAPES_TEXT 4096
+#define SHAPES_ADDS 24
+#define TEXT_ADDS 512
 #define SHAPES_COST 1500000
 enum ShapeKind : uint8_t { SH_RECT, SH_RING, SH_LINE, SH_TEXT, SH_IMAGE, SH_BT, SH_BATTERY };
 struct Shape {
   uint8_t kind, a, b;
   uint32_t c, c2;
-  float x, y, x1, y1, r;
+  float x, y, x1, y1, r, k;
   uint32_t at;
 };
 struct KeyZone { int8_t key; int16_t x, y, w, h; };
 struct ShapeList {
   int n, text_n, keys_n;
   uint32_t cost;
-  Shape s[SHAPES_MAX];
-  char text[SHAPES_TEXT];
+  Shape s[SHAPES_MAX + SHAPES_ADDS];
+  char text[SHAPES_TEXT + TEXT_ADDS];
   KeyZone keys[4];
   void clear() { n = text_n = keys_n = 0, cost = 0; }
 };
@@ -26,6 +28,27 @@ static const Font *const SHAPE_FONTS[] = {&f_small, &f_tile, &f_mid, &f_big, &f_
 static const char *const SHAPE_FONT_S[] = {"small", "tile", "mid", "big", "clock", "dial"};
 #define SHAPE_FONT_N 6
 
+static uint32_t blend_rgb(uint32_t a, uint32_t b, int k) {
+  uint32_t out = 0;
+  for (int i = 0; i < 24; i += 8) out |= (((a >> i & 255) * (16 - k) + (b >> i & 255) * k) >> 4) << i;
+  return out;
+}
+static const Font &font_near(int font, float &k) {
+  const int more = font == 1 ? 2 : font == 5 ? 4 : font;
+  if (more != font && k > (font == 5 ? 1.25f : 1.02f)) {
+    const float was = SHAPE_FONTS[font]->cap;
+    font = more, k *= was / SHAPE_FONTS[font]->cap;
+  } else if (font == 2 && k <= 22 / 26.f + 0.01f) font = 1, k *= 26 / 22.f;
+  if (fabsf(k - 1) < 0.02f) k = 1;
+  return *SHAPE_FONTS[font];
+}
+
+static void icon_bt(int x, int y, uint32_t c, float k) {
+  const float a = 14 * k, b = 7 * k, d = 8 * k, h = 2 * k;
+  stroke(x, y - a, x, y + a, h, c);
+  stroke(x, y - a, x + d, y - b, h, c), stroke(x + d, y - b, x - d, y + b, h, c);
+  stroke(x, y + a, x + d, y + b, h, c), stroke(x + d, y + b, x - d, y - b, h, c);
+}
 static void icon_bt(int x, int y, uint32_t c) {
   stroke(x, y - 14, x, y + 14, 2, c);
   stroke(x, y - 14, x + 8, y - 7, 2, c), stroke(x + 8, y - 7, x - 8, y + 7, 2, c);
@@ -35,6 +58,19 @@ static void icon_bt(int x, int y, uint32_t c) {
 static void icon_battery(int x, int y, int pct, uint32_t c, uint32_t bg) {
   rrect(x - 15, y - 9, 28, 18, 4, c), rrect(x - 13, y - 7, 24, 14, 3, bg), rrect(x + 13, y - 4, 3, 8, 1, c);
   if (pct > 0) rrect(x - 11, y - 5, max(2, 20 * pct / 100), 10, 2, pct <= 15 ? BATTERY_LOW : c);
+}
+static void icon_battery(int x, int y, int pct, uint32_t c, uint32_t bg, float k, bool clear) {
+  auto box = [&](float x0, float y0, float w, float h, float r, uint32_t v) {
+    const int a = (int)lroundf(x + x0 * k), b = (int)lroundf(y + y0 * k), a1 = (int)lroundf(x + (x0 + w) * k), b1 = (int)lroundf(y + (y0 + h) * k);
+    rrect(a, b, max(1, a1 - a), max(1, b1 - b), (int)lroundf(r * k), v);
+  };
+  if (clear) {
+    const float l = x - 14 * k, r = x + 12 * k, t = y - 8 * k, b = y + 8 * k, q = 2 * k;
+    stroke(l + q, t, r - q, t, k, c), stroke(l + q, b, r - q, b, k, c), stroke(l, t + q, l, b - q, k, c), stroke(r, t + q, r, b - q, k, c);
+    stroke(l, t + q, l + q, t, k, c), stroke(r - q, t, r, t + q, k, c), stroke(l, b - q, l + q, b, k, c), stroke(r - q, b, r, b - q, k, c);
+  } else box(-15, -9, 28, 18, 4, c), box(-13, -7, 24, 14, 3, bg);
+  box(13, -4, 3, 8, 1, c);
+  if (pct > 0) box(-11, -5, fmaxf(2, 20 * pct / 100.f), 10, 2, pct <= 15 ? BATTERY_LOW : c);
 }
 
 static void image(const uint8_t *p, int x, int y) {
@@ -68,10 +104,16 @@ static void shapes_draw(const ShapeList &l, const uint8_t *pack, int ox = 0, int
       case SH_RECT: rrect(x, y, (int)s.x1, (int)s.y1, (int)s.r, s.c); break;
       case SH_RING: ring(x, y, (int)s.r, (int)s.y1, s.c, s.c2); break;
       case SH_LINE: stroke(s.x + ox, s.y + oy, s.x1 + ox, s.y1 + oy, s.r, s.c); break;
-      case SH_TEXT: text(*SHAPE_FONTS[s.a], l.text + s.at, x, y, s.c, s.b); break;
+      case SH_TEXT: {
+        float k = s.k;
+        const Font &f = k == 1 ? *SHAPE_FONTS[s.a] : font_near(s.a, k);
+        if (k == 1) text(f, l.text + s.at, x, y, s.c, s.b);
+        else text_scaled(f, l.text + s.at, x, y, s.c, s.b, k);
+        break;
+      }
       case SH_IMAGE: image(pack + s.at, x, y); break;
-      case SH_BT: icon_bt(x, y, s.c); break;
-      case SH_BATTERY: icon_battery(x, y, (int8_t)s.a, s.c, s.c2); break;
+      case SH_BT: s.k == 1 ? icon_bt(x, y, s.c) : icon_bt(x, y, s.c, s.k); break;
+      case SH_BATTERY: s.k == 1 && !s.b ? icon_battery(x, y, (int8_t)s.a, s.c, s.c2) : icon_battery(x, y, (int8_t)s.a, s.c, s.c2, s.k, s.b); break;
     }
   }
 }

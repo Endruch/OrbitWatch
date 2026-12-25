@@ -6,6 +6,7 @@ extern "C" {
 }
 #include <esp_heap_caps.h>
 #include "../gfx/shapes.h"
+#include "style.h"
 
 #define ENGINE_MEM (1024 * 1024)
 #define LOAD_OPS 3000000
@@ -31,6 +32,9 @@ struct AppTap { int16_t x, y; bool hit; FaceState w; };
 static void faces_lock();
 static void faces_unlock();
 
+struct PartInfo { char name[STYLE_NAME + 1]; const StylePart *look; bool fixed, drawn; float x0, y0, x1, y1; };
+struct ColorInfo { char name[STYLE_NAME + 1]; uint32_t own, now; };
+#define PARTS_ALL (STYLE_PARTS + STYLE_ADDS)
 struct Runtime {
   lua_State *L;
   const uint8_t *blob;
@@ -42,6 +46,12 @@ struct Runtime {
   AppData *data;
   uint32_t wake;
   uint32_t ops, ops_max, t0, ms_max;
+  Style *style;
+  PartInfo parts[PARTS_ALL];
+  ColorInfo colors[STYLE_COLORS];
+  int parts_n, colors_n, part;
+  float ax, ay, k, dx, dy;
+  bool hidden;
 };
 
 static void *psram(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
@@ -74,12 +84,42 @@ static float arg_xy(lua_State *L, int i) { return arg_n(L, i, -2000, 2000); }
 static float arg_px(lua_State *L, int i) { return floorf(arg_xy(L, i)); }
 static uint32_t arg_c(lua_State *L, int i) { return (uint32_t)luaL_checkinteger(L, i) & 0xFFFFFF; }
 
+static float at_x(const Runtime *r, float x) { return r->ax + r->dx + (x - r->ax) * r->k; }
+static float at_y(const Runtime *r, float y) { return r->ay + r->dy + (y - r->ay) * r->k; }
+static void part_set(Runtime *r, int i, float ax, float ay) {
+  const StylePart *p = i >= 0 ? r->parts[i].look : nullptr;
+  r->part = i, r->ax = ax, r->ay = ay;
+  r->k = p ? p->scale / 100.f : 1, r->dx = p ? p->dx : 0, r->dy = p ? p->dy : 0, r->hidden = p && p->hidden;
+}
+static void part_box(Runtime *r, float x0, float y0, float x1, float y1) {
+  if (r->part < 0) return;
+  PartInfo &p = r->parts[r->part];
+  if (!p.drawn) p.drawn = true, p.x0 = x0, p.y0 = y0, p.x1 = x1, p.y1 = y1;
+  else p.x0 = fminf(p.x0, x0), p.y0 = fminf(p.y0, y0), p.x1 = fmaxf(p.x1, x1), p.y1 = fmaxf(p.y1, y1);
+}
+static void shape_place(Runtime *r, Shape &s) {
+  if (r->k == 1 && !r->dx && !r->dy) return;
+  switch (s.kind) {
+    case SH_RECT: {
+      const float x1 = floorf(at_x(r, s.x + s.x1)), y1 = floorf(at_y(r, s.y + s.y1));
+      const bool any = s.x1 > 0 && s.y1 > 0;
+      s.x = floorf(at_x(r, s.x)), s.y = floorf(at_y(r, s.y));
+      s.x1 = any ? fmaxf(1, x1 - s.x) : 0, s.y1 = any ? fmaxf(1, y1 - s.y) : 0, s.r = ceilf(s.r * r->k);
+      break;
+    }
+    case SH_LINE: s.x = at_x(r, s.x), s.y = at_y(r, s.y), s.x1 = at_x(r, s.x1), s.y1 = at_y(r, s.y1), s.r = fmaxf(0.25f, s.r * r->k); break;
+    case SH_RING: s.x = floorf(at_x(r, s.x)), s.y = floorf(at_y(r, s.y)), s.r = floorf(s.r * r->k), s.y1 = floorf(s.y1 * r->k); break;
+    case SH_IMAGE: s.x = floorf(s.x + r->dx), s.y = floorf(s.y + r->dy); break;
+    default: s.x = floorf(at_x(r, s.x)), s.y = floorf(at_y(r, s.y)), s.k = r->k; break;
+  }
+}
+
 static Shape &shape_add(lua_State *L, ShapeKind kind) {
   Runtime *r = rt_of(L);
   if (!r->out) luaL_error(L, "draws only in draw() and preview()");
   if (r->out->n >= SHAPES_MAX) luaL_error(L, "too many shapes");
   Shape &s = r->out->s[r->out->n];
-  memset(&s, 0, sizeof s), s.kind = kind;
+  memset(&s, 0, sizeof s), s.kind = kind, s.k = 1;
   return s;
 }
 static int shape_done(lua_State *L, float x0, float y0, float x1, float y1, float per_px) {
@@ -89,6 +129,13 @@ static int shape_done(lua_State *L, float x0, float y0, float x1, float y1, floa
   const float w = fminf(x1, LCD_W) - fmaxf(x0, 0), h = fminf(y1, LCD_H) - fmaxf(y0, 0);
   r->out->cost += 50 + (r->small ? (x1 - x0) * (y1 - y0) * per_px : w > 0 && h > 0 ? w * h * per_px : 0);
   if (r->out->cost > SHAPES_COST) luaL_error(L, "too much to draw");
+  Shape &s = r->out->s[r->out->n];
+  if (s.kind == SH_IMAGE) {
+    if (r->part >= 0) r->parts[r->part].fixed = true;
+    part_box(r, x0 + r->dx, y0 + r->dy, x1 + r->dx, y1 + r->dy);
+  } else part_box(r, at_x(r, x0), at_y(r, y0), at_x(r, x1), at_y(r, y1));
+  if (r->hidden) return 0;
+  shape_place(r, s);
   r->out->n++;
   return 0;
 }
@@ -171,9 +218,49 @@ static int l_key(lua_State *L) {
   const int key = !strcmp(k, "play") ? KEY_S_PLAY : !strcmp(k, "next") ? KEY_S_NEXT : !strcmp(k, "prev") ? KEY_S_PREV : -1;
   if (key < 0) luaL_argerror(L, 1, "no such key");
   if (r->out->keys_n >= 4) luaL_error(L, "too many keys");
-  r->out->keys[r->out->keys_n++] = {(int8_t)key, (int16_t)arg_px(L, 2), (int16_t)arg_px(L, 3), (int16_t)arg_n(L, 4, 0, 1000),
-                                    (int16_t)arg_n(L, 5, 0, 1000)};
+  const float x = arg_px(L, 2), y = arg_px(L, 3), w = arg_n(L, 4, 0, 1000), h = arg_n(L, 5, 0, 1000);
+  if (r->hidden) return 0;
+  r->out->keys[r->out->keys_n++] = {(int8_t)key, (int16_t)at_x(r, x), (int16_t)at_y(r, y), (int16_t)(w * r->k), (int16_t)(h * r->k)};
   return 0;
+}
+static const char *arg_name(lua_State *L, int i) {
+  size_t n;
+  const char *s = luaL_checklstring(L, i, &n);
+  if (!style_name_ok(s, n)) luaL_argerror(L, i, "a bad name");
+  return s;
+}
+static int l_part(lua_State *L) {
+  Runtime *r = rt_of(L);
+  if (!r->out) luaL_error(L, "draws only in draw() and preview()");
+  if (lua_isnoneornil(L, 1)) return part_set(r, -1, 0, 0), 0;
+  const char *name = arg_name(L, 1);
+  const float x = arg_xy(L, 2), y = arg_xy(L, 3);
+  if (r->small) return 0;
+  int i = 0;
+  while (i < r->parts_n && strcmp(r->parts[i].name, name)) i++;
+  if (i == r->parts_n) {
+    if (i >= STYLE_PARTS) luaL_error(L, "too many parts");
+    PartInfo &p = r->parts[r->parts_n++];
+    memset(&p, 0, sizeof p), strcpy(p.name, name);
+    for (int k = 0; r->style && k < r->style->parts_n; k++)
+      if (!strcmp(r->style->parts[k].name, name)) p.look = &r->style->parts[k];
+  }
+  return part_set(r, i, x, y), 0;
+}
+static int l_color(lua_State *L) {
+  Runtime *r = rt_of(L);
+  const char *name = arg_name(L, 1);
+  const uint32_t own = arg_c(L, 2);
+  int i = 0;
+  while (i < r->colors_n && strcmp(r->colors[i].name, name)) i++;
+  if (i == r->colors_n) {
+    if (i >= STYLE_COLORS) luaL_error(L, "too many colors");
+    ColorInfo &c = r->colors[r->colors_n++];
+    strcpy(c.name, name), c.own = c.now = own;
+    for (int k = 0; r->style && k < r->style->colors_n; k++)
+      if (!strcmp(r->style->colors[k].name, name)) c.now = r->style->colors[k].c;
+  }
+  return lua_pushinteger(L, r->colors[i].now), 1;
 }
 static int l_save(lua_State *L) {
   AppData *d = rt_of(L)->data;
@@ -227,9 +314,10 @@ static int rt_setup(lua_State *L) {
   static const char *const TAB[] = {"concat", "insert", "remove", "sort", "unpack", nullptr};
   static const luaL_Reg OURS[] = {{"rect", l_rect}, {"circle", l_circle}, {"ring", l_ring}, {"line", l_line}, {"text", l_text},
                                   {"width", l_width}, {"image", l_image}, {"icon", l_icon}, {"key", l_key}, {nullptr, nullptr}};
+  static const luaL_Reg FACE[] = {{"part", l_part}, {"color", l_color}, {nullptr, nullptr}};
   static const luaL_Reg APP[] = {{"save", l_save}, {"load", l_load}, {"wake", l_wake}, {nullptr, nullptr}};
   luaL_requiref(L, "_G", luaopen_base, 0), keep_only(L, BASE), luaL_setfuncs(L, OURS, 0);
-  if (rt_of(L)->man.app) luaL_setfuncs(L, APP, 0);
+  luaL_setfuncs(L, rt_of(L)->man.app ? APP : FACE, 0);
   lua_pop(L, 1);
   luaL_requiref(L, "string", luaopen_string, 1), keep_only(L, STR);
   lua_pushcfunction(L, l_rep), lua_setfield(L, -2, "rep"), lua_pop(L, 1);
@@ -290,11 +378,55 @@ static bool rt_call(Runtime *r, lua_CFunction f, void *arg, uint32_t ops, uint32
 static void rt_close(Runtime *r) {
   if (!r) return;
   if (r->L) lua_sethook(r->L, nullptr, 0, 0), lua_close(r->L);
-  heap_caps_free((void *)r->blob), heap_caps_free(r->data), heap_caps_free(r);
+  heap_caps_free((void *)r->blob), heap_caps_free(r->data), heap_caps_free(r->style), heap_caps_free(r);
+}
+static const char *const ADD_WDAY[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+static const char *const ADD_MONTH[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+static void add_words(const StyleAdd &a, const FaceState &w, char *s, size_t cap) {
+  const char *const wday = ADD_WDAY[w.wday % 7], *const month = ADD_MONTH[w.mon % 12];
+  *s = 0;
+  switch (a.kind) {
+    case ADD_TIME: snprintf(s, cap, w.h24 ? "%02d:%02d" : "%d:%02d", w.h24 ? w.hour : (w.hour + 11) % 12 + 1, w.min); break;
+    case ADD_SECONDS: if (w.secs) snprintf(s, cap, "%02d", w.sec); break;
+    case ADD_DATE: snprintf(s, cap, "%s %d %s", wday, w.day, month); break;
+    case ADD_WEEKDAY: snprintf(s, cap, "%s", wday); break;
+    case ADD_DAY: snprintf(s, cap, "%d", w.day); break;
+    case ADD_BATTERY: snprintf(s, cap, w.battery < 0 ? "--" : "%d%%", w.battery); break;
+    case ADD_TEXT: snprintf(s, cap, "%s", a.words); break;
+  }
+}
+static void add_shape(Runtime *r, Shape s, float x0, float x1, float half) {
+  part_box(r, x0, s.y - half, x1, s.y + half);
+  if (r->out->n < SHAPES_MAX + SHAPES_ADDS) r->out->s[r->out->n++] = s;
+}
+static void adds_draw(Runtime *r, const FaceState &w) {
+  for (int i = 0; r->style && i < r->style->adds_n; i++) {
+    const StyleAdd &a = r->style->adds[i];
+    PartInfo &p = r->parts[r->part = r->parts_n++];
+    memset(&p, 0, sizeof p), snprintf(p.name, sizeof p.name, "+%d", i);
+    const float k = a.scale / 100.f;
+    const uint32_t c = a.kind == ADD_BATTERY && w.charging ? 0x34C759 : a.c;
+    char words[STYLE_WORDS + 1];
+    add_words(a, w, words, sizeof words);
+    const size_t n = strlen(words) + 1;
+    const int font = a.kind == ADD_TIME || a.kind == ADD_SECONDS ? 5 : a.kind == ADD_BATTERY ? 0 : 1;
+    const float tw = text_w(*SHAPE_FONTS[font], words) * k, icon = a.kind == ADD_BATTERY ? 38 * k : 0, left = a.x - (tw + icon) / 2;
+    Shape s = {};
+    s.x = a.x, s.y = a.y, s.c = c, s.k = k;
+    if (a.kind == ADD_BLUETOOTH) s.kind = SH_BT, s.c = w.bt == BT_S_CONNECTED ? c : blend_rgb(0, c, w.bt == BT_S_ON ? 9 : 5), add_shape(r, s, a.x - 10 * k, a.x + 10 * k, 16 * k);
+    if (a.kind == ADD_BATTERY) s.kind = SH_BATTERY, s.x = left + 15 * k, s.a = (uint8_t)w.battery, s.b = 1, add_shape(r, s, left, left + 31 * k, 9 * k);
+    if (n > 1 && r->out->text_n + n <= sizeof r->out->text) {
+      Shape t = {};
+      t.kind = SH_TEXT, t.a = font, t.b = LEFT, t.x = left + icon, t.y = a.y, t.c = c, t.k = k, t.at = r->out->text_n;
+      memcpy(r->out->text + t.at, words, n), r->out->text_n += n;
+      add_shape(r, t, left + icon, left + icon + tw, SHAPE_FONTS[font]->cap * k / 2);
+    }
+  }
 }
 static bool rt_run(Runtime *r, const FaceState &w, ShapeList *out, bool preview, char *err, size_t cap) {
-  out->clear(), r->out = out, r->small = preview;
+  out->clear(), r->out = out, r->small = preview, r->parts_n = 0, part_set(r, -1, 0, 0);
   const bool ok = rt_call(r, rt_draw, (void *)&w, DRAW_OPS, DRAW_MS, err, cap);
+  if (ok && !preview) adds_draw(r, w);
   r->out = nullptr;
   if (!ok) out->clear();
   return ok;
@@ -310,10 +442,10 @@ static const char *pictures_check(const uint8_t *b, const Pack &k) {
   }
   return nullptr;
 }
-static Runtime *rt_open(uint8_t *blob, size_t n, char *err, size_t cap, AppData *data = nullptr) {
+static Runtime *rt_open(uint8_t *blob, size_t n, char *err, size_t cap, AppData *data = nullptr, Style *style = nullptr) {
   Runtime *r = (Runtime *)psram(sizeof(Runtime));
-  if (!r) return heap_caps_free(blob), heap_caps_free(data), snprintf(err, cap, "out of memory"), nullptr;
-  memset(r, 0, sizeof *r), r->blob = blob, r->blob_n = n, r->data = data;
+  if (!r) return heap_caps_free(blob), heap_caps_free(data), heap_caps_free(style), snprintf(err, cap, "out of memory"), nullptr;
+  memset(r, 0, sizeof *r), r->blob = blob, r->blob_n = n, r->data = data, r->style = style;
   const char *e = pack_head(blob, n, n, r->pack, r->man);
   if (!e && r->man.engine > ENGINE_V) e = "needs a newer firmware";
   if (!e) e = pictures_check(blob, r->pack);

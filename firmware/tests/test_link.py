@@ -23,7 +23,7 @@ class Fake:
 def main():
     d = tempfile.mkdtemp()
     try:
-        f = Fake(d); w = f.watch(); h = w.hello(); ck(h["flags"] == 1 and h["engine"] == 2 and w.faces() == [], "hello")
+        f = Fake(d); w = f.watch(); h = w.hello(); ck(h["flags"] == 1 and h["engine"] == 3 and w.faces() == [], "hello")
         for n in ("digital", "dial"): w.install(*orbit.pack(f"{root}/faces/{n}"))
         l = w.faces(); ck([x["id"] for x in l] == ["dial", "digital"] and l[0]["now"] and l[1]["name"] == "Digital", "list")
         w.ident(orbit.USE, "digital"); ck(w.faces()[1]["now"], "use")

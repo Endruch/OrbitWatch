@@ -170,6 +170,44 @@ static void text(const Font &f, const char *s, int x, int y, uint32_t c, int ali
     }
   }
 }
+static int text_w(const Font &f, const char *s, float k) { return (int)lroundf(text_w(f, s) * k); }
+static void text_scaled(const Font &f, const char *s, int x, int y, uint32_t c, int align, float k) {
+  const float top = y - (f.base - f.cap / 2) * k, step = 1 / k;
+  const int j0 = max(clip0, (int)floorf(top)), j1 = min(clip1, (int)ceilf(top + f.h * k));
+  if (j0 >= j1) return;
+  const uint16_t v = rgb(c);
+  const int32_t one = (int32_t)(step * 65536);
+  x += draw_dx;
+  float px = align == LEFT ? x : x - text_w(f, s) * k / (align == CENTER ? 2 : 1);
+  while (*s) {
+    const Glyph *const g = glyph(f, utf8_next(s));
+    if (!g) continue;
+    const float gx = px + g->dx * k;
+    px += g->adv * k;
+    if (!g->w) continue;
+    const int i0 = max(0, (int)floorf(gx - 0.5f)), i1 = min(LCD_W, (int)ceilf(gx + g->w * k + 0.5f));
+    const uint8_t *const bits = f.bits + g->at;
+    const int w = g->w, h = f.h;
+    auto at = [&](int i, int j) -> int {
+      if (i < 0 || j < 0 || i >= w || j >= h) return 0;
+      const int n = j * w + i;
+      return n & 1 ? bits[n >> 1] & 15 : bits[n >> 1] >> 4;
+    };
+    for (int j = j0; j < j1; j++) {
+      const int32_t sy = (int32_t)(((j + 0.5f - top) * step - 0.5f) * 65536);
+      const int yi = sy >> 16, yf = sy >> 8 & 255;
+      int32_t sx = (int32_t)(((i0 + 0.5f - gx) * step - 0.5f) * 65536);
+      uint16_t *p = ROW(j) + i0;
+      for (int i = i0; i < i1; i++, p++, sx += one) {
+        const int xi = sx >> 16, xf = sx >> 8 & 255;
+        const int a = (at(xi, yi) * (256 - xf) + at(xi + 1, yi) * xf) * (256 - yf) + (at(xi, yi + 1) * (256 - xf) + at(xi + 1, yi + 1) * xf) * yf;
+        const int m = (a + 32768) >> 16;
+        if (m >= 15) *p = v;
+        else if (m) *p = blend(*p, v, m + 1);
+      }
+    }
+  }
+}
 static void stroke(float x0, float y0, float x1, float y1, float hw, uint32_t c) {
   x0 += draw_dx, x1 += draw_dx;
   const uint16_t v = rgb(c);

@@ -72,7 +72,7 @@ int main(int c, char **v) {
   CK(ask(OP_USE, ident("nothing")) == ST_NOT_FOUND && on("digital"));
   restart(); CK(on("digital") && faces_n == 2);
   CK(install("dial", script("dial", "function draw(w) circle(9,9,3,1) end", 7)) == 0 && faces_n == 2 && faces[0].version == 7);
-  CK(install("dial", dial) == 0 && faces[0].version == 1);
+  CK(install("dial", dial) == 0 && faces[0].version == 2);
 
   const std::string big = "function draw(w) circle(9,9,3,1) end --" + std::string(200000, 'x');
   const Bytes bg = script("big", big);
@@ -114,7 +114,7 @@ int main(int c, char **v) {
                         "{\"id\": \"dial\", \"name\": \"aaaaaaaaaaaaaaaaaaaaaaaaaa\", \"type\": \"face\", \"engine\": 1}", "{\"id\": \"dial\", \"name\": \"x\", \"type\": \"game\", \"engine\": 1}"})
     CK(bad("dial", m(j), ST_BAD_PACKAGE));
   CK(bad("dial", m(mani("dial", 1, ", \"x\": " + std::string(500, '[') )), ST_BAD_PACKAGE));
-  CK(bad("dial", m("{\"id\": \"dial\", \"name\": \"x\", \"type\": \"face\", \"version\": 1, \"engine\": 3}"), ST_BAD_PACKAGE, "newer firmware"));
+  CK(bad("dial", m("{\"id\": \"dial\", \"name\": \"x\", \"type\": \"face\", \"version\": 1, \"engine\": 4}"), ST_BAD_PACKAGE, "newer firmware"));
   CK(bad("dial", script("other", "function draw() end"), ST_BAD_PACKAGE, "another id"));
   CK(bad("dial", pack_make({{"manifest.json", mani("dial")}, {"main.lua", "function draw() end"}, {"p", std::string("OWI1\x05\0\x05\0\0\0\0\0", 12)}}), ST_BAD_PACKAGE, "picture"));
   CK(ask(OP_BEGIN, begin("../x", dial)) == ST_BAD_REQUEST && ask(OP_BEGIN, {0, 1, 2}) == ST_BAD_REQUEST && ask(OP_REMOVE, ident("../cur")) == ST_BAD_REQUEST);

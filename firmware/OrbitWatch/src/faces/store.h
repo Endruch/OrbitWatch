@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include "pack.h"
 #include "sha256.h"
+#include "style.h"
 #ifndef FIRMWARE
 #define FIRMWARE "?"
 #endif
@@ -16,7 +17,7 @@
 #define PROGS_MAX 16
 #define SYNC_BYTES 32768
 
-enum Op : uint8_t { OP_HELLO = 1, OP_LIST, OP_BEGIN, OP_DATA, OP_FINISH, OP_ABORT, OP_REMOVE, OP_USE, OP_FORMAT };
+enum Op : uint8_t { OP_HELLO = 1, OP_LIST, OP_BEGIN, OP_DATA, OP_FINISH, OP_ABORT, OP_REMOVE, OP_USE, OP_FORMAT, OP_STYLE = 0x40, OP_STYLE_GET };
 enum Status : uint8_t {
   ST_OK, ST_BAD_REQUEST, ST_BAD_OP, ST_NO_STORE, ST_NO_SPACE, ST_TOO_BIG, ST_NO_UPLOAD, ST_BAD_OFFSET, ST_INCOMPLETE,
   ST_BAD_SUM, ST_BAD_PACKAGE, ST_NOT_FOUND, ST_IO, ST_FULL
@@ -39,7 +40,7 @@ static char store_dir[96] = "/fs";
 static void faces_lock();
 static void faces_unlock();
 struct AppData;
-static bool face_try(uint8_t *blob, size_t n, const char *who, char *err, size_t cap, AppData *data = nullptr);
+static bool face_try(uint8_t *blob, size_t n, const char *who, char *err, size_t cap, AppData *data = nullptr, Style *style = nullptr);
 static bool app_loaded(const char *id);
 static AppData *app_data(const char *id);
 static bool app_open(const char *id, char *err, size_t cap);
@@ -97,6 +98,21 @@ static uint8_t *file_blob(const char *full, size_t &n) {
   return b;
 }
 
+static const char *style_name(const char *id) {
+  static char s[ID_MAX + 3];
+  snprintf(s, sizeof s, "s/%s", id);
+  return s;
+}
+static Style *style_get(const char *id) {
+  uint8_t b[STYLE_MAX];
+  size_t size = 0;
+  const size_t n = file_get(path(style_name(id)), b, sizeof b, &size);
+  if (!n || size != n) return nullptr;
+  Style *s = (Style *)store_mem(sizeof(Style));
+  if (s && !style_read(b, n, *s)) store_mem_free(s), s = nullptr;
+  return s;
+}
+
 static int info_find(const FaceInfo *v, int n, const char *id) {
   for (int i = 0; i < n; i++)
     if (!strcmp(v[i].id, id)) return i;
@@ -143,7 +159,7 @@ static bool face_show(const char *id, char *err, size_t cap) {
   size_t n;
   uint8_t *b = file_blob(path("p", id), n);
   if (!b) return snprintf(err, cap, "cannot be read"), face_err(id, err), false;
-  if (!face_try(b, n, id, err, cap)) return face_err(id, err), Serial.printf("face: %s: %s\n", id, err), false;
+  if (!face_try(b, n, id, err, cap, nullptr, style_get(id))) return face_err(id, err), Serial.printf("face: %s: %s\n", id, err), false;
   face_take(true), face_err(id, "");
   if (strcmp(face_cur, id)) cur_set(id);
   return true;
@@ -171,7 +187,7 @@ static void up_resume() {
   up.on = true, up.f = nullptr, up.got = up.synced = st.st_size, up.ms = millis();
 }
 static void store_start(const char *crashed) {
-  mkdir(path("p"), 0777), mkdir(path("up"), 0777), mkdir(path("d"), 0777);
+  mkdir(path("p"), 0777), mkdir(path("up"), 0777), mkdir(path("d"), 0777), mkdir(path("s"), 0777);
   uint8_t *head = (uint8_t *)store_mem(PACK_HEAD);
   DIR *d = head ? opendir(path("p")) : nullptr;
   for (dirent *e; d && (e = readdir(d));) {
@@ -299,7 +315,7 @@ static void do_finish(Answer &a) {
   if (bad) return store_mem_free(b), up_close(true), a.fail(ST_BAD_PACKAGE, bad);
   char err[80];
   if (m.app) app_flush();
-  if (!face_try(b, n, "install", err, sizeof err, m.app ? app_data(m.id) : nullptr)) return up_close(true), a.fail(ST_BAD_PACKAGE, err);
+  if (!face_try(b, n, "install", err, sizeof err, m.app ? app_data(m.id) : nullptr, m.app ? nullptr : style_get(m.id))) return up_close(true), a.fail(ST_BAD_PACKAGE, err);
   if (rename(path("up/data"), path("p", up.id)) != 0) return face_take(false), up_close(true), a.fail(ST_IO, "");
   face_put(m, n);
   if (m.app) face_take(app_loaded(m.id));
@@ -331,6 +347,7 @@ static void do_remove(Answer &a, const uint8_t *p, size_t n) {
     Serial.printf("store: %s removed\n", id);
     return;
   }
+  remove(path(style_name(id)));
   if (!strcmp(face_cur, id)) face_any();
   Serial.printf("store: %s removed, now %s\n", id, *face_cur ? face_cur : "none");
 }
@@ -344,6 +361,51 @@ static void do_use(Answer &a, const uint8_t *p, size_t n) {
   if (face_find(id) < 0) return a.fail(ST_NOT_FOUND, "");
   if (!face_show(id, err, sizeof err)) a.fail(ST_BAD_PACKAGE, err);
 }
+static struct {
+  char id[ID_MAX + 1];
+  uint16_t size, got;
+  uint8_t b[STYLE_MAX];
+} look;
+static size_t style_id(Answer &a, const uint8_t *p, size_t n, char *id) {
+  if (n < 1 || n < p[0] + 3u || !arg_id(p, p[0] + 1, id)) return a.fail(ST_BAD_REQUEST, ""), 0;
+  if (face_find(id) < 0) return a.fail(ST_NOT_FOUND, ""), 0;
+  return p[0] + 1;
+}
+static void do_style(Answer &a, const uint8_t *p, size_t n) {
+  char id[ID_MAX + 1], err[80];
+  const size_t k = style_id(a, p, n, id);
+  if (!k) return;
+  if (n < k + 4) return a.fail(ST_BAD_REQUEST, "");
+  const uint16_t size = get16(p + k), at = get16(p + k + 2);
+  p += k + 4, n -= k + 4;
+  if (size > STYLE_MAX) return a.fail(ST_TOO_BIG, "");
+  if (!at) strcpy(look.id, id), look.size = size, look.got = 0;
+  if (strcmp(look.id, id) || look.size != size || at != look.got || at + n > size) return a.b[2] = ST_BAD_OFFSET, a.u16(strcmp(look.id, id) ? 0 : look.got);
+  memcpy(look.b + at, p, n), look.got += n;
+  if (look.got < size) return a.u16(look.got);
+  look.id[0] = 0;
+  Style *s = (Style *)store_mem(sizeof(Style));
+  const bool good = !size || (s && style_read(look.b, size, *s));
+  store_mem_free(s);
+  if (!good) return a.fail(ST_BAD_REQUEST, "bad style");
+  if (!size) remove(path(style_name(id)));
+  else if (!file_put(style_name(id), look.b, size)) return a.fail(ST_IO, "");
+  if (!strcmp(face_cur, id) && !store_safe && !face_show(id, err, sizeof err)) return a.fail(ST_BAD_PACKAGE, err);
+  faces_lock(), rev_up(false), faces_unlock();
+  a.u16(size);
+}
+static void do_style_get(Answer &a, const uint8_t *p, size_t n) {
+  char id[ID_MAX + 1];
+  const size_t k = style_id(a, p, n, id);
+  if (!k) return;
+  if (n != k + 2) return a.fail(ST_BAD_REQUEST, "");
+  uint8_t b[STYLE_MAX];
+  size_t size = file_get(path(style_name(id)), b, sizeof b);
+  const uint16_t at = get16(p + k);
+  if (at > size) return a.fail(ST_BAD_REQUEST, "");
+  a.u16(size);
+  for (size_t i = at; i < size && i < at + 160u; i++) a.u8(b[i]);
+}
 static size_t store_handle(const uint8_t *q, size_t n, uint8_t *out) {
   if (n < 2 || n > FRAME_MAX) return 0;
   Answer a = {out, 0};
@@ -354,7 +416,7 @@ static size_t store_handle(const uint8_t *q, size_t n, uint8_t *out) {
   else if (op == OP_FORMAT) {
     if (!store_needs_format || n != 5 || memcmp(q, "ERASE", 5)) a.fail(ST_BAD_REQUEST, "");
     else if (!store_format()) a.fail(ST_IO, "");
-  } else if (op < OP_HELLO || op > OP_FORMAT) a.fail(ST_BAD_OP, "");
+  } else if ((op < OP_HELLO || op > OP_FORMAT) && op != OP_STYLE && op != OP_STYLE_GET) a.fail(ST_BAD_OP, "");
   else if (!store_ok) a.fail(ST_NO_STORE, store_needs_format ? "not formatted" : "");
   else switch (op) {
     case OP_LIST: do_list(a, q, n); break;
@@ -364,6 +426,8 @@ static size_t store_handle(const uint8_t *q, size_t n, uint8_t *out) {
     case OP_ABORT: up_close(true); break;
     case OP_REMOVE: do_remove(a, q, n); break;
     case OP_USE: do_use(a, q, n); break;
+    case OP_STYLE: do_style(a, q, n); break;
+    case OP_STYLE_GET: do_style_get(a, q, n); break;
   }
   return a.n;
 }

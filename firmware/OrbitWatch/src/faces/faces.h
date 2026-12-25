@@ -68,6 +68,7 @@ struct Job {
   char err[80];
   bool ok;
   AppData *data;
+  Style *style;
 };
 static FaceState face_state();
 static FaceState app_state();
@@ -128,7 +129,7 @@ static void job_do(Job &j) {
     case J_TRY:
       guard_set(j.who);
       tried_state = face_state();
-      rt_tried = rt_open(j.blob, j.n, j.err, sizeof j.err, j.data);
+      rt_tried = rt_open(j.blob, j.n, j.err, sizeof j.err, j.data, j.style);
       j.ok = rt_tried && rt_run(rt_tried, tried_state, face_back, true, j.err, sizeof j.err) &&
              rt_run(rt_tried, tried_state, face_tried, false, j.err, sizeof j.err);
       if (!j.ok) rt_close(rt_tried), rt_tried = nullptr;
@@ -160,7 +161,7 @@ static void job_do(Job &j) {
       break;
     case J_PREVIEW: {
       guard_set(j.who);
-      Runtime *r = rt_open(j.blob, j.n, j.err, sizeof j.err);
+      Runtime *r = rt_open(j.blob, j.n, j.err, sizeof j.err, nullptr, j.style);
       j.ok = r && rt_run(r, face_state(), j.out, true, j.err, sizeof j.err);
       j.blob = nullptr;
       for (int i = 0; j.ok && i < j.out->n; i++)
@@ -216,9 +217,9 @@ static bool lua_do(Job &j) {
 static void store_quiet();
 static void *store_mem(size_t n) { return psram(n); }
 static void store_mem_free(void *p) { heap_caps_free(p); }
-static bool face_try(uint8_t *blob, size_t n, const char *who, char *err, size_t cap, AppData *data) {
+static bool face_try(uint8_t *blob, size_t n, const char *who, char *err, size_t cap, AppData *data, Style *style) {
   Job j = {J_TRY, blob, n, who};
-  j.data = data;
+  j.data = data, j.style = style;
   if (lua_do(j)) return true;
   return snprintf(err, cap, "%s", j.err), false;
 }
@@ -283,6 +284,7 @@ static void previews_make(bool app = false) {
       if (b && (m.list = (ShapeList *)psram(sizeof(ShapeList)))) {
         m.list->clear();
         Job j = {J_PREVIEW, b, m.blob_n, m.id, m.list};
+        if (!app) j.style = style_get(m.id);
         lua_do(j), m.blob = j.blob;
         if (m.blob && (files += m.blob_n) > MINI_FILES) files -= m.blob_n, m.list->clear();
       } else heap_caps_free(b);
