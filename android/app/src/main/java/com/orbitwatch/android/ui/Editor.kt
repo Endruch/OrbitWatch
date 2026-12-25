@@ -35,8 +35,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -351,7 +353,7 @@ private fun Palette(colors: List<Int>, on: Boolean, go: () -> Unit) = Canvas(
 @Composable
 private fun PartPanel(part: PartBox, scene: Scene, style: Style, show: (Style) -> Unit, keep: (Style) -> Unit, change: (Style) -> Unit, choose: (String) -> Unit) {
     val added = if (part.added >= 0) style.adds.getOrNull(part.added) ?: return else null
-    if (added?.kind == AddKind.TEXT) WordsField(added.words) { w -> change(style.added(part.added) { it.copy(words = Style.fitted(w)) }) }
+    if (added?.kind == AddKind.TEXT) key(part.added) { WordsField(added.words, style, { w -> show(style.added(part.added) { it.copy(words = w) }) }, keep) }
     val scale = style.scaleOf(part)
     if (!part.fixed) Sliding(
         stringResource(R.string.scale), "$scale%", (scale - SCALES.first) / (SCALES.last - SCALES.first).toFloat(), style, keep,
@@ -390,16 +392,23 @@ private fun PartPanel(part: PartBox, scene: Scene, style: Style, show: (Style) -
 }
 
 @Composable
-private fun WordsField(words: String, change: (String) -> Unit) {
+private fun WordsField(words: String, style: Style, show: (String) -> Unit, keep: (Style) -> Unit) {
     var typed by remember { mutableStateOf(words) }
     LaunchedEffect(words) { if (Style.fitted(typed) != words) typed = words }
+    var before by remember { mutableStateOf<Style?>(null) }
+    val done by rememberUpdatedState { before?.let { before = null; keep(it) } }
     LaunchedEffect(typed) {
-        delay(400)
-        if (Style.fitted(typed) != words) change(typed)
+        delay(800)
+        done()
     }
+    DisposableEffect(Unit) { onDispose { done() } }
     val label = stringResource(R.string.part_text)
     BasicTextField(
-        typed, { typed = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { contentDescription = label }, textStyle = Words.row, singleLine = true, cursorBrush = SolidColor(Ink.blue),
+        typed, {
+            if (before == null) before = style
+            typed = it
+            show(Style.fitted(it))
+        }, Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { contentDescription = label }, textStyle = Words.row, singleLine = true, cursorBrush = SolidColor(Ink.blue),
         decorationBox = { Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.panel).padding(14.dp)) { it() } },
     )
 }
