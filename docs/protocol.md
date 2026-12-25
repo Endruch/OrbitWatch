@@ -162,7 +162,7 @@ character the watch's fonts do not have (they have Latin-1 and Cyrillic), stays 
 A new language: `android/app/src/main/res/raw-<language>/watch.txt` from `raw/watch.txt`, its first line `lang=<language>`, and
 `values-<language>/strings.xml` for the app itself. The firmware does not change.
 
-To try it without a phone: `orbit.py --usb lang android/app/src/main/res/raw/watch.txt`.
+To try it without a phone: `orbit.py lang android/app/src/main/res/raw/watch.txt --usb`.
 
 ## The package (.owp)
 
