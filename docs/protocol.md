@@ -83,7 +83,7 @@ characteristics. The code: `link/calls.h`. Status 2 to op 0x20 means the firmwar
 | 0x28 | DIAL | **watch** | id u32, number (string) | none: the phone sends the command 0x29 |
 | 0x29 | DIAL_RESULT | phone | id u32, result u8 | status 11: no such request |
 
-The flags of CALLS_INFO are the watch's settings: 1 the log on the left swipe is on; 2 calling is on. Send the log whatever they are.
+The flags of CALLS_INFO are the watch's settings: 1 the log on the right swipe is on; 2 calling is on. Send the log whatever they are.
 
 **A call:** kind u8, time u32, number (string), name (string). A call is never split between frames; a CALLS_PUT has one or more.
 - Kind: 1 incoming, 2 outgoing, 3 missed, 4 rejected. From Android's `CallLog.Calls.TYPE`: 1 and 7 are 1; 2 is 2; 3 and 4 are 3; 5 and 6 are 4.

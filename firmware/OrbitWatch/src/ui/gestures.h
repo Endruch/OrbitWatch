@@ -66,7 +66,7 @@ static void drag_to(const TouchEv &e) {
   }
   if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
     if (drag == DRAG_CLOSE) return (void)(drag = DRAG_NONE);
-    if (view == HOME) dx < 0 && set.calls ? calls_open() : go(W_OPEN), side_to = -copysignf(LCD_W, dx);
+    if (view == HOME) dx > 0 && set.calls ? calls_open() : go(W_OPEN), side_to = -copysignf(LCD_W, dx);
     drag = DRAG_SIDE, drag_on = true;
     return drag_to(e);
   }

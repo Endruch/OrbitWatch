@@ -134,9 +134,6 @@ void setup() {
   haptics_power();
   calls_begin();
   faces_begin(face_state_now(clock_now(), true));
-#ifdef CALLS_DEMO
-  calls_demo();
-#endif
   touch_begin();
   bt_begin();
   bt_settle();

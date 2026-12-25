@@ -13,7 +13,8 @@
 static Call call_pick;
 static uint32_t call_ms;
 
-static int calls_end_y() { return max(0, CALL_Y + (calls_now->rows_n - 1) * CALL_STEP + 40 - CALL_BOTTOM); }
+static int calls_rows() { return calls_seen() == CALLS_LIST ? calls_now->rows_n : 0; }
+static int calls_end_y() { return max(0, CALL_Y + (calls_rows() - 1) * CALL_STEP + 40 - CALL_BOTTOM); }
 static void calls_open() { scroll = scroll_to = 0, go(W_CALLS); }
 
 static void call_mark(int x, int y, int kind) {
@@ -42,8 +43,10 @@ static const char *call_title(const Call &c) { return text_w(f_tile, c.name) ? c
 
 static void draw_calls_w() {
   const int off = (int)scroll;
-  if (!calls_now->n) text(f_mid, "No calls", LCD_W / 2, LCD_H / 2, DIM);
-  for (int i = 0; i < calls_now->rows_n; i++) {
+  static const char *const NONE[] = {"No calls", "No call log", "Phone not connected"};
+  const int rows = calls_rows();
+  if (!rows) text(f_tile, NONE[calls_seen()], LCD_W / 2, LCD_H / 2, DIM);
+  for (int i = 0; i < rows; i++) {
     const int y = CALL_Y + i * CALL_STEP - off, x = X0 + 24;
     if (y - 40 >= clip1 || y + 40 <= clip0) continue;
     const CallRow &r = calls_now->rows[i];
@@ -65,13 +68,14 @@ static void tap_calls(int x, int y) {
   if (dial.state == DIAL_WAIT) return go(W_CALL);
   const int at = y + (int)scroll - (CALL_Y - 40), i = at / CALL_STEP;
   faces_lock();
-  const bool there = at >= 0 && at % CALL_STEP < 80 && i < calls_now->rows_n && *calls_now->c[calls_now->rows[i].first].num;
+  const bool there = at >= 0 && at % CALL_STEP < 80 && i < calls_rows() && *calls_now->c[calls_now->rows[i].first].num;
   if (there) call_pick = calls_now->c[calls_now->rows[i].first];
   faces_unlock();
   if (there) dial_clear(), call_ms = millis(), go(W_CALL);
 }
 
 static const char *dial_word() {
+  if (dial.state == DIAL_IDLE && calls_seen() == CALLS_NO_PHONE) return "Phone not connected";
   if (dial.state == DIAL_WAIT) return "Asking the phone";
   if (dial.state == DIAL_TAKEN) return "Phone is calling";
   if (dial.state != DIAL_FAILED) return "";
@@ -87,7 +91,7 @@ static const char *dial_word() {
     default: return "Phone could not call";
   }
 }
-static bool call_may() { return dial.state == DIAL_IDLE || dial.state == DIAL_FAILED; }
+static bool call_may() { return (dial.state == DIAL_IDLE || dial.state == DIAL_FAILED) && calls_seen() == CALLS_LIST; }
 static void draw_call_w() {
   header("Call");
   const char *title = call_title(call_pick);
@@ -95,7 +99,7 @@ static void draw_call_w() {
   strcpy(s, title), text_cut(s, sizeof s, f_mid, RW, "…");
   text(f_mid, s, LCD_W / 2, 150, INK);
   if (title != call_pick.num) strcpy(s, call_pick.num), text_cut(s, sizeof s, f_small, RW, "…"), text(f_small, s, LCD_W / 2, 197, DIM);
-  text(f_small, dial_word(), LCD_W / 2, 250, dial.state == DIAL_FAILED ? BAD : dial.state == DIAL_TAKEN ? OK : DIM);
+  text(f_small, dial_word(), LCD_W / 2, 250, dial.state == DIAL_FAILED ? BAD : dial.state == DIAL_TAKEN ? OK : dial.state == DIAL_WAIT ? DIM : BAD);
   if (call_may()) button(CALL_YES_Y, "Call", OK);
   button(CALL_NO_Y, call_may() ? "Cancel" : "Close", PANE, INK);
 }
@@ -108,6 +112,8 @@ static void tap_call(int x, int y) {
 
 static void calls_watch() {
   calls_poll();
+  static CallsSeen seen;
+  if (seen != calls_seen()) seen = calls_seen(), calls_changed = true;
   if (view == W_CALLS && scroll_to > calls_end_y()) scroll_to = calls_end_y(), scroll = min(scroll, scroll_to), redraw = true;
   if (calls_changed) {
     calls_changed = false;

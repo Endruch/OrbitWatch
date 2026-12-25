@@ -18,7 +18,7 @@ rm -rf $O/sketch && cp -R $W $O/sketch && cp stub/*.h $O/sketch/src/link/ || exi
 CPP="clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. -I$O/sketch"
 P=
 for t in store ui haptics watch; do $CPP $t.cpp $O/lua/*.o -o $O/$t & P="$P $!"; done
-$CPP -DCALLS_DEMO calls.cpp $O/lua/*.o -o $O/calls & P="$P $!"
+$CPP calls.cpp $O/lua/*.o -o $O/calls & P="$P $!"
 clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -Ible -I. pairing.cpp -o $O/pairing & P="$P $!"
 clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. touch.cpp -o $O/touch & P="$P $!"
 clang++ -std=gnu++20 -Os -w -DORBIT_HOST -Iinc -I. -I$O/sketch stack.cpp $O/lua2/*.o -o $O/deepest & P="$P $!"
