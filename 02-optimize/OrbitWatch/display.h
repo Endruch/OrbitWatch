@@ -1,0 +1,197 @@
+// display.h — the AMOLED 2.06's panel (CO5300, QSPI) and drawing into a frame in PSRAM.
+// The panel: 410 x 502, held tall; its first column is 22. Commands go on one line (0x02, the command in the address),
+// pixels on four (0x32, RAMWR continue 0x3C in the address). The frame is RGB565, byte-swapped as the panel wants.
+//
+// lcd_show() sends only the bands of 32 rows that changed since they were last sent (a hash of each), a run of
+// changed bands as one window. Two DMA buffers take turns: the next band is copied while the last one goes out.
+// (One SPI transfer is at most 32 KB on the S3: a band is 26 KB.)
+#pragma once
+#include <Arduino.h>
+#include <driver/spi_master.h>
+#include <esp_heap_caps.h>
+#include "fonts.h"
+
+#define LCD_W 410
+#define LCD_H 502
+#define LCD_X0 22
+#define PIN_SD0 4
+#define PIN_SD1 5
+#define PIN_SD2 6
+#define PIN_SD3 7
+#define PIN_SCLK 11
+#define PIN_CS 12
+#define PIN_RST 8
+#define BAND 32                            // rows in one transfer
+#define BANDS ((LCD_H + BAND - 1) / BAND)
+#define LCD_BRIGHT 200                     // 0..255
+
+static spi_device_handle_t lcd;
+static uint16_t *fb;                       // the frame (PSRAM), swapped RGB565
+static uint16_t *dma[2];                   // bands on their way (DMA memory)
+static uint32_t sent_hash[BANDS];          // each band as it was last sent (0: not yet)
+
+static inline uint16_t rgb(uint32_t c) {  // 0xRRGGBB → swapped RGB565
+  const uint16_t v = ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F);
+  return (v >> 8) | (v << 8);
+}
+
+// A command with up to 4 bytes: on one line, done when it returns
+static void lcd_cmd(uint8_t cmd, const uint8_t *data = nullptr, int n = 0) {
+  spi_transaction_t t = {};
+  t.cmd = 0x02, t.addr = (uint32_t)cmd << 8, t.length = n * 8;
+  if (n) t.flags = SPI_TRANS_USE_TXDATA, memcpy(t.tx_data, data, n);
+  if (spi_device_polling_transmit(lcd, &t) != ESP_OK) Serial.printf("display: command %02x failed\n", cmd);
+}
+static void lcd_cmd1(uint8_t cmd, uint8_t v) { lcd_cmd(cmd, &v, 1); }
+static void lcd_rows(int y0, int y1) {  // the window: rows y0..y1, every column; then RAMWR
+  static const uint8_t ca[4] = {LCD_X0 >> 8, LCD_X0 & 255, (LCD_X0 + LCD_W - 1) >> 8, (LCD_X0 + LCD_W - 1) & 255};
+  const uint8_t pa[4] = {(uint8_t)(y0 >> 8), (uint8_t)y0, (uint8_t)(y1 >> 8), (uint8_t)y1};
+  lcd_cmd(0x2A, ca, 4), lcd_cmd(0x2B, pa, 4), lcd_cmd(0x2C);
+}
+
+static bool lcd_begin() {
+  fb = (uint16_t *)heap_caps_calloc(LCD_W * LCD_H, 2, MALLOC_CAP_SPIRAM);
+  for (auto &b : dma) b = (uint16_t *)heap_caps_malloc(LCD_W * BAND * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+  if (!fb || !dma[0] || !dma[1]) return Serial.println("display: no memory"), false;
+  spi_bus_config_t bus = {};
+  bus.mosi_io_num = PIN_SD0, bus.miso_io_num = PIN_SD1, bus.quadwp_io_num = PIN_SD2, bus.quadhd_io_num = PIN_SD3;
+  bus.sclk_io_num = PIN_SCLK;
+  bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
+  bus.max_transfer_sz = LCD_W * BAND * 2;
+  bus.flags = SPICOMMON_BUSFLAG_MASTER | SPICOMMON_BUSFLAG_QUAD;
+  spi_device_interface_config_t dev = {};
+  dev.command_bits = 8, dev.address_bits = 24, dev.mode = 0, dev.clock_speed_hz = 40000000;
+  dev.spics_io_num = PIN_CS, dev.queue_size = 2, dev.flags = SPI_DEVICE_HALFDUPLEX;
+  if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK || spi_bus_add_device(SPI2_HOST, &dev, &lcd) != ESP_OK)
+    return Serial.println("display: SPI failed"), false;
+  pinMode(PIN_RST, OUTPUT);
+  digitalWrite(PIN_RST, 1), delay(10), digitalWrite(PIN_RST, 0), delay(120), digitalWrite(PIN_RST, 1), delay(120);
+  lcd_cmd(0x11), delay(120);                          // sleep out
+  lcd_cmd1(0xFE, 0x00), lcd_cmd1(0xC4, 0x80);         // command page 0; SPI mode
+  lcd_cmd1(0x3A, 0x55), lcd_cmd1(0x53, 0x20);         // 16 bits a pixel; brightness by 0x51
+  lcd_cmd1(0x63, 0xFF);                               // the high brightness ceiling
+  lcd_cmd1(0x36, 0x00), lcd_cmd(0x20), lcd_cmd(0x38); // no turn, no inversion, idle off
+  lcd_cmd(0x29), lcd_cmd1(0x51, LCD_BRIGHT);          // on (its memory is filled by the first lcd_show)
+  return true;
+}
+
+static uint32_t band_hash(int b) {  // FNV-1a over the band's 32-bit words (never 0)
+  const uint32_t *p = (const uint32_t *)(fb + b * BAND * LCD_W);
+  const int n = min(BAND, LCD_H - b * BAND) * LCD_W / 2;
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+  return h | 1;
+}
+
+// What changed in the frame, to the panel
+static void lcd_show() {
+  uint32_t h[BANDS];
+  for (int b = 0; b < BANDS; b++) h[b] = band_hash(b);
+  spi_transaction_t t[2];
+  int k = 0, busy = 0;
+  auto wait = [&](int left) {  // until no more than `left` transfers are on their way
+    spi_transaction_t *r;
+    for (; busy > left; busy--) spi_device_get_trans_result(lcd, &r, portMAX_DELAY);
+  };
+  for (int b = 0; b < BANDS; b++) {
+    if (h[b] == sent_hash[b]) continue;
+    int e = b;
+    while (e + 1 < BANDS && h[e + 1] != sent_hash[e + 1]) e++;
+    wait(0);  // (commands only once the pixels before them are out)
+    lcd_rows(b * BAND, min(LCD_H, (e + 1) * BAND) - 1);
+    for (; b <= e; b++) {
+      const int y = b * BAND, rows = min(BAND, LCD_H - y);
+      wait(1);  // (the buffer about to be filled is free)
+      memcpy(dma[k], fb + y * LCD_W, rows * LCD_W * 2);
+      t[k] = {};
+      t[k].cmd = 0x32, t[k].addr = 0x003C00, t[k].flags = SPI_TRANS_MODE_QIO;
+      t[k].length = rows * LCD_W * 16, t[k].tx_buffer = dma[k];
+      spi_device_queue_trans(lcd, &t[k], portMAX_DELAY);
+      busy++, k ^= 1, sent_hash[b] = h[b];
+    }
+  }
+  wait(0);
+}
+
+// ---------- Drawing ----------
+static inline uint16_t blend(uint16_t bg, uint16_t fg, int a) {  // swapped RGB565, a 0..16
+  bg = (bg >> 8) | (bg << 8), fg = (fg >> 8) | (fg << 8);
+  const int r = ((bg >> 11) * (16 - a) + (fg >> 11) * a) >> 4;
+  const int g = (((bg >> 5) & 63) * (16 - a) + ((fg >> 5) & 63) * a) >> 4;
+  const int b = ((bg & 31) * (16 - a) + (fg & 31) * a) >> 4;
+  const uint16_t v = r << 11 | g << 5 | b;
+  return (v >> 8) | (v << 8);
+}
+static inline void cover(uint16_t *p, uint16_t v, float cov) {  // a pixel covered by cov (0..1)
+  if (cov >= 1) *p = v;
+  else if (cov > 0) *p = blend(*p, v, (int)(cov * 16));
+}
+static void fill(uint32_t c) {
+  const uint32_t v = rgb(c) * 0x10001u;
+  uint32_t *p = (uint32_t *)fb;
+  for (int i = 0; i < LCD_W * LCD_H / 2; i++) p[i] = v;
+}
+// A rounded rectangle (r: the corners), anti-aliased; only the edge pixels are worked out
+static void rrect(int x, int y, int w, int h, int r, uint32_t c) {
+  const uint16_t v = rgb(c);
+  r = min(r, min(w, h) / 2);
+  const float in2 = r > 1 ? (r - 0.5f) * (r - 0.5f) : 0;  // closer than this (squared): fully covered
+  for (int j = max(0, y); j < min(LCD_H, y + h); j++) {
+    const float fy = j + 0.5f, cy = fy < y + r ? y + r : fy > y + h - r ? y + h - r : fy, dy = fy - cy;
+    uint16_t *row = fb + j * LCD_W;
+    for (int i = max(0, x); i < min(LCD_W, x + w); i++) {
+      const float fx = i + 0.5f, cx = fx < x + r ? x + r : fx > x + w - r ? x + w - r : fx, dx = fx - cx;
+      const float d2 = dx * dx + dy * dy;
+      if (d2 <= in2) row[i] = v;
+      else cover(row + i, v, r + 0.5f - sqrtf(d2));
+    }
+  }
+}
+static void circle(int cx, int cy, int r, uint32_t c) { rrect(cx - r, cy - r, 2 * r, 2 * r, r, c); }
+static void ring(int cx, int cy, int r, int w, uint32_t c, uint32_t bg) { circle(cx, cy, r, c), circle(cx, cy, r - w, bg); }
+
+static int text_w(const Font &f, const char *s) {
+  int w = 0;
+  for (; *s; s++) {
+    const uint8_t ch = *s;
+    if (ch >= f.first && ch <= f.last) w += f.g[ch - f.first].adv;
+  }
+  return w;
+}
+enum { LEFT, CENTER, RIGHT };
+// Words with the middle of their capitals at y (align by x)
+static void text(const Font &f, const char *s, int x, int y, uint32_t c, int align = CENTER) {
+  const uint16_t v = rgb(c);
+  int px = align == LEFT ? x : x - text_w(f, s) / (align == CENTER ? 2 : 1);
+  const int top = y - f.base + (int)(f.base * 0.36f);  // (capitals are ~72 % of the ascent)
+  for (; *s; s++) {
+    const uint8_t ch = *s;
+    if (ch < f.first || ch > f.last) continue;
+    const Glyph &g = f.g[ch - f.first];
+    for (int j = max(0, -top); j < f.h && top + j < LCD_H; j++) {
+      uint16_t *row = fb + (top + j) * LCD_W;
+      for (int i = 0; i < g.w; i++) {
+        const int xx = px + g.dx + i, k = j * g.w + i;
+        if (xx < 0 || xx >= LCD_W) continue;
+        const uint8_t b = f.bits[g.at + k / 2];
+        const int a = k & 1 ? b & 15 : b >> 4;
+        if (a) row[xx] = a == 15 ? v : blend(row[xx], v, a + 1);
+      }
+    }
+    px += g.adv;
+  }
+}
+// A thick line with round ends (hw: half its width)
+static void stroke(float x0, float y0, float x1, float y1, float hw, uint32_t c) {
+  const uint16_t v = rgb(c);
+  const int xa = max(0, (int)(fminf(x0, x1) - hw - 1)), xb = min(LCD_W - 1, (int)(fmaxf(x0, x1) + hw + 1));
+  const int ya = max(0, (int)(fminf(y0, y1) - hw - 1)), yb = min(LCD_H - 1, (int)(fmaxf(y0, y1) + hw + 1));
+  const float dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy;
+  for (int j = ya; j <= yb; j++)
+    for (int i = xa; i <= xb; i++) {
+      float t = l2 > 0 ? ((i + 0.5f - x0) * dx + (j + 0.5f - y0) * dy) / l2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const float ex = i + 0.5f - (x0 + dx * t), ey = j + 0.5f - (y0 + dy * t);
+      cover(fb + j * LCD_W + i, v, hw + 0.5f - sqrtf(ex * ex + ey * ey));
+    }
+}
