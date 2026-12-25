@@ -2,11 +2,11 @@
 //   bt.h      — Bluetooth: pairing with a code, bonding, the link (a HID media remote)
 //   display.h — the panel and drawing (bands in the internal memory); touch.h — taps, drags, a palm
 //   clock.h   — the time (the PCF85063 chip keeps it); power.h — the battery; settings.h — what the user set
-//   button.h  — the side button; i2c.h — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps, freezes
+//   i2c.h     — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps and freezes, in the log
 // The screens: the clock face (Home) and the windows (Settings and its Display, Bluetooth, Clock > Date, System); a
 // window's title goes back. Over any of them, two sheets: the notifications, pulled down from the top edge, and the apps,
 // pulled up from the bottom one. Sideways:
-// a window goes away, the face is there; on the face the open apps come. The face held: the choice of a face. The side button: to the face; on the face — the screen off; off — on again.
+// a window goes away, the face is there; on the face the open apps come. The face held: the choice of a face.
 // Pairing takes the Home screen while it lasts (its code wakes the screen).
 // The screen sleeps after the set time without a touch (not while pairing), or at once under a palm; a tap wakes it
 // (that tap presses nothing).
@@ -19,7 +19,6 @@
 #include "clock.h"
 #include "power.h"
 #include "bt.h"
-#include "button.h"
 
 #define PIN_MOTOR 18
 #define ARM_MS 3000     // a second tap within this does what the first one only armed
@@ -708,18 +707,6 @@ static void wake() {
   if (screen == FADING) screen = AWAKE, lcd_dim(lcd_level), redraw = true;  // (not dark yet)
   else if (screen == ASLEEP) screen = WAKING;
 }
-static void on_button() {
-  Serial.printf("button: pressed, the screen %s\n", screen == AWAKE ? "on" : screen == FADING ? "going off" : screen == ASLEEP ? "off" : "coming on");
-  if (screen != AWAKE) return wake();
-  active_ms = millis();
-  if (pairing_here()) {  // (it keeps the Home screen; the code waits for its answer)
-    if (st != CONFIRM) sleep_now();
-  } else if (view == HOME && notes.to == 0 && apps.to == 0 && !(drag != DRAG_NONE && drag_on)) {
-    sleep_now();
-  } else {
-    drag_cancel(), sheet_set(notes, 0), sheet_set(apps, 0), go(HOME);
-  }
-}
 static void screen_poll() {
   if (screen == FADING) {
     const int left = FADE_MS - (int)(millis() - fade_ms);
@@ -777,7 +764,6 @@ void setup() {
   clock_begin();
   power_begin();
   touch_begin();  // (the I2C bus is its task's from here on)
-  button_begin();
   bt_begin();
   bt_settle();
   active_ms = millis();
@@ -808,7 +794,6 @@ void loop() {
   }
 
   mark(S_KEYS);
-  if (button_get()) on_button();
   media_poll(), buzz_poll();
   mark(S_BT);
   bt_poll();
