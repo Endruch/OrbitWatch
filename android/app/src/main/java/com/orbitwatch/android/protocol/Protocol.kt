@@ -22,6 +22,8 @@ object Op {
     const val DIAL_RESULT = 0x29
     const val TIME = 0x30
     const val TIME_ASK = 0x31
+    const val STYLE = 0x40
+    const val STYLE_GET = 0x41
     const val ANSWER = 0x80
 }
 
@@ -65,6 +67,7 @@ data class Hello(
     val appsMost: Int,
 ) {
     val ready get() = flags and 1 != 0
+    val styles get() = engine >= 3
     val foreignData get() = flags and 2 != 0
     val safeMode get() = flags and 4 != 0
 }
@@ -125,6 +128,7 @@ internal class Reader(b: ByteArray, from: Int = 0) {
     fun u8() = b.get().toInt() and 0xFF
     fun u16() = b.getShort().toInt() and 0xFFFF
     fun u32() = b.getInt().toLong() and 0xFFFFFFFFL
+    fun rest() = ByteArray(b.remaining()).also { b.get(it) }
     fun string(): String {
         val n = u8()
         val s = ByteArray(n)

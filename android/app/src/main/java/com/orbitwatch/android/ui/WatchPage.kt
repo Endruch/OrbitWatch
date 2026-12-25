@@ -62,6 +62,7 @@ fun WatchPage(s: WatchState, packages: List<Package>, open: (String) -> Unit, fa
                 Face(packages.firstOrNull { it.same(face) }, face.name, 190.dp, faceInput(s), live = true)
                 Text(stringResource(R.string.change_face, face.name), Modifier.padding(vertical = 18.dp), style = Words.row, color = Ink.link)
             }
+            if (face != null && packages.any { it.id == face.id && it.styled }) LinkButton(stringResource(R.string.customize)) { open("edit:${face.id}") }
             when (s.link) {
                 Link.BLUETOOTH_OFF -> BigButton(stringResource(R.string.turn_on_bluetooth)) { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
                 Link.NO_PERMISSION -> BigButton(stringResource(R.string.allow)) { nearby.launch(NEARBY) }

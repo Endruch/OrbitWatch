@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.orbitwatch.android.Hub
 import com.orbitwatch.android.R
 import com.orbitwatch.android.WatchState
@@ -134,7 +135,7 @@ private fun OpenFile(open: (String) -> Unit) {
 }
 
 @Composable
-fun ItemPage(id: String, app: Boolean, s: WatchState, packages: List<Package>, back: () -> Unit) {
+fun ItemPage(id: String, app: Boolean, s: WatchState, packages: List<Package>, open: (String) -> Unit, back: () -> Unit) {
     val on = s.items.firstOrNull { it.id == id && it.app == app }
     val pack = packages.firstOrNull { it.id == id && it.app == app }
     val name = pack?.name ?: on?.name
@@ -145,6 +146,8 @@ fun ItemPage(id: String, app: Boolean, s: WatchState, packages: List<Package>, b
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val free = s.ready && s.busy == null
+    val styles by Hub.styles.collectAsStateWithLifecycle()
+    val unsent by Hub.unsent.collectAsStateWithLifecycle()
     Page(name, back) {
         Scrolling {
             Spacer(Modifier.height(16.dp))
@@ -156,6 +159,7 @@ fun ItemPage(id: String, app: Boolean, s: WatchState, packages: List<Package>, b
             Entry(stringResource(R.string.on_watch), if (on == null) stringResource(R.string.not_installed) else if (on.shown && !app) stringResource(R.string.active) else "v${on.version}")
             if (pack != null) Entry(stringResource(R.string.on_phone), (if (pack.imported) stringResource(R.string.imported) + " · " else "") + "v${pack.about.version}")
             Entry(stringResource(R.string.size), bytes(context, on?.size ?: pack!!.bytes.size.toLong()))
+            if (pack?.styled == true) Entry(stringResource(R.string.style), if (on != null && id in unsent) stringResource(R.string.not_sent) else if (id in styles) stringResource(R.string.customized) else "") { open("edit:$id") }
             on?.error?.takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(vertical = 12.dp), style = Words.small, color = Ink.orange) }
             s.trouble?.let { Text(troubleWords(it), Modifier.padding(vertical = 12.dp), style = Words.small, color = Ink.orange) }
             Spacer(Modifier.height(24.dp))
@@ -167,6 +171,19 @@ fun ItemPage(id: String, app: Boolean, s: WatchState, packages: List<Package>, b
                 else LinkButton(stringResource(if (app) R.string.open_on_watch else R.string.apply), enabled = free) { Hub.use(id) }
             }
             if (on != null) LinkButton(stringResource(R.string.remove_from_watch), Ink.orange, free) { asked = true }
+            if (pack?.styled == true) LinkButton(stringResource(R.string.make_copy)) {
+                scope.launch {
+                    try {
+                        val made = Hub.library.copy(pack, s.items.map { it.id }.toSet())
+                        Hub.setStyle(made.id, Hub.styleOf(id))
+                        open("face:${made.id}")
+                    } catch (e: PackageError) {
+                        Toast.makeText(context, e.reason, Toast.LENGTH_LONG).show()
+                    } catch (_: IOException) {
+                        Toast.makeText(context, R.string.error_file_read, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             if (pack?.imported == true) LinkButton(stringResource(R.string.delete_from_phone), Ink.orange) { scope.launch { Hub.library.forget(pack) } }
         }
     }

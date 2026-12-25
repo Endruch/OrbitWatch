@@ -1,10 +1,17 @@
 package com.orbitwatch.android
 
+import com.orbitwatch.android.protocol.ADDED_MOST
+import com.orbitwatch.android.protocol.AddKind
+import com.orbitwatch.android.protocol.Added
 import com.orbitwatch.android.protocol.CallEntry
 import com.orbitwatch.android.protocol.CallKind
 import com.orbitwatch.android.protocol.DialResult
 import com.orbitwatch.android.protocol.FrameLink
 import com.orbitwatch.android.protocol.LinkLost
+import com.orbitwatch.android.protocol.Look
+import com.orbitwatch.android.protocol.STYLE_MOST
+import com.orbitwatch.android.protocol.Style
+import com.orbitwatch.android.protocol.WORDS_MOST
 import com.orbitwatch.android.protocol.WatchClient
 import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
@@ -126,7 +133,7 @@ class WatchClientTest {
         val w = watch()
         val h = w.client.hello()
         assertTrue(h.ready)
-        assertEquals(2, h.engine)
+        assertEquals(3, h.engine)
         assertEquals(16, h.appsMost)
         assertTrue(w.client.list().isEmpty())
         w.install("one", false, pack("one", "face", simple))
@@ -203,6 +210,34 @@ class WatchClientTest {
         w.client.dialResult(dial.request.id, DialResult.BUSY)
         assertEquals(0, w.client.sendCalls(emptyList(), w.client.callsInfo()))
         assertEquals(0, w.client.callsInfo().held)
+    }
+
+    @Test
+    fun stylesFaces() = checked {
+        val w = watch(lose = 15)
+        w.install("one", false, pack("one", "face", "function draw(w) part('time', 205, 251) text('mid', 'x', 205, 251, color('time', 1)) end"))
+        assertEquals(0, w.client.style("one").size)
+        val style = Style(
+            mapOf("time" to Look(true, 150, -40, 300), "same" to Look()), mapOf("time" to 0xFF9F43, "sky.stars" to 0),
+            List(ADDED_MOST) { Added(AddKind.entries[it], 10 * it, 400, 0x4C8DFF, 50 + it, if (it == 7) Style.fitted("\u0416".repeat(30)) else "") },
+        )
+        w.client.sendStyle("one", style.packed())
+        val back = Style.read(w.client.style("one"))!!
+        assertEquals(style.copy(parts = style.parts - "same"), back)
+        assertEquals(20, back.adds[7].words.length)
+        val large = Style(List(16) { "abcdefghijklm" + ('a' + it) }.associateWith { Look(scale = 200) }, List(16) { "abcdefghijklm" + ('a' + it) }.associateWith { it.length }, List(ADDED_MOST) { Added(AddKind.TEXT, 0, 0, 0, words = "x".repeat(WORDS_MOST)) })
+        assertTrue(large.packed().size in 600..STYLE_MOST)
+        w.client.sendStyle("one", large.packed())
+        assertEquals(large, Style.read(w.client.style("one")))
+        w.client.sendStyle("one", Style().packed())
+        assertTrue(Style.read(w.client.style("one"))!!.plain)
+        assertEquals(null, Style.read(byteArrayOf(1, 5)))
+        try {
+            w.client.sendStyle("none", style.packed())
+            fail()
+        } catch (e: WatchRefused) {
+            assertEquals(11, e.status)
+        }
     }
 
     @Test

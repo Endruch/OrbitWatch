@@ -127,6 +127,33 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         call(Op.REMOVE, id(id), timeout = 12_000, tries = 2)
     }
 
+    suspend fun style(id: String): ByteArray {
+        val name = id(id)
+        var all = ByteArray(0)
+        while (true) {
+            val at = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(all.size.toShort()).array()
+            val r = Reader(call(Op.STYLE_GET, name + at).second)
+            val size = r.u16()
+            val got = r.rest()
+            all += got
+            if (all.size >= size) return all
+            if (got.isEmpty()) throw LinkLost("the style is cut short")
+        }
+    }
+
+    suspend fun sendStyle(id: String, style: ByteArray) {
+        val name = id(id)
+        val room = minOf(link.frame, FRAME_MOST) - 6 - name.size
+        var at = 0
+        repeat(64) {
+            val n = minOf(room, style.size - at)
+            val body = ByteBuffer.allocate(name.size + 4 + n).order(ByteOrder.LITTLE_ENDIAN).put(name).putShort(style.size.toShort()).putShort(at.toShort()).put(style, at, n).array()
+            at = Reader(call(Op.STYLE, body, timeout = 4000, fine = setOf(Status.OK, Status.BAD_OFFSET)).second).u16()
+            if (at >= style.size) return
+        }
+        throw LinkLost("the style does not go through")
+    }
+
     suspend fun abort() {
         call(Op.ABORT)
     }

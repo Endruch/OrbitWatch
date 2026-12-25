@@ -12,15 +12,46 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class Package(val about: About, val bytes: ByteArray, val imported: Boolean) {
     val id get() = about.id
     val name get() = about.name
     val app get() = about.app
+    val styled get() = !about.app && about.engine >= 3
 
     fun same(i: Installed) = i.id == id && i.app == app && i.version == about.version && i.size == bytes.size.toLong()
+}
+
+fun renamed(pack: ByteArray, id: String, name: String): ByteArray {
+    val b = ByteBuffer.wrap(pack, 4, pack.size - 4).order(ByteOrder.LITTLE_ENDIAN)
+    val files = List(b.getShort().toInt()) { ByteArray(b.get().toInt()).also { n -> b.get(n) } to b.getInt() }
+    var at = b.position()
+    val whole = files.mapIndexed { i, (file, size) ->
+        at = at + 3 and 3.inv()
+        val body = pack.copyOfRange(at, at + size)
+        at += size
+        file to if (i == 0) JSONObject(String(body)).put("id", id).put("name", name).toString().toByteArray() else body
+    }
+    val out = ByteArrayOutputStream()
+    fun number(v: Int, n: Int) = repeat(n) { out.write(v shr 8 * it and 0xFF) }
+    out.write(pack, 0, 4)
+    number(whole.size, 2)
+    for ((file, body) in whole) {
+        out.write(file.size)
+        out.write(file)
+        number(body.size, 4)
+    }
+    for ((_, body) in whole) {
+        while (out.size() % 4 != 0) out.write(0)
+        out.write(body)
+    }
+    return out.toByteArray()
 }
 
 class Library(private val context: Context) {
@@ -56,12 +87,27 @@ class Library(private val context: Context) {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readNBytes(PACKAGE_MOST + 1) } ?: throw IOException("no file")
         if (bytes.size > PACKAGE_MOST) throw PackageError("package too big")
         val p = Package(Engine.check(bytes), bytes, true)
+        save(p)
+        p
+    }
+
+    suspend fun copy(p: Package, taken: Set<String>): Package = withContext(Dispatchers.IO) {
+        val ids = taken + all.value.map { it.id }
+        val id = p.id.replace(Regex("-\\d+$"), "")
+        val name = p.name.replace(Regex(" \\d+$"), "")
+        val n = (2..999).first { "${id.take(20)}-$it" !in ids }
+        val bytes = renamed(p.bytes, "${id.take(20)}-$n", "${name.take(16)} $n")
+        val made = Package(Engine.check(bytes), bytes, true)
+        save(made)
+        made
+    }
+
+    private suspend fun save(p: Package) {
         dir.mkdirs()
         val part = File(dir, "${p.id}.part")
-        part.writeBytes(bytes)
+        part.writeBytes(p.bytes)
         if (!part.renameTo(File(dir, "${p.id}.owp"))) throw IOException("not saved")
         load()
-        p
     }
 
     suspend fun forget(p: Package) = withContext(Dispatchers.IO) {

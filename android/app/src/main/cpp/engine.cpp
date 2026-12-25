@@ -7,12 +7,19 @@ static void faces_unlock() {}
 static uint16_t frame[LCD_W * LCD_H];
 static ShapeList shapes;
 
-extern "C" JNIEXPORT jlong JNICALL Java_com_orbitwatch_android_engine_Engine_open(JNIEnv *env, jobject, jbyteArray pack, jobjectArray about) {
+extern "C" JNIEXPORT jlong JNICALL Java_com_orbitwatch_android_engine_Engine_open(JNIEnv *env, jobject, jbyteArray pack, jbyteArray look, jobjectArray about) {
   const jsize n = env->GetArrayLength(pack);
   uint8_t *blob = (uint8_t *)malloc(n ? n : 1);
   env->GetByteArrayRegion(pack, 0, n, (jbyte *)blob);
   char err[80] = "";
-  Runtime *r = rt_open(blob, n, err, sizeof err);
+  const jsize look_n = env->GetArrayLength(look);
+  uint8_t bytes[STYLE_MAX];
+  Style *style = nullptr;
+  if (look_n && look_n <= STYLE_MAX && (style = (Style *)psram(sizeof(Style)))) {
+    env->GetByteArrayRegion(look, 0, look_n, (jbyte *)bytes);
+    if (!style_read(bytes, look_n, *style)) heap_caps_free(style), style = nullptr;
+  }
+  Runtime *r = rt_open(blob, n, err, sizeof err, nullptr, style);
   if (!r) return env->SetObjectArrayElement(about, 0, env->NewStringUTF(err)), 0;
   char version[12], engine[12];
   snprintf(version, sizeof version, "%u", r->man.version), snprintf(engine, sizeof engine, "%u", r->man.engine);
@@ -22,6 +29,23 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_orbitwatch_android_engine_Engine_ope
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_orbitwatch_android_engine_Engine_close(JNIEnv *, jobject, jlong handle) { rt_close((Runtime *)handle); }
+
+extern "C" JNIEXPORT jobjectArray JNICALL Java_com_orbitwatch_android_engine_Engine_parts(JNIEnv *env, jobject, jlong handle) {
+  const Runtime *r = (Runtime *)handle;
+  jobjectArray out = env->NewObjectArray(r->parts_n + r->colors_n, env->FindClass("java/lang/String"), nullptr);
+  int n = 0;
+  auto add = [&](const char *s) {
+    jstring w = env->NewStringUTF(s);
+    env->SetObjectArrayElement(out, n++, w), env->DeleteLocalRef(w);
+  };
+  char s[96];
+  for (int i = 0; i < r->parts_n; i++) {
+    const PartInfo &p = r->parts[i];
+    snprintf(s, sizeof s, "part %s %d %d %d %d %d %d", p.name, p.drawn, p.fixed, (int)p.x0, (int)p.y0, (int)p.x1, (int)p.y1), add(s);
+  }
+  for (int i = 0; i < r->colors_n; i++) snprintf(s, sizeof s, "color %s %u %u", r->colors[i].name, r->colors[i].own, r->colors[i].now), add(s);
+  return out;
+}
 
 extern "C" JNIEXPORT jstring JNICALL Java_com_orbitwatch_android_engine_Engine_draw(JNIEnv *env, jobject, jlong handle, jintArray state, jboolean preview,
                                                                                     jint background, jintArray out) {

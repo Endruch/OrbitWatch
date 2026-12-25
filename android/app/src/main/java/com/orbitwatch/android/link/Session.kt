@@ -11,6 +11,7 @@ import com.orbitwatch.android.phone.Calls
 import com.orbitwatch.android.phone.Dialer
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.Status
+import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WatchClient
 import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
@@ -44,6 +45,8 @@ class Session private constructor(private val context: Context, private val scop
     private val work = Mutex()
     private val callsWanted = Channel<Unit>(Channel.CONFLATED)
     private val timeWanted = Channel<Unit>(Channel.CONFLATED)
+    private val stylesWanted = Channel<Unit>(Channel.CONFLATED)
+    private val stylesKnown = mutableSetOf<String>()
     private var sending: Job? = null
 
     private suspend fun go() {
@@ -65,6 +68,8 @@ class Session private constructor(private val context: Context, private val scop
                 delay(1500)
             }
         }
+        if (hello.styles) scope.launch { for (u in stylesWanted) quietly("styles") { styles() } }
+        stylesWanted.trySend(Unit)
         callsWanted.trySend(Unit)
         transferWanted()
         for (e in client.events) when (e) {
@@ -118,6 +123,24 @@ class Session private constructor(private val context: Context, private val scop
         Hub.update { it.copy(callsSent = if (on) log.size else null) }
     }
 
+    private suspend fun styles() {
+        for (id in Hub.state.value.faces.map { it.id }) work.withLock {
+            if (Hub.state.value.faces.none { it.id == id }) return@withLock
+            quietly("style of $id") {
+                if (id in Hub.unsent.value) {
+                    val style = Hub.styleOf(id)
+                    client.sendStyle(id, style.packed())
+                    Hub.styleSent(id, style)
+                    stylesKnown += id
+                } else if (stylesKnown.add(id)) Style.read(client.style(id))?.let { Hub.styleLearned(id, it) }
+            }
+        }
+    }
+
+    fun stylesChanged() {
+        stylesWanted.trySend(Unit)
+    }
+
     private suspend fun refresh() = Hub.learned(client.hello(), client.list())
 
     fun callsChanged() {
@@ -165,6 +188,7 @@ class Session private constructor(private val context: Context, private val scop
             phase(Phase.SENDING)
             client.install(p.id, p.app, p.bytes, hello, { phase(Phase.SENDING, it) }, { phase(Phase.CHECKING) })
             refresh()
+            stylesWanted.trySend(Unit)
             phase(Phase.DONE, p.bytes.size)
         } catch (e: WatchRefused) {
             Log.w(GattLink.TAG, "install ${p.id}: ${e.message}")

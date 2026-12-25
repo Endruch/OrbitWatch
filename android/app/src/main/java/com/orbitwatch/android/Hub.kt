@@ -12,6 +12,7 @@ import com.orbitwatch.android.link.WatchService
 import com.orbitwatch.android.protocol.Hello
 import com.orbitwatch.android.protocol.Installed
 import com.orbitwatch.android.protocol.LinkLost
+import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WatchRefused
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,11 +66,17 @@ object Hub {
     private val now = MutableStateFlow(WatchState())
     val state: StateFlow<WatchState> = now
     var session: Session? = null
+    private val looks = MutableStateFlow<Map<String, Style>>(emptyMap())
+    val styles: StateFlow<Map<String, Style>> = looks
+    private val waiting = MutableStateFlow<Set<String>>(emptySet())
+    val unsent: StateFlow<Set<String>> = waiting
 
     fun begin(c: Context) {
         context = c.applicationContext
         store = Store(context)
         library = Library(context)
+        looks.value = store.styles
+        waiting.value = store.unsent
         val s = store.snapshot
         val paired = store.address != null
         now.value = WatchState(
@@ -92,7 +99,34 @@ object Hub {
         update { it.copy(hello = hello, items = items, syncedAt = at) }
     }
 
+    fun styleOf(id: String) = looks.value[id] ?: Style()
+
+    fun setStyle(id: String, style: Style) {
+        keep(id, style)
+        unsent(waiting.value + id)
+        session?.stylesChanged()
+    }
+
+    fun styleLearned(id: String, style: Style) {
+        if (id !in waiting.value && style != styleOf(id)) keep(id, style)
+    }
+
+    fun styleSent(id: String, style: Style) {
+        if (style == styleOf(id)) unsent(waiting.value - id)
+    }
+
+    private fun keep(id: String, style: Style) {
+        store.putStyle(id, style)
+        looks.update { if (style.plain) it - id else it + (id to style) }
+    }
+
+    private fun unsent(ids: Set<String>) {
+        store.unsent = ids
+        waiting.value = ids
+    }
+
     fun paired(address: String) {
+        unsent(waiting.value + looks.value.keys)
         store.address = address
         store.snapshot = null
         update { WatchState(paired = true, link = Link.WAITING, calls = it.calls) }
@@ -116,6 +150,7 @@ object Hub {
 
     fun install(p: Package) {
         if (state.value.transfer?.going == true) return
+        if (!p.app && p.id in looks.value) unsent(waiting.value + p.id)
         update { it.copy(transfer = Transfer(p, Phase.WAITING)) }
         session?.transferWanted()
     }

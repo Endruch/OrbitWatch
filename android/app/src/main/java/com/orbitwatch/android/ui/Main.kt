@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +74,8 @@ fun Main() {
                 page == "calls" -> CallsPage(s, back)
                 page == "device" -> DevicePage(s, back)
                 page == "settings" -> SettingsPage(back)
-                else -> ItemPage(page.substringAfter(':'), page.startsWith("app:"), s, packages, back)
+                page.startsWith("edit:") -> packages.firstOrNull { !it.app && it.id == page.substringAfter(':') }?.let { EditorPage(it, s, back) } ?: LaunchedEffect(page) { back() }
+                else -> ItemPage(page.substringAfter(':'), page.startsWith("app:"), s, packages, open, back)
             }
         }
         if (page == null && s.transfer == null) Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF0B0F13)).navigationBarsPadding()) {

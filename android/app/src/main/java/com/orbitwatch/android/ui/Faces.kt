@@ -34,12 +34,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.orbitwatch.android.Hub
 import com.orbitwatch.android.WatchState
 import com.orbitwatch.android.data.Package
 import com.orbitwatch.android.engine.Engine
 import com.orbitwatch.android.engine.FaceInput
 import com.orbitwatch.android.engine.PackageError
+import com.orbitwatch.android.protocol.Style
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -70,11 +73,13 @@ fun Face(pack: Package?, name: String, width: Dp, input: () -> FaceInput, chosen
     var picture by remember(pack) { mutableStateOf<Bitmap?>(null) }
     var error by remember(pack) { mutableStateOf("") }
     val owner = LocalLifecycleOwner.current
-    if (pack != null) LaunchedEffect(pack, live) {
+    val styles by Hub.styles.collectAsStateWithLifecycle()
+    val style = pack?.let { styles[it.id] } ?: Style()
+    if (pack != null) LaunchedEffect(pack, live, style) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
                 if (live) {
-                    val running = Engine.start(pack.bytes)
+                    val running = Engine.start(pack.bytes, style)
                     try {
                         while (true) {
                             picture = Engine.face(running, input())
@@ -84,7 +89,7 @@ fun Face(pack: Package?, name: String, width: Dp, input: () -> FaceInput, chosen
                         withContext(NonCancellable) { Engine.stop(running) }
                     }
                 } else while (true) {
-                    picture = Engine.face(pack.bytes, input())
+                    picture = Engine.face(pack.bytes, style, input())
                     delay(60_000 - System.currentTimeMillis() % 60_000)
                 }
             } catch (e: PackageError) {

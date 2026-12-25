@@ -4,13 +4,17 @@ import android.content.Context
 import androidx.core.content.edit
 import com.orbitwatch.android.protocol.Hello
 import com.orbitwatch.android.protocol.Installed
+import com.orbitwatch.android.protocol.Style
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.Base64
 
 data class CallSettings(val log: Boolean = false, val names: Boolean = false, val dial: Boolean = false)
 
 data class Snapshot(val hello: Hello, val items: List<Installed>, val at: Long)
+
+private const val STYLE = "style:"
 
 class Store(context: Context) {
     private val p = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
@@ -22,6 +26,20 @@ class Store(context: Context) {
     var calls: CallSettings
         get() = CallSettings(p.getBoolean("calls_log", false), p.getBoolean("calls_names", false), p.getBoolean("calls_dial", false))
         set(v) = p.edit { putBoolean("calls_log", v.log).putBoolean("calls_names", v.names).putBoolean("calls_dial", v.dial) }
+
+    val styles: Map<String, Style>
+        get() = p.all.entries.mapNotNull { (k, v) ->
+            if (!k.startsWith(STYLE) || v !is String) return@mapNotNull null
+            Style.read(Base64.getDecoder().decode(v))?.let { k.removePrefix(STYLE) to it }
+        }.toMap()
+
+    fun putStyle(id: String, style: Style) = p.edit {
+        if (style.plain) remove(STYLE + id) else putString(STYLE + id, Base64.getEncoder().encodeToString(style.packed()))
+    }
+
+    var unsent: Set<String>
+        get() = p.getStringSet("styles_unsent", null).orEmpty().toSet()
+        set(v) = p.edit { putStringSet("styles_unsent", v) }
 
     var snapshot: Snapshot?
         get() = try {
