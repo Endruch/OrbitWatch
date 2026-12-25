@@ -40,7 +40,7 @@ static int armed_what;
 
 // The sheets over the view: how far each is out (0 closed .. LCD_H open) and where it goes when no finger drags it
 struct Sheet { float at, to; };
-static Sheet notes, apps;      // the notifications (from the top; over the apps too), the apps (from the bottom)
+static Sheet notes, apps;      // the notifications (from the top), the apps (from the bottom); one is out at a time
 enum { DRAG_NONE, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE };  // MAYBE: further from the edge, not known yet whether it is fast
 static int drag = DRAG_NONE;
 static Sheet *drag_sheet;      // whose drag it is
@@ -497,8 +497,8 @@ static void on_tap(int x, int y) {
 // ---------- Drags: the sheets ----------
 // Whose a touch is, is settled where it begins, the same on every screen: near the top edge — the notifications', near
 // the bottom — the apps', a little further in — theirs too, if it goes fast and straight. A tap (TAP_SLOP) or a drag
-// mostly sideways (a slider's) is never a sheet's. An open sheet closes by a drag back from anywhere; over the open apps
-// the top edge is still the notifications'. A palm lets go of the sheet.
+// mostly sideways (a slider's) is never a sheet's. An open sheet only closes, by a drag back from
+// anywhere: what was under it is always seen between the two. A palm lets go of the sheet.
 static void drag_to(const TouchEv &e) {  // the finger is there now
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
   const bool top = drag_sheet == &notes;
@@ -520,8 +520,8 @@ static void on_touch(const TouchEv &e) {
     const int bottom = LCD_H - 1 - e.y;
     auto take = [](Sheet &h, int how) { drag_sheet = &h, drag = how; };
     if (notes.to > 0) take(notes, DRAG_CLOSE);
-    else if (e.y < PULL_Y) take(notes, DRAG_OPEN);
     else if (apps.to > 0) take(apps, DRAG_CLOSE);
+    else if (e.y < PULL_Y) take(notes, DRAG_OPEN);
     else if (bottom < PULL_Y) take(apps, DRAG_OPEN);
     else if (e.y < PULL_FAST_Y) take(notes, DRAG_MAYBE);
     else if (bottom < PULL_FAST_Y) take(apps, DRAG_MAYBE);
