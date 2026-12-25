@@ -876,10 +876,10 @@ void loop() {
     if (face_shown != face_go_n) face_go_ms = 0, view == W_FACES ? go(HOME) : (void)0;
     else if ((int32_t)(millis() - face_go_ms) > 3000) face_go_ms = 0;  // (it does not run: the choice stays)
   }
+  bt_battery(bat_pct, bat_charging);
   static int shown_bat = -2;
   if (bat_pct != shown_bat) {
     shown_bat = bat_pct, redraw = true;
-    if (bat_pct >= 0) hid->setBatteryLevel(bat_pct);  // (the phone shows it too)
   }
   // (signed: armed_ms may be 1 ms ahead, its | 1 — unsigned, it was over at once every other time)
   if (armed_ms && (int32_t)(millis() - armed_ms) > ARM_MS) armed_ms = 0, redraw = true;

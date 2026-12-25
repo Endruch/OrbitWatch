@@ -1,5 +1,7 @@
 #include <Arduino.h>
+#include <driver/spi_master.h>
 #include "../../OrbitWatch/bt.h"
+#include "../../OrbitWatch/power.h"
 uint32_t T = 100000;
 bool quiet = true;
 Ser Serial;
@@ -13,12 +15,12 @@ static ble_gap_conn_desc d{1, {}, {}};
 static void up() { air.adv = false, air.link = true, server->cb->onConnect(server, &d); }
 static void down() { air.link = false, server->cb->onDisconnect(server, &d); }
 static void auth(bool ok) { d.sec_state = {ok, ok, ok}, air.bonds += ok, BLEDevice::sec->onAuthenticationComplete(&d); }
-static void run(int ms) { while (ms > 0) bt_poll(), delay(10), ms -= 10; }
+static void run(int ms) { while (ms > 0) bt_poll(), bt_battery(bat_pct, bat_charging), delay(10), ms -= 10; }
 static void fresh() { if (air.link) down(); st = UNPAIRED, bt_pair(), changed = true, run(20); CK(st == PAIRING && air.adv); }
 
 int main() {
   set.bt = true;
-  bt_begin(), bt_settle();
+  i2c_begin(), bt_begin(), bt_settle();
   CK(in_time);
   fresh();
   for (int k = 0; k < 5; k++) {
@@ -60,6 +62,40 @@ int main() {
   CK(st == FAILED && !pair_window);
   run(3100);
   CK(st == UNPAIRED && !air.adv);
-  printf("pairing: %d checks, %d failed\n", checks, fails);
+
+  CK(air.levels == 0);
+  auto chip = [](int s0, int s1, int pct) { i2c_regs[0] = s0, i2c_regs[1] = s1, i2c_regs[0xA4] = pct, power_read(); };
+  chip(0x20, 0, 0);
+  CK(bat_pct == -1 && bat_usb);
+  chip(0x28, 0, 0);
+  CK(bat_pct == 0);
+  chip(0x28, 0, 101);
+  CK(bat_pct == -1);
+  chip(0x28, 0x20, 55);
+  CK(bat_pct == 55 && bat_charging);
+  run(100);
+  CK(air.level == 55 && air.levels == 1);
+  fresh();
+  up(), run(20), auth(true), run(100);
+  CK(st == CONNECTED && air.level == 55 && air.levels == 2);
+  run(120000);
+  CK(air.levels == 2);
+  chip(0x28, 0x20, 56), run(20);
+  CK(air.level == 56 && air.levels == 3);
+  chip(0x28, 0x20, 57), run(30000);
+  CK(air.levels == 3);
+  chip(0x28, 0x20, 58), run(30100);
+  CK(air.level == 58 && air.levels == 4);
+  run(61000), chip(0x08, 0, 58), run(20);
+  CK(!bat_charging && air.levels == 5);
+  run(61000), chip(0x20, 0, 0), run(200);
+  CK(air.level == 58 && air.levels == 5);
+  chip(0x08, 0, 40), run(20);
+  CK(air.level == 40 && air.levels == 6);
+  down(), run(100), up(), run(20), auth(true), run(20);
+  CK(air.level == 40 && air.levels == 7);
+  down(), run(20), chip(0x08, 0, 39), run(20);
+  CK(air.level == 39 && air.levels == 8);
+  printf("pairing and battery: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

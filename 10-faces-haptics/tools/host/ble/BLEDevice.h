@@ -4,7 +4,7 @@
 #include <vector>
 struct Addr { uint8_t val[6]; };
 struct ble_gap_conn_desc { uint16_t conn_handle; Addr peer_id_addr; struct { bool encrypted, authenticated, bonded; } sec_state; };
-struct Air { bool adv, link; int bonds, drops, services_before_start; bool started; };
+struct Air { bool adv, link; int bonds, drops, level, levels; bool started; };
 inline Air air;
 inline bool ble_gap_adv_active() { return air.adv; }
 #define BLE_STORE_OBJ_TYPE_PEER_SEC 1
@@ -67,6 +67,6 @@ struct BLEHIDDevice {
   void hidInfo(int, int) {}
   void reportMap(uint8_t *, size_t) {}
   void startServices() { air.started = true; }
-  void setBatteryLevel(int) {}
+  void setBatteryLevel(int v) { air.level = v, air.levels++; }
   BLEService *hidService() { return &s; }
 };

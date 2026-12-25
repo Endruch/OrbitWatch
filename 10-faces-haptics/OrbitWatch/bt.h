@@ -18,6 +18,7 @@
 #define NAME "OrbitWatch"
 #define PAIR_S 120     // the pairing window
 #define CONFIRM_S 30   // the code waits this long for a tap
+#define BATTERY_S 60
 #define STRANGER_S 15  // a link that is not secured by then (outside the pairing window) is dropped
 
 enum State { UNPAIRED, PAIRING, CONFIRM, CONNECTING, CONNECTED, WAITING, FAILED, BT_OFF };
@@ -151,7 +152,6 @@ static void bt_begin() {
   hid->reportMap((uint8_t *)MAP, sizeof MAP);
   link_service();
   hid->startServices();
-  hid->setBatteryLevel(100);
   adv = BLEDevice::getAdvertising();
   adv->setAppearance(0x0180);  // a remote control
   adv->addServiceUUID(hid->hidService()->getUUID());
@@ -193,6 +193,21 @@ static void bt_poll() {
   }
   if (st == FAILED && (int32_t)(millis() - fail_until) > 0) changed = true;
   if (changed) changed = false, bt_settle();
+}
+
+static void bt_battery(int pct, bool charging) {
+  static int sent = -1;
+  static bool sent_charging, was_up;
+  static uint32_t sent_ms;
+  const bool up = connected && secured;
+  const bool fresh = up && !was_up;
+  was_up = up;
+  if (pct < 0 || !hid) return;
+  if (pct == sent && charging == sent_charging && !fresh) return;
+  if (up && !fresh && millis() - sent_ms < BATTERY_S * 1000u) return;
+  hid->setBatteryLevel(pct);
+  sent = pct, sent_charging = charging;
+  if (up) sent_ms = millis(), Serial.printf("bt: battery %d %%%s\n", pct, charging ? ", charging" : "");
 }
 
 // A key pressed; media_poll() (every loop) lets it go 40 ms later
