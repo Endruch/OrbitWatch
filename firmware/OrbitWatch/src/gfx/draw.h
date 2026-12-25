@@ -75,13 +75,60 @@ static void rrect(int x, int y, int w, int h, int r, uint32_t c) {
 static void circle(int cx, int cy, int r, uint32_t c) { rrect(cx - r, cy - r, 2 * r, 2 * r, r, c); }
 static void ring(int cx, int cy, int r, int w, uint32_t c, uint32_t bg) { circle(cx, cy, r, c), circle(cx, cy, r - w, bg); }
 
+static uint32_t utf8_next(const char *&s) {
+  const uint8_t *p = (const uint8_t *)s;
+  const uint32_t c = *p;
+  s++;
+  if (c < 0x80) return c;
+  const int n = c >= 0xC2 && c < 0xE0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : 0;
+  uint32_t v = c & (0x3F >> n);
+  for (int i = 1; i <= n; i++) {
+    if ((p[i] & 0xC0) != 0x80) return 0xFFFD;
+    v = v << 6 | (p[i] & 0x3F);
+  }
+  if (!n || (n == 2 && (v < 0x800 || (v >= 0xD800 && v < 0xE000))) || (n == 3 && (v < 0x10000 || v > 0x10FFFF))) return 0xFFFD;
+  s += n;
+  return v;
+}
+static bool utf8_ok(const char *s) {
+  while (*s) {
+    const char *const was = s;
+    if (utf8_next(s) == 0xFFFD && s - was == 1) return false;
+  }
+  return true;
+}
+static size_t utf8_fit(const char *s, size_t cap) {
+  size_t n = strlen(s);
+  if (n < cap) return n;
+  for (n = cap - 1; n && (s[n] & 0xC0) == 0x80; n--) {}
+  return n;
+}
+static inline const Glyph *glyph(const Font &f, uint32_t c) {
+  if (c <= f.last) return c >= f.first ? f.g + (c - f.first) : nullptr;
+  for (int i = 0; i < f.spans; i++)
+    if (c >= SPANS[i].from && c <= SPANS[i].to) return f.g + SPANS[i].at + (c - SPANS[i].from);
+  return nullptr;
+}
 static int text_w(const Font &f, const char *s) {
   int w = 0;
-  for (; *s; s++) {
-    const uint8_t ch = *s;
-    if (ch >= f.first && ch <= f.last) w += f.g[ch - f.first].adv;
-  }
+  while (*s)
+    if (const Glyph *g = glyph(f, utf8_next(s))) w += g->adv;
   return w;
+}
+static void text_cut(char *s, size_t cap, const Font &f, int room, const char *tail = "") {
+  const int tail_w = text_w(f, tail);
+  const size_t tail_n = strlen(tail);
+  size_t keep = 0;
+  int w = 0;
+  for (const char *p = s; *p;) {
+    if (w + tail_w <= room && (size_t)(p - s) + tail_n < cap) keep = p - s;
+    if (const Glyph *g = glyph(f, utf8_next(p))) w += g->adv;
+    if (w > room) {
+      while (*tail && keep && s[keep - 1] == ' ') keep--;
+      memcpy(s + keep, tail, tail_n + 1);
+      return;
+    }
+  }
 }
 enum { LEFT, CENTER, RIGHT };
 static void text(const Font &f, const char *s, int x, int y, uint32_t c, int align = CENTER) {
@@ -101,10 +148,10 @@ static void text(const Font &f, const char *s, int x, int y, uint32_t c, int ali
   const uint32_t two = v * 0x10001u;
   x += draw_dx;
   int px = align == LEFT ? x : x - text_w(f, s) / (align == CENTER ? 2 : 1);
-  for (; *s; s++) {
-    const uint8_t ch = *s;
-    if (ch < f.first || ch > f.last) continue;
-    const Glyph &g = f.g[ch - f.first];
+  while (*s) {
+    const Glyph *const found = glyph(f, utf8_next(s));
+    if (!found) continue;
+    const Glyph &g = *found;
     const int gx = px + g.dx, i0 = max(0, -gx), i1 = min((int)g.w, LCD_W - gx);
     px += g.adv;
     if (i0 >= i1) continue;

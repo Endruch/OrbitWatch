@@ -19,7 +19,7 @@
 | `icon("bluetooth", x, y, color)`, `icon("battery", x, y, color, inside, percent)` | значки |
 | `key("play" / "next" / "prev", x, y, w, h)` | касание здесь нажимает клавишу плеера телефона |
 
-Шрифты: `small` 26, `tile` 30, `mid` 36 (ASCII), `big` 92 (цифры), `clock` 190, `dial` 78 (цифры и двоеточие).
+Шрифты: `small` 26, `tile` 30, `mid` 36 (UTF-8: ASCII, Latin-1, Cyrillic), `big` 92 (цифры), `clock` 190, `dial` 78 (цифры и двоеточие).
 
 Есть `math`, `table` (`concat insert remove sort unpack`), `string` (`byte char format len lower rep reverse sub upper`),
 `assert error ipairs next pairs select tonumber tostring type`. Остального нет намеренно. Числа 32-битные.
