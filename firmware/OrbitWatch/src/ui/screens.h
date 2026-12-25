@@ -1,6 +1,7 @@
 #pragma once
 #include "../board/display.h"
 #include "app_view.h"
+#include "charge.h"
 #include "face_picker.h"
 #include "home.h"
 #include "shell.h"
@@ -35,6 +36,7 @@ static void paint_view() {
   draw_dx = 0;
 }
 static void paint() {
+  if (charge_on) return draw_charge();
   const bool by_notes = open_all(notes) || clip1 <= notes.at - 44;
   const bool by_apps = open_all(apps) || clip0 >= LCD_H - apps.at + 44;
   if (!by_notes) {

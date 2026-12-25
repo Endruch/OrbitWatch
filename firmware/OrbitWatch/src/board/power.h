@@ -1,6 +1,9 @@
 #pragma once
 #include "i2c.h"
 
+#define POWER_MS 200
+#define GAUGE_MS 30000
+
 static volatile int bat_pct = -1;
 static volatile bool bat_charging, bat_usb;
 
@@ -8,6 +11,23 @@ static void power_read() {
   const int s0 = i2c_read1(i2c_pmu, 0x00), s1 = i2c_read1(i2c_pmu, 0x01), p = i2c_read1(i2c_pmu, 0xA4);
   if (s0 < 0 || s1 < 0 || p < 0) return;
   bat_usb = s0 & 0x20, bat_charging = ((s1 >> 5) & 3) == 1, bat_pct = (s0 & 0x08) && p <= 100 ? p : -1;
+}
+static void power_poll() {
+  static uint32_t at, gauge_at;
+  static int seen = -1;
+  const uint32_t now = millis();
+  if (now - at < POWER_MS - 20) return;
+  at = now;
+  const int s0 = i2c_read1(i2c_pmu, 0x00), s1 = i2c_read1(i2c_pmu, 0x01);
+  if (s0 < 0 || s1 < 0) return;
+  const int usb = (s0 & 0x20) != 0;
+  const bool plug = usb != bat_usb && usb == seen, charge = (((s1 >> 5) & 3) == 1) != bat_charging && usb == bat_usb;
+  seen = usb;
+  if (!plug && !charge && now - gauge_at < GAUGE_MS) return;
+  if (usb != bat_usb && !plug) return;
+  gauge_at = now, power_read();
+  if (plug || charge)
+    Serial.printf("power: USB %s, %s, battery %d %%\n", bat_usb ? "in" : "out", bat_charging ? "charging" : "not charging", bat_pct);
 }
 static void power_begin() {
   const int g = i2c_read1(i2c_pmu, 0x18);

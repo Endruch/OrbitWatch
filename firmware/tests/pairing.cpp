@@ -110,6 +110,23 @@ int main() {
   CK(air.level == 40 && air.levels == 7);
   down(), run(20), chip(0x08, 0, 39), run(20);
   CK(air.level == 39 && air.levels == 8);
+  auto poll = [](int s0, int s1) { i2c_regs[0] = s0, i2c_regs[1] = s1, delay(200), power_poll(); };
+  poll(0x08, 0), poll(0x08, 0);
+  CK(!bat_usb);
+  poll(0x28, 0);
+  CK(!bat_usb);
+  poll(0x28, 0);
+  CK(bat_usb && !bat_charging);
+  poll(0x28, 0x20);
+  CK(bat_usb && bat_charging);
+  poll(0x08, 0x40), poll(0x28, 0x20);
+  CK(bat_usb && bat_charging);
+  poll(0x08, 0x40), poll(0x08, 0x40);
+  CK(!bat_usb && !bat_charging);
+  i2c_regs[0xA4] = 61, poll(0x08, 0x40);
+  CK(bat_pct != 61);
+  delay(30000), poll(0x08, 0x40);
+  CK(bat_pct == 61);
   printf("pairing and battery: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }
