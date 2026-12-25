@@ -71,6 +71,10 @@ int main(int c, char **v) {
 
   face_ask(OP_REMOVE, "orbit"), run(50); CK(faces_n == 2);
   face_ask(OP_USE, "digital"), run(50); CK(FACE && !strcmp(rt_now->man.id, "digital")); shot("digital");
+  for (int big = 0; big < 2; big++) {
+    id++, pt(205, 250), tp_now.force = big ? 0x10 : 0x15, tp_now.points = 1 + big;
+    tp_send(T_DOWN, id, 205, 250, T), run(900), tp_send(T_UP, id, 205, 250, T), run(100); CK(FACE);
+  }
   drag_(205, 250, 205, 250, 900); CK(view == W_FACES); run(50); shot("faces");
   tap(110, 240); CK(FACE && !strcmp(face_cur, "dial")); shot("dial");
   st = CONNECTED, run(50), tap(205, 440); CK(keys == 0); face_ask(OP_USE, "digital"), run(50);

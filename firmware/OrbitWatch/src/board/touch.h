@@ -7,6 +7,8 @@
 #define PIN_TP_INT 38
 #define PALM_AFTER_MS 400
 #define PALM_AGAIN_MS 600
+#define PALM_FORCE 0x18
+#define FINGER_FORCE 0x13
 #define TAP_MS 400
 #define TAP_SLOP 10
 #define TP_LOST_MS 500
@@ -14,7 +16,7 @@
 #define TP_ROOM 4
 
 enum { T_NONE, T_TAP, T_PALM, T_DOWN, T_UP };
-struct TouchEv { uint8_t type, id; int16_t x, y; uint32_t ms; };
+struct TouchEv { uint8_t type, id; int16_t x, y; uint32_t ms; uint8_t force, points; };
 
 static QueueHandle_t tp_q;
 static portMUX_TYPE tp_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -28,7 +30,7 @@ static void IRAM_ATTR tp_isr() {
   if (woke) portYIELD_FROM_ISR();
 }
 static void tp_send(uint8_t type, uint8_t id, int x, int y, uint32_t ms) {
-  const TouchEv e = {type, id, (int16_t)x, (int16_t)y, ms};
+  const TouchEv e = {type, id, (int16_t)x, (int16_t)y, ms, 0, 0};
   xQueueSend(tp_q, &e, 0);
 }
 static bool tp_setup() {
@@ -39,7 +41,7 @@ static bool tp_setup() {
 static void bus_loop(void *) {
   bool down = false, cut = false, palm = false, ready = tp_setup();
   uint8_t id = 0;
-  int x = 0, y = 0, x0 = 0, y0 = 0, most = 0;
+  int x = 0, y = 0, x0 = 0, y0 = 0, most = 0, force = 0, heavy = 0, gestures = 0;
   uint32_t t0 = 0, palm_ms = 0, read_ms = 0, power_ms = millis(), quiet_ms = millis();
   {
     uint8_t m[4] = {};
@@ -53,6 +55,16 @@ static void bus_loop(void *) {
     tp_send(T_UP, id, x, y, now);
     if (may_tap && most < 2 && now - t0 < TAP_MS && abs(x - x0) <= TAP_SLOP && abs(y - y0) <= TAP_SLOP)
       tp_send(T_TAP, id, x0, y0, now);
+  };
+  auto palm_on = [&](uint32_t now) {
+    if ((!palm || now - palm_ms > PALM_AGAIN_MS) && uxQueueSpacesAvailable(tp_q) >= (down && !cut ? 2 : TP_ROOM))
+      tp_send(T_PALM, id, 0, 0, now);
+    if (down && !cut) tp_send(T_UP, id, x, y, now);
+    palm = true, palm_ms = now, cut = true;
+  };
+  auto tell = [&](uint32_t now) {
+    if (down && (now - t0 >= TAP_MS || force > FINGER_FORCE))
+      Serial.printf("touch: %lu ms, force %d, points %d, gesture %02x%s\n", (unsigned long)(now - t0), force, most, gestures, palm ? ", a palm" : "");
   };
   for (;;) {
     uint32_t why = 0;
@@ -71,32 +83,33 @@ static void bus_loop(void *) {
                     ok ? "read" : "NOT read", ok ? b[1] & 0x0F : -1, ok ? (b[4] & 0x0F) << 8 | b[5] : -1);
     if (why & BUS_TOUCH) quiet_ms = now;
     if (!ok) {
-      if (down && now - read_ms > TP_LOST_MS) lift(false, now), Serial.println("touch: no answer, taken as lifted");
+      if (down && now - read_ms > TP_LOST_MS) tell(now), lift(false, now), Serial.println("touch: no answer, taken as lifted");
       continue;
     }
     read_ms = now;
     if (!ready) ready = tp_setup();
     const int fingers = (b[2] >> 6) == 1 ? 0 : b[1] & 0x0F;
     if (b[0] == 0x01) {
-      if ((!palm || now - palm_ms > PALM_AGAIN_MS) && uxQueueSpacesAvailable(tp_q) >= (down && !cut ? 2 : TP_ROOM))
-        tp_send(T_PALM, id, 0, 0, now);
-      if (down && !cut) tp_send(T_UP, id, x, y, now);
-      palm = true, palm_ms = now, cut = true;
+      gestures |= b[0];
+      palm_on(now);
     } else if (fingers) {
       x = ((b[2] & 0x0F) << 8) | b[3], y = ((b[4] & 0x0F) << 8) | b[5];
       const bool first = !down;
       if (first) {
-        id++, x0 = x, y0 = y, t0 = now, most = 0, cut = palm && now - palm_ms < PALM_AFTER_MS;
+        id++, x0 = x, y0 = y, t0 = now, most = force = heavy = gestures = 0, cut = palm && now - palm_ms < PALM_AFTER_MS;
         if (!cut && uxQueueSpacesAvailable(tp_q) < TP_ROOM) cut = true, tp_dropped = tp_dropped + 1;
       }
-      const TouchEv e = {T_NONE, id, (int16_t)x, (int16_t)y, now};
+      const int f = i2c_read1(i2c_tp, 0x80);
+      gestures |= b[0], most = max(most, fingers), force = max(force, f), heavy = f >= PALM_FORCE ? heavy + 1 : 0;
+      const TouchEv e = {T_NONE, id, (int16_t)x, (int16_t)y, now, (uint8_t)force, (uint8_t)most};
       portENTER_CRITICAL(&tp_mux);
       tp_now = e;
       portEXIT_CRITICAL(&tp_mux);
       if (first && !cut) tp_send(T_DOWN, id, x, y, now);
-      most = max(most, fingers), down = true;
+      down = true;
+      if (heavy >= 2) palm_on(now);
     } else if (down) {
-      lift(true, now);
+      tell(now), lift(true, now);
     }
     if (!fingers && palm && now - palm_ms > PALM_AFTER_MS) palm = false;
   }

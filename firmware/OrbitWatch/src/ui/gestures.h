@@ -94,8 +94,9 @@ static void on_touch(const TouchEv &e) {
 static void hold_poll(const TouchEv &p) {
   if (drag == DRAG_NONE || drag_on || view != HOME || out(notes) || out(apps) || screen != AWAKE) return;
   if (abs(p.x - drag_0.x) > TAP_SLOP || abs(p.y - drag_0.y) > TAP_SLOP) return (void)(hold_off = true);
+  if (p.force > FINGER_FORCE || p.points > 1) return (void)(hold_off = true);
   if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
-  Serial.println("face: held");
+  Serial.printf("face: held, force %d\n", p.force);
   drag = DRAG_NONE, scroll = scroll_to = 0, go(W_FACES), haptics_touch(set.haptic);
 }
 
