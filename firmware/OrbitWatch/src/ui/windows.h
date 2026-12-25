@@ -1,5 +1,6 @@
 #pragma once
 #include "../board/display.h"
+#include "calls.h"
 #include "widgets.h"
 
 #define HAPTICS_Y 440
@@ -28,6 +29,12 @@ static void tile(int k, const char *title, const char *value, bool on) {
   text(f_tile, title, x + 20, y + 87, INK, LEFT);
   text(f_small, value, x + 20, y + 116, on ? ACC : DIM, LEFT);
 }
+static void half_row(int k, const char *title, const char *value) {
+  const int x = TILE_X[k];
+  rrect(x, HAPTICS_Y - 36, TILE_W, 72, 36, PANE);
+  text(f_tile, title, x + 26, HAPTICS_Y - 13, INK, LEFT);
+  text(f_small, value, x + 26, HAPTICS_Y + 16, DIM, LEFT);
+}
 static void draw_settings_w() {
   header("Settings");
   char b[8];
@@ -36,13 +43,14 @@ static void draw_settings_w() {
   tile(1, "Bluetooth", bt_word(), st == CONNECTED);
   tile(2, "Clock", set.h24 ? "24 hours" : "12 hours", false);
   tile(3, "System", b, false);
-  row(HAPTICS_Y, "Haptics", HAP_S[set.haptic], true);
+  half_row(0, "Haptics", HAP_S[set.haptic]);
+  half_row(1, "Calls", calls_word());
 }
 static void tap_settings(int x, int y) {
   static const View WINDOWS[4] = {W_DISPLAY, W_BT, W_CLOCK, W_SYSTEM};
   for (int k = 0; k < 4; k++)
     if (x >= TILE_X[k % 2] && x < TILE_X[k % 2] + TILE_W && y >= TILE_Y[k / 2] && y < TILE_Y[k / 2] + TILE_H) return go(WINDOWS[k]);
-  if (y > HAPTICS_Y - 35 && y < HAPTICS_Y + 35) go(W_HAPTICS);
+  if (y > HAPTICS_Y - 35 && y < HAPTICS_Y + 35) go(x < LCD_W / 2 ? W_HAPTICS : W_CALLS_SET);
 }
 
 static void draw_display_w() {

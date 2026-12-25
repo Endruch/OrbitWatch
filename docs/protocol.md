@@ -69,6 +69,61 @@ REMOVE стирает файл и освобождает место; верну�
 если их нет, простое время. На самих часах последний не удаляется, по протоколу можно. Список хранят часы (порядок: по id);
 человек может удалить циферблат на часах, поэтому после подключения список читать заново.
 
+## Calls
+
+The phone's call log on the watch, and dialling from the watch. Ops 0x20-0x2F, the same channels and frames, no new
+characteristics. The code: `link/calls.h`. Status 2 to op 0x20 means the firmware knows nothing of calls.
+
+| op | Command | From | Data | Answer |
+|---|---|---|---|---|
+| 0x20 | CALLS_INFO | phone | | version u8 (1), flags u8, revision u32 (0: no log), calls held u8, most calls u8 (50), longest number u8 (31), longest name u8 (95) |
+| 0x21 | CALLS_BEGIN | phone | revision u32 (not 0), how many calls u8 | the call to send from u8 |
+| 0x22 | CALLS_PUT | phone | index of the first call u8, calls | the call the watch waits for u8 (with status 7 too) |
+| 0x23 | CALLS_END | phone | revision u32 | with status 8: how many were taken u8 |
+| 0x28 | DIAL | **watch** | id u32, number (string) | none: the phone sends the command 0x29 |
+| 0x29 | DIAL_RESULT | phone | id u32, result u8 | status 11: no such request |
+
+The flags of CALLS_INFO are the watch's settings: 1 the log on the left swipe is on; 2 calling is on. Send the log whatever they are.
+
+**A call:** kind u8, time u32, number (string), name (string). A call is never split between frames; a CALLS_PUT has one or more.
+- Kind: 1 incoming, 2 outgoing, 3 missed, 4 rejected. From Android's `CallLog.Calls.TYPE`: 1 and 7 are 1; 2 is 2; 3 and 4 are 3; 5 and 6 are 4.
+- Time: seconds since 1970 **in the phone's local time**, that is UTC plus the zone's offset at the call. The watch knows no zones.
+- Number: ASCII 0x20-0x7E, up to 31, exactly as in the phone's log; empty if it is hidden (it cannot be dialled from the watch).
+- Name: UTF-8 (the only string that is not ASCII) without control characters, empty if there is no contact. Over 95 bytes the watch
+  cuts it by whole characters. Characters its fonts do not have (emoji, hieroglyphs) are left out; if none is left, the number is shown.
+
+**Sending the log.**
+1. Take up to 50 latest calls, **newest first**, repeats not joined: the watch itself joins calls in a row with the same number.
+2. The revision: any number but 0, the same only for the same contents. The simplest is the CRC-32 of all the calls as they are sent
+   (1 in place of 0).
+3. CALLS_BEGIN. The answer equals the number of calls: the watch has this log, there is nothing to send. Else send from the named call;
+   after a lost link that goes on from the same place. A BEGIN with another revision forgets what was not finished.
+4. CALLS_PUT in order, no more than HELLO's window of frames unanswered. Status 7: send again from the named call. Status 1: the frame is
+   wrong, nothing of it was taken.
+5. CALLS_END. The new log takes the old one's place whole; till then the old one is shown.
+
+Send it after each connection (BEGIN says whether it is needed) and at each change of the log or of the names. The watch keeps the log in
+RAM only: it is gone after a restart and after Forget phone. It cannot be read back from the watch.
+
+**Dialling.** Someone tapped a call and confirmed it: the watch notifies ANSWER with DIAL. It is a request, not an answer: its op has no
+0x80 bit, its seq is always 0. It may come at any moment, between the answers to other commands too.
+
+The phone must:
+- dial only if it has not seen this id; for a repeated one send the same result and do not call. Remember the last 16 at least;
+- dial only if the number is in its own log and calling from the watch is allowed in the app;
+- never put it off: if it did not work at once, answer with a failure. An old request is not carried out after a new connection;
+- send DIAL_RESULT as soon as the system took or refused the call, without waiting for the other side to pick up.
+
+Results: 0 the call is started; 1 calling from the watch is off in the app; 2 no permission; 3 the number is not in the log; 4 the phone is
+busy; 5 another error.
+
+The watch waits 5 s, then shows a failure. An answer to its latest request that comes later, or after a lost link, is still taken: if the
+phone did start the call, the watch shows it. The watch never repeats a request; another tap is another id. The request goes only to the
+channel the shown log came from: a log sent by the USB never makes the phone dial. By Bluetooth it goes only over the encrypted link to
+the paired device.
+
+To try it without a phone: `orbit.py --usb calls tools/calls.json --answer busy` sends a log and answers in the phone's place.
+
 ## Пакет (.owp)
 
 `OWP1`, число файлов u16 (1..32), для каждого: имя (строка, до 31, `a-z 0-9 - _ .`), размер u32. Затем сами файлы в том же

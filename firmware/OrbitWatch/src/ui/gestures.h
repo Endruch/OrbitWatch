@@ -10,6 +10,7 @@
 
 static void on_tap(int x, int y) {
   Serial.printf("tap %d,%d\n", x, y);
+  if (caught) return;
   if (out(notes)) return tap_notes(x, y);
   if (out(apps)) return tap_apps(x, y);
   if (side != 0) return;
@@ -21,7 +22,30 @@ static void on_tap(int x, int y) {
 }
 static float &scroll_at() { return grid_drag ? grid : scroll; }
 static float &scroll_goal() { return grid_drag ? grid_to : scroll_to; }
-static int scroll_end() { return grid_drag ? grid_end() : cards_end(); }
+static int scroll_end() { return grid_drag ? grid_end() : view_end(); }
+#define GLIDE_FADE 3.2f
+#define GLIDE_MAX 6.0f
+#define TRAIL 8
+static struct { int16_t y; uint32_t ms; } trail[TRAIL];
+static int trail_n;
+static float glide;
+static void trail_add(const TouchEv &e) {
+  if (trail_n && e.ms - trail[(trail_n - 1) % TRAIL].ms < 10) return;
+  trail[trail_n++ % TRAIL] = {e.y, e.ms};
+}
+static float trail_speed(const TouchEv &e) {
+  for (int i = max(0, trail_n - TRAIL); i < trail_n; i++) {
+    const int ms = e.ms - trail[i % TRAIL].ms;
+    if (ms >= 15 && ms <= 100) return constrain((float)(trail[i % TRAIL].y - e.y) / ms, -GLIDE_MAX, GLIDE_MAX);
+  }
+  return 0;
+}
+static void glide_start(const TouchEv &e) {
+  const float v = trail_speed(e);
+  scroll_to = constrain(scroll + v * 1000 / GLIDE_FADE, 0, view_end());
+  const float way = fabsf(scroll_to - scroll);
+  glide = way > 1 ? constrain(fabsf(v) * 1000 / way, GLIDE_FADE, 20.0f) : 0;
+}
 static void drag_to(const TouchEv &e) {
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
   if (drag == DRAG_SIDE) {
@@ -30,18 +54,19 @@ static void drag_to(const TouchEv &e) {
     return;
   }
   if (drag == DRAG_SCROLL) {
+    trail_add(e);
     const float at = constrain(scroll_0 - dy, 0, scroll_end());
     if (at != scroll_at()) scroll_at() = scroll_goal() = at, redraw = true;
     return;
   }
   const bool in_grid = drag == DRAG_CLOSE && drag_sheet == &apps && open_all(apps) && grid_end() && (dy < 0 || grid > 0);
-  if ((in_grid || (drag == DRAG_WAIT && view == W_FACES && cards_end())) && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
+  if ((in_grid || (drag == DRAG_WAIT && view_end())) && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
     drag = DRAG_SCROLL, drag_on = true, grid_drag = in_grid, scroll_0 = scroll_at();
     return drag_to(e);
   }
   if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
     if (drag == DRAG_CLOSE) return (void)(drag = DRAG_NONE);
-    if (view == HOME) go(W_OPEN), side_to = -copysignf(LCD_W, dx);
+    if (view == HOME) dx < 0 && set.calls ? calls_open() : go(W_OPEN), side_to = -copysignf(LCD_W, dx);
     drag = DRAG_SIDE, drag_on = true;
     return drag_to(e);
   }
@@ -56,7 +81,8 @@ static void drag_to(const TouchEv &e) {
 }
 static void on_touch(const TouchEv &e) {
   if (e.type == T_DOWN) {
-    drag = DRAG_NONE, drag_0 = e, drag_on = hold_off = false;
+    drag = DRAG_NONE, drag_0 = e, drag_on = hold_off = false, caught = fabsf(scroll - scroll_to) > TAP_SLOP || fabsf(grid - grid_to) > TAP_SLOP, glide = trail_n = 0;
+    if (caught) scroll_to = scroll, grid_to = grid;
     if (side != side_to) side_to != 0 ? go(HOME) : go(view);
     if (pairing_here()) return;
     drag = DRAG_WAIT;
@@ -66,7 +92,7 @@ static void on_touch(const TouchEv &e) {
     else if (apps.to > 0) take(apps, DRAG_CLOSE);
     else if (e.y < PULL_Y) take(notes, DRAG_OPEN);
     else if (bottom < PULL_Y) take(apps, DRAG_OPEN);
-    else if (view == W_FACES && cards_end()) {}
+    else if (view_end()) {}
     else if (e.y < PULL_FAST_Y) take(notes, DRAG_MAYBE);
     else if (bottom < PULL_FAST_Y) take(apps, DRAG_MAYBE);
   } else if (e.type == T_UP) {
@@ -74,7 +100,9 @@ static void on_touch(const TouchEv &e) {
       drag_to(e);
       if (drag == DRAG_SCROLL) {
         const float v = (float)(drag_0.y - e.y) / max(1, (int)(e.ms - drag_0.ms));
-        scroll_goal() = constrain(scroll_at() + v * 200, 0, scroll_end()), redraw = true;
+        if (view == W_CALLS && !grid_drag) glide_start(e);
+        else scroll_goal() = constrain(scroll_at() + v * 200, 0, scroll_end());
+        redraw = true;
       } else if (drag == DRAG_SIDE) {
         const int dx = e.x - drag_0.x;
         const bool fast = abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms);
@@ -82,7 +110,7 @@ static void on_touch(const TouchEv &e) {
         if (opens ? done && dx * side_to < 0 : !done) side_to = 0;
         else if (!opens) side_to = copysignf(LCD_W, dx);
         redraw = true;
-        Serial.printf("side: %s (moved %d in %lu ms)\n", side_to != 0 ? "to the face" : opens ? "the open apps" : "stays", dx,
+        Serial.printf("side: %s (moved %d in %lu ms)\n", side_to != 0 ? "to the face" : opens ? view == W_CALLS ? "the calls" : "the open apps" : "stays", dx,
                       (unsigned long)(e.ms - drag_0.ms));
       } else if (drag_sheet && dragged(*drag_sheet)) {
         const int dy = e.y - drag_0.y, d = drag_sheet == &notes ? dy : -dy;
@@ -110,6 +138,9 @@ static void hold_poll(const TouchEv &p) {
 }
 
 static bool motion_poll() {
+  static uint32_t last;
+  const float dt = min(50, (int)(millis() - last)) / 1000.0f;
+  last = millis();
   bool moving = false;
   for (Sheet *h : {&notes, &apps}) {
     if (dragged(*h) || h->at == h->to) continue;
@@ -119,7 +150,7 @@ static bool motion_poll() {
   }
   for (auto [at, to] : {std::pair{&scroll, scroll_to}, {&grid, grid_to}}) {
     if (drag == DRAG_SCROLL || *at == to) continue;
-    *at += (to - *at) * 0.35f;
+    *at += (to - *at) * (glide > 0 && at == &scroll ? 1 - expf(-glide * dt) : 0.35f);
     if (fabsf(to - *at) < 1) *at = to;
     moving = redraw = true;
   }

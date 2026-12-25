@@ -5,6 +5,7 @@
 #include "store.h"
 
 enum Channel : uint8_t { CH_WATCH, CH_BLE, CH_USB };
+#include "../link/calls.h"
 #define OP_PREVIEWS 0xF0
 #define OP_ICONS 0xF1
 #define OP_APP_OPEN 0xF2
@@ -341,7 +342,6 @@ static bool store_format() {
   return ok;
 }
 
-static void link_send(uint8_t ch, const uint8_t *b, size_t n);
 static void store_task(void *) {
   const uint32_t t0 = millis();
   if (!strcmp(guard_was, "storage")) Serial.println("store: not opened, the watch crashed in it");
@@ -369,7 +369,7 @@ static void store_task(void *) {
           continue;
         }
         if (m.ch == CH_WATCH) store_quiet();
-        const size_t n = store_handle(m.b, m.n, out);
+        const size_t n = calls_op(m.b[0]) ? calls_handle(m.ch, m.b, m.n, out) : store_handle(m.b, m.n, out);
         if (m.ch != CH_WATCH && n) {
           if (m.b[0] >= OP_FINISH) memcpy(last[m.ch], out, n), last_n[m.ch] = n, last_h[m.ch] = h, last_ms[m.ch] = millis();
           link_send(m.ch, out, n);

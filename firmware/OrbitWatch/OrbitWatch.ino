@@ -110,7 +110,11 @@ void setup() {
   clock_begin();
   power_begin();
   haptics_power();
+  calls_begin();
   faces_begin(face_state_now(clock_now(), true));
+#ifdef CALLS_DEMO
+  calls_demo();
+#endif
   touch_begin();
   bt_begin();
   bt_settle();
@@ -129,7 +133,7 @@ void loop() {
   bt_poll(), link_watch(), link_poll(), guard_poll(), countdown_watch();
   mark(S_CLOCK);
   const tm now = clock_now();
-  time_watch(now), picker_watch(now), app_watch(now), battery_watch(), armed_poll();
+  time_watch(now), picker_watch(now), app_watch(now), calls_watch(), battery_watch(), armed_poll();
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();

@@ -111,6 +111,7 @@ class Security : public BLESecurityCallbacks {
 };
 
 static void link_service();
+static void phone_forgotten();
 
 static void bt_begin() {
   BLEDevice::init(NAME);
@@ -152,6 +153,7 @@ static void bt_begin() {
 static void bt_forget() {
   bt_drop();
   ble_store_clear();
+  phone_forgotten();
   Serial.println("bt: all bonds forgotten");
 }
 static void bt_pair() {

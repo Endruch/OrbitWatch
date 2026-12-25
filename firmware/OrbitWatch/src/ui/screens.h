@@ -10,6 +10,7 @@ struct Screen {
   void (*draw)();
   void (*tap)(int x, int y);
   View back;
+  int (*end)();
 };
 static const Screen SCREENS[] = {
     {draw_home, tap_home, HOME},
@@ -19,12 +20,17 @@ static const Screen SCREENS[] = {
     {draw_clock_w, tap_clock, W_SETTINGS},
     {draw_date_w, tap_date, W_CLOCK},
     {draw_haptics_w, tap_haptics, W_SETTINGS},
+    {draw_calls_set_w, tap_calls_set, W_SETTINGS},
     {draw_system_w, tap_system, W_SETTINGS},
+    {draw_calls_w, tap_calls, HOME, calls_end_y},
+    {draw_call_w, tap_call, W_CALLS},
     {draw_open_w, tap_open, HOME},
-    {draw_faces_w, tap_faces, HOME},
+    {draw_faces_w, tap_faces, HOME, cards_end},
     {draw_app_w, tap_app_w, HOME},
 };
 static_assert(sizeof SCREENS / sizeof SCREENS[0] == VIEW_N, "one screen for each view");
+
+static int view_end() { return SCREENS[view].end ? SCREENS[view].end() : 0; }
 
 static void paint_view() {
   fill(BG);

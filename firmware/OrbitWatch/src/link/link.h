@@ -7,6 +7,7 @@
 #define LINK_ANSWER "0b170003-6f72-4269-8074-776174636831"
 
 static BLECharacteristic *link_out;
+static SemaphoreHandle_t link_mx;
 class LinkAsk : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c, ble_gap_conn_desc *d) override {
     if (d->sec_state.encrypted && d->sec_state.authenticated && c->getLength() <= FRAME_MAX)
@@ -14,6 +15,7 @@ class LinkAsk : public BLECharacteristicCallbacks {
   }
 };
 static void link_service() {
+  link_mx = xSemaphoreCreateMutex();
   BLEService *s = server->createService(LINK_SERVICE);
   BLECharacteristic *in = s->createCharacteristic(
       LINK_ASK, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR | BLECharacteristic::PROPERTY_WRITE_ENC |
@@ -23,14 +25,18 @@ static void link_service() {
                                                       BLECharacteristic::PROPERTY_READ_ENC | BLECharacteristic::PROPERTY_READ_AUTHEN);
   s->start();
 }
-static void link_send(uint8_t ch, const uint8_t *b, size_t n) {
+static bool link_up(uint8_t ch) { return ch == CH_USB || (ch == CH_BLE && connected && secured); }
+static bool link_send(uint8_t ch, const uint8_t *b, size_t n) {
+  if (!link_up(ch)) return false;
   if (ch == CH_USB) {
     char line[LINE_MAX_];
     const size_t k = line_make(b, n, line);
-    Serial.write((const uint8_t *)line, k);
-  } else if (connected && secured) {
-    link_out->setValue(b, n), link_out->notify();
+    return Serial.write((const uint8_t *)line, k) == k;
   }
+  if (xSemaphoreTake(link_mx, pdMS_TO_TICKS(50)) != pdTRUE) return false;
+  link_out->setValue(b, n), link_out->notify();
+  xSemaphoreGive(link_mx);
+  return true;
 }
 static void link_slow() { server->updateConnParams(conn_handle, 24, 48, 4, 500); }
 static void link_poll() {

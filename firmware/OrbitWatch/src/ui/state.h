@@ -9,8 +9,8 @@
 
 #define ARM_MS 3000
 
-enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_HAPTICS, W_SYSTEM, W_OPEN, W_FACES, W_APP, VIEW_N };
-static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "Haptics", "System", "", "", ""};
+enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_HAPTICS, W_CALLS_SET, W_SYSTEM, W_CALLS, W_CALL, W_OPEN, W_FACES, W_APP, VIEW_N };
+static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "Haptics", "Calls", "System", "", "", "", "", ""};
 
 static View view = HOME;
 static bool redraw = true;
@@ -32,7 +32,7 @@ static TouchEv drag_0;
 static float scroll, scroll_to, scroll_0;
 static float grid, grid_to;
 static bool grid_drag, grid_edit;
-static bool hold_off;
+static bool hold_off, caught;
 
 static int f_bonds, f_left;
 static tm f_now;
