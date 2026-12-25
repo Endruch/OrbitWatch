@@ -191,12 +191,18 @@ static void bt_poll() {
   if (changed) changed = false, bt_settle();
 }
 
-static void media_key(uint8_t bit) {  // a key pressed and let go
+// A key pressed; media_poll() (every loop) lets it go 40 ms later
+static uint32_t key_ms;  // when it was pressed (0: none is)
+static void media_send(uint8_t v) {
+  if (connected && secured) media_in->setValue(&v, 1), media_in->notify();
+}
+static void media_release() { key_ms = 0, media_send(0); }
+static void media_key(uint8_t bit) {
   if (!connected || !secured) return;
-  uint8_t v = 1 << bit;
-  media_in->setValue(&v, 1), media_in->notify();
-  delay(40);
-  v = 0;
-  media_in->setValue(&v, 1), media_in->notify();
+  if (key_ms) media_release();  // (the one before, not let go yet)
+  media_send(1 << bit), key_ms = millis() | 1;
+}
+static void media_poll() {
+  if (key_ms && (int32_t)(millis() - key_ms) >= 40) media_release();
 }
 enum { KEY_PLAY, KEY_NEXT, KEY_PREV, KEY_STOP, KEY_VOL_UP, KEY_VOL_DOWN, KEY_MUTE, KEY_FFWD };

@@ -2,11 +2,15 @@
 //   bt.h      — Bluetooth: pairing with a code, bonding, the link (a HID media remote)
 //   display.h — the panel and drawing (bands in the internal memory); touch.h — taps, drags, a palm
 //   clock.h   — the time (the PCF85063 chip keeps it); power.h — the battery; settings.h — what the user set
+//   i2c.h     — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps and freezes, in the log
 // The screens: the clock face (Home); pulled down from the top edge — the shade with a tile for each kind of setting;
 // a tile opens its window: Display, Bluetooth, Clock (> Date), System. A window's title goes back to the shade.
 // Pairing takes the Home screen while it lasts (its code wakes the screen).
 // The screen sleeps after the set time without a touch (not while pairing), or at once under a palm; a tap wakes it
 // (that tap presses nothing).
+// loop() waits for nothing: the fade, the panel's waking, a player key's release and the vibration are timed by its turns.
+// In the serial log a letter sent to the watch: 4 / 8 — the pixels at 40 / 80 MHz; t — frames wait for TE or not.
+#include "diag.h"
 #include "display.h"
 #include "touch.h"
 #include "settings.h"
@@ -16,22 +20,39 @@
 
 #define PIN_MOTOR 18
 #define ARM_MS 3000     // a second tap within this does what the first one only armed
-#define EDGE_Y 60       // a drag that begins above this pulls the shade
-#define FIRMWARE "step 04"
+#define EDGE_Y 60       // a tap above this opens the shade
+#define PULL_Y 100      // a drag that begins above this pulls the shade (the first report may come late, and lower)
+#define PULL_FAST_Y (LCD_H / 3)  // ... or above this, if it goes down fast
+#define FADE_MS 200     // the screen goes dark
+#define FIRMWARE "step 05"
 
 enum View { HOME, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM };
 static View view = HOME;
-static bool redraw = true, asleep;
+static bool redraw = true;
+enum { AWAKE, FADING, ASLEEP, WAKING };
+static int screen = AWAKE;     // (drawn on only when AWAKE)
+static uint32_t fade_ms;       // when it began to go dark
 static uint32_t active_ms;     // the last touch (or what woke the screen)
 static uint32_t armed_ms;      // a two-tap button armed (0: none)
 static int armed_what;
 
 // The shade: how far it is pulled down (0 closed .. LCD_H open), where it is going, a finger dragging it
 static float shade = 0, shade_to = 0;
-enum { DRAG_NONE, DRAG_OPEN, DRAG_CLOSE };
-static int drag = DRAG_NONE, drag_y0;
+enum { DRAG_NONE, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE };  // MAYBE: from the top third, not known yet whether it is fast
+static int drag = DRAG_NONE;
+static bool drag_on;           // it moved past TAP_SLOP: the shade follows (till then it may be a tap)
+static TouchEv drag_0;         // where and when it began
 
-static void buzz(int ms) { digitalWrite(PIN_MOTOR, 1), delay(ms), digitalWrite(PIN_MOTOR, 0); }
+static uint32_t buzz_ms, buzz_len;  // the vibration: since when (0: off), how long
+static void buzz(int ms) { digitalWrite(PIN_MOTOR, 1), buzz_ms = millis() | 1, buzz_len = ms; }
+static void buzz_poll() {
+  if (buzz_ms && (int32_t)(millis() - buzz_ms) >= (int32_t)buzz_len) digitalWrite(PIN_MOTOR, 0), buzz_ms = 0;
+}
+static void save() {  // (the flash: the log says if it takes long)
+  const Stage was = mark(S_FLASH);
+  settings_save();
+  mark(was);
+}
 static void go(View v) { view = v, armed_ms = 0, redraw = true; }
 static void shade_set(float to, bool at_once = false) {
   shade_to = to;
@@ -305,6 +326,7 @@ static void paint() {  // one band (display.h: lcd_frame) — draws only
   }
 }
 static void draw() {
+  const Stage was = mark(S_DRAW);
   const uint32_t t0 = micros();
   f_bonds = bonds(), f_left = max(0, (int)(pair_until - millis()) / 1000), f_now = clock_now();
   memset(prof, 0, sizeof prof);
@@ -313,8 +335,10 @@ static void draw() {
     Serial.printf("shade: panel %lu, top %lu, tiles %lu %lu %lu %lu, handle %lu, fill %lu (us)\n", prof[0], prof[1], prof[2],
                   prof[3], prof[4], prof[5], prof[6], prof[7]);
   if (drag == DRAG_NONE && shade == shade_to)  // (not every frame of a drag)
-    Serial.printf("frame: %lu ms (drawing %lu, waiting for the bus %lu; %lu bands sent)\n", (micros() - t0) / 1000,
-                  f_paint_us / 1000, f_wait_us / 1000, f_sent);
+    Serial.printf("frame: %02d:%02d:%02d, %lu ms (drawing %lu, waiting for the bus %lu, for TE %lu; %lu bands sent)\n",
+                  f_now.tm_hour, f_now.tm_min, f_now.tm_sec, (micros() - t0) / 1000, f_paint_us / 1000, f_wait_us / 1000,
+                  f_te_us / 1000, f_sent);
+  mark(was);
 }
 
 // ---------- Taps ----------
@@ -376,7 +400,7 @@ static void on_tap(int x, int y) {
       else if (y > 312 && y < 376) set.sleep = 3 + chip_at(x, 3);
       else if (y > 390 && y < 460) set.palm = !set.palm;
       else break;
-      settings_save(), redraw = true;
+      save(), redraw = true;
       break;
     case W_BT:
       if (y > 105 && y < 175) bt_enable(!set.bt), changed = true;
@@ -390,8 +414,8 @@ static void on_tap(int x, int y) {
     case W_CLOCK:
       if (y > 105 && y < 178 && step_dir(x)) time_step(0, step_dir(x));
       else if (y > 180 && y < 253 && step_dir(x)) time_step(1, step_dir(x));
-      else if (y > 255 && y < 328) set.h24 = !set.h24, settings_save(), redraw = true;
-      else if (y > 330 && y < 403) set.secs = !set.secs, settings_save(), redraw = true;
+      else if (y > 255 && y < 328) set.h24 = !set.h24, save(), redraw = true;
+      else if (y > 330 && y < 403) set.secs = !set.secs, save(), redraw = true;
       else if (y > 405 && y < 475) go(W_DATE);
       break;
     case W_DATE:
@@ -406,47 +430,89 @@ static void on_tap(int x, int y) {
 }
 
 // ---------- Drags: the shade ----------
+static void drag_to(const TouchEv &e) {  // the finger is there now
+  const int dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
+  if (drag == DRAG_MAYBE && dy >= 24 && dy > 2 * abs(e.x - drag_0.x) && dy * 4 >= ms) drag = DRAG_OPEN;  // (250 px/s)
+  if (drag != DRAG_OPEN && drag != DRAG_CLOSE) return;
+  if (!drag_on && (drag == DRAG_OPEN ? dy : -dy) <= TAP_SLOP) return;
+  drag_on = true;
+  const float to = constrain(drag == DRAG_OPEN ? e.y + 30 : LCD_H + dy, 0, LCD_H);
+  if (to != shade) shade_set(to, true);
+}
 static void on_touch(const TouchEv &e) {
-  if (view != HOME || pairing_shown()) return;
-  switch (e.type) {
-    case T_DOWN:
-      drag_y0 = e.y;
-      if (shade < 0.5f && e.y < EDGE_Y) drag = DRAG_OPEN;
-      else if (shade > LCD_H - 1) drag = DRAG_CLOSE;
-      break;
-    case T_MOVE:
-      if (drag == DRAG_OPEN) shade_set(constrain(e.y + 30, 0, LCD_H), true);
-      else if (drag == DRAG_CLOSE && e.y < drag_y0) shade_set(constrain(LCD_H + e.y - drag_y0, 0, LCD_H), true);
-      break;
-    case T_UP:
-      if (drag == DRAG_OPEN) shade_set(shade > LCD_H * 0.3f ? LCD_H : 0);
-      else if (drag == DRAG_CLOSE && shade < LCD_H - 2) shade_set(shade < LCD_H * 0.75f ? 0 : LCD_H);
-      drag = DRAG_NONE;
-      break;
+  const bool here = view == HOME && !pairing_shown();
+  if (e.type == T_DOWN && here) {
+    drag_0 = e, drag_on = false;
+    if (shade < 0.5f) drag = e.y < PULL_Y ? DRAG_OPEN : e.y < PULL_FAST_Y ? DRAG_MAYBE : DRAG_NONE;
+    else if (shade > LCD_H - 1) drag = DRAG_CLOSE;
+  } else if (e.type == T_UP) {
+    if (here && drag != DRAG_NONE && e.id == drag_0.id) {
+      drag_to(e);  // (a swipe may begin and end between two frames)
+      const int dy = e.y - drag_0.y;
+      const bool flick = dy >= 40 && dy * 2 >= (int)(e.ms - drag_0.ms);  // (500 px/s: opens however short)
+      if (drag_on && drag == DRAG_OPEN) shade_set(shade > LCD_H * 0.3f || flick ? LCD_H : 0);
+      else if (drag_on) shade_set(shade < LCD_H * 0.75f ? 0 : LCD_H);
+    }
+    drag = DRAG_NONE;
   }
 }
 
 // ---------- The screen's sleep ----------
-static void sleep_now() {
-  if (asleep) return;
-  for (int i = 7; i >= 0; i--) lcd_dim(lcd_level * i / 8), delay(25);  // (a quick fade)
-  lcd_sleep(true), asleep = true;
-  drag = DRAG_NONE, shade_set(0, true), go(HOME);  // (wakes on the clock face)
-  Serial.println("screen: asleep");
+static void sleep_now() {  // a quick fade, then the panel off (screen_poll)
+  if (screen != AWAKE) return;
+  screen = FADING, fade_ms = millis(), drag = DRAG_NONE;
 }
 static void wake() {
   active_ms = millis();
-  if (!asleep) return;
-  lcd_sleep(false), asleep = false;
-  draw(), redraw = false;
-  lcd_dim(lcd_level);
-  Serial.println("screen: awake");
+  if (screen == FADING) screen = AWAKE, lcd_dim(lcd_level), redraw = true;  // (not dark yet)
+  else if (screen == ASLEEP) screen = WAKING;
+}
+static void screen_poll() {
+  if (screen == FADING) {
+    const int left = FADE_MS - (int)(millis() - fade_ms);
+    if (left > 0) return lcd_dim(lcd_level * left / FADE_MS);
+    lcd_dim(0), lcd_sleep(), screen = ASLEEP;
+    drag = DRAG_NONE, shade_set(0, true), go(HOME);  // (wakes on the clock face)
+    Serial.println("screen: asleep");
+  } else if (screen == WAKING && lcd_wake()) {
+    screen = AWAKE;
+    draw(), redraw = false;
+    lcd_dim(lcd_level);
+    Serial.println("screen: awake");
+  }
+}
+
+static void serial_poll() {  // (to compare on the watch, without another build)
+  while (Serial.available()) {
+    const int c = Serial.read();
+    if (c == '4' || c == '8') lcd_px_slow = c == '4', Serial.printf("display: pixels at %d MHz\n", lcd_px_slow ? 40 : 80);
+    else if (c == 't') te_on = !te_on, te_missed = 0, Serial.printf("display: TE %s\n", te_on ? "waited for" : "ignored");
+    else continue;
+    memset(sent_hash, 0, sizeof sent_hash), redraw = true;
+  }
+}
+static void log_faults() {  // once a second, only when there is something new
+  static uint32_t at, fails, resets, dropped, te;
+  const uint32_t took = millis() - at;
+  if (took < 1000) return;
+  if (i2c_fails != fails || i2c_resets != resets || tp_dropped != dropped)
+    Serial.printf("bus: failed %lu, reset %lu; touches left out %lu\n", i2c_fails, i2c_resets, tp_dropped);
+  fails = i2c_fails, resets = i2c_resets, dropped = tp_dropped;
+  if ((int32_t)(millis() - bus_beat_ms) > 3000) Serial.println("bus: its task stands still");
+  static int said;  // TE's rate, 5 times after the start
+  if (at && screen == AWAKE && said < 5) said++, Serial.printf("display: TE %lu a second\n", (te_count - te) * 1000 / took);
+  te = te_count, at = millis();
 }
 
 void setup() {
+  Serial.setTxBufferSize(4096);  // (256 of its own)
   Serial.begin(115200);
+  // Never wait for the computer: on a cable with nobody reading the port each line held loop() for up to 2 s (the core's
+  // HWCDC: 20 tries of 100 ms). What does not fit is lost
+  Serial.setTxTimeoutMs(0);
   while (!Serial && millis() < 1500) delay(10);  // (a computer on the USB: its first lines are seen)
   setCpuFrequencyMhz(240);                       // (as PopkaStudio: the frames are drawn at full speed)
+  diag_begin();
   pinMode(PIN_MOTOR, OUTPUT), digitalWrite(PIN_MOTOR, 0);
   settings_load();
   Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
@@ -456,19 +522,23 @@ void setup() {
   i2c_begin();
   clock_begin();
   power_begin();
-  touch_begin();
+  touch_begin();  // (the I2C bus is its task's from here on)
   bt_begin();
   bt_settle();
   active_ms = millis();
+  enableLoopWDT();  // (loop() stuck for 5 s: the watch restarts, the log says where — diag.h)
 }
 
 void loop() {
+  diag_loop();
+  log_faults(), serial_poll();
+  mark(S_TOUCH);
   TouchEv e;
   while (touch_get(e)) {  // (all that came since the last loop)
     if (e.type == T_PALM) {
-      Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : asleep ? " (asleep already)" : "");
-      if (!asleep && set.palm && st != CONFIRM) sleep_now();
-    } else if (asleep) {
+      Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : screen != AWAKE ? " (asleep already)" : "");
+      if (set.palm && st != CONFIRM) sleep_now();
+    } else if (screen != AWAKE) {
       if (e.type == T_TAP) wake();  // (the waking tap presses nothing)
     } else {
       active_ms = millis();
@@ -476,7 +546,14 @@ void loop() {
       else on_touch(e);
     }
   }
+  if (drag != DRAG_NONE) {  // where the finger is now
+    const TouchEv p = touch_at();
+    if (p.id == drag_0.id) drag_to(p), active_ms = millis();
+  }
 
+  mark(S_KEYS);
+  media_poll(), buzz_poll();
+  mark(S_BT);
   bt_poll();
   static State last = UNPAIRED;
   if (st != last) {
@@ -494,6 +571,7 @@ void loop() {
     const int left = (int)(pair_until - millis()) / 1000;
     if (left != shown) shown = left, redraw = true;
   }
+  mark(S_CLOCK);
   // The clock: a new minute (a new second, when shown); the battery
   static int shown_t = -1;
   const tm now = clock_now();
@@ -501,7 +579,6 @@ void loop() {
   const int t = secs_seen ? now.tm_sec : now.tm_min;
   if (t != shown_t) shown_t = t, redraw = true;
   static int shown_bat = -2;
-  power_poll();
   if (bat_pct != shown_bat) {
     shown_bat = bat_pct, redraw = true;
     if (bat_pct >= 0) hid->setBatteryLevel(bat_pct);  // (the phone shows it too)
@@ -516,11 +593,14 @@ void loop() {
     redraw = true;
   }
 
+  mark(S_SCREEN);
   const uint32_t idle_s = SLEEP_V[set.sleep];
   const bool busy = pairing_shown();
-  if (!asleep && idle_s && !busy && drag == DRAG_NONE && millis() - active_ms > idle_s * 1000) sleep_now();
+  if (idle_s && !busy && drag == DRAG_NONE && millis() - active_ms > idle_s * 1000) sleep_now();
   if (busy) active_ms = millis();
+  screen_poll();
 
-  if (redraw && !asleep) redraw = false, draw();
-  delay(moving || drag != DRAG_NONE ? 1 : 15);
+  if (redraw && screen == AWAKE) redraw = false, draw();
+  mark(S_REST);
+  delay(moving || drag != DRAG_NONE || screen == WAKING ? 1 : 15);
 }
