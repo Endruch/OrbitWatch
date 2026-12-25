@@ -2,6 +2,7 @@
 //   bt.h      — Bluetooth: pairing with a code, bonding, the link (a HID media remote)
 //   display.h — the panel and drawing (bands in the internal memory); touch.h — taps, drags, a palm
 //   clock.h   — the time (the PCF85063 chip keeps it); power.h — the battery; settings.h — what the user set
+//   haptics.h — the vibration motor
 //   i2c.h     — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps and freezes, in the log
 // The screens: the clock face (Home) and the windows (Settings and its Display, Bluetooth, Clock > Date, System); a
 // window's title goes back. Over any of them, two sheets: the notifications, pulled down from the top edge, and the apps,
@@ -10,7 +11,7 @@
 // Pairing takes the Home screen while it lasts (its code wakes the screen).
 // The screen sleeps after the set time without a touch (not while pairing), or at once under a palm; a tap wakes it
 // (that tap presses nothing).
-// loop() waits for nothing: the fade, the panel's waking, a player key's release and the vibration are timed by its turns.
+// loop() waits for nothing: the fade, the panel's waking, a player key's release are timed by its turns, the vibration by a timer.
 // In the serial log a letter sent to the watch: 4 / 8 — the pixels at 40 / 80 MHz; t — frames wait for TE or not;
 // f — the built-in faces that were removed are back.
 #include "diag.h"
@@ -19,9 +20,9 @@
 #include "settings.h"
 #include "clock.h"
 #include "power.h"
+#include "haptics.h"
 #include "bt.h"
 
-#define PIN_MOTOR 18
 #define ARM_MS 3000     // a second tap within this does what the first one only armed
 #define EDGE_Y 60       // a tap above this on the face opens the notifications
 #define PULL_Y 100      // a drag that begins this near an edge pulls its sheet (the first report may come late, further in)
@@ -29,7 +30,7 @@
 #define SIDE_SLOP 20    // a drag goes sideways once it moved this far (px), twice as far as up or down
 #define HOLD_MS 600     // the face held this long, the finger still: the choice of a face
 #define FADE_MS 200     // the screen goes dark
-#define FIRMWARE "step 07"
+#define FIRMWARE "step 09"
 
 enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM, W_OPEN, W_FACES };  // (the open apps; the choice of a face)
 static View view = HOME;
@@ -55,12 +56,14 @@ static bool drag_on;           // it moved past TAP_SLOP: the sheet follows (til
 static TouchEv drag_0;         // where and when it began
 static bool hold_off;          // it moved: no hold any more, even if it comes back
 
-static uint32_t buzz_ms, buzz_len;  // the vibration: since when (0: off), how long
-static void buzz(int ms) { digitalWrite(PIN_MOTOR, 1), buzz_ms = millis() | 1, buzz_len = ms; }
-static void buzz_poll() {
-  if (buzz_ms && (int32_t)(millis() - buzz_ms) >= (int32_t)buzz_len) digitalWrite(PIN_MOTOR, 0), buzz_ms = 0;
+// The answer to a touch: one pulse, once the tap is known to be one (the finger lifted: a press may yet become a swipe)
+// and has pressed something. So what a tap does says pressed(), before it does it; outside a tap that is nothing
+static bool tapping;           // on_tap() is at work and nothing was pressed yet
+static void pressed() {
+  if (tapping) tapping = false, haptics_touch(set.haptic);
 }
 static void save() {  // (the flash: the log says if it takes long)
+  pressed();
   const Stage was = mark(S_FLASH);
   settings_save();
   mark(was);
@@ -73,6 +76,7 @@ static OpenApp opened[OPEN_ROWS];
 static int open_n;
 static int app_of(View v) { return v >= W_SETTINGS && v <= W_SYSTEM ? 0 : -1; }  // (0: Settings)
 static void open_close(int i) {  // the i-th is closed
+  pressed();
   for (open_n--; i < open_n; i++) opened[i] = opened[i + 1];
   redraw = true;
 }
@@ -85,11 +89,12 @@ static void open_note(View v) {
   for (i = min(i, OPEN_ROWS - 1); i > 0; i--) opened[i] = opened[i - 1];
   opened[0] = {(int8_t)a, v};
 }
-static void go(View v) { open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true; }
+static void go(View v) { pressed(), open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true; }
 static bool dragged(const Sheet &h) { return (drag == DRAG_OPEN || drag == DRAG_CLOSE) && drag_on && drag_sheet == &h; }
 static bool out(const Sheet &h) { return h.at > 0.5f || h.to > 0; }  // (seen, or about to be)
 static bool open_all(const Sheet &h) { return h.at > LCD_H - 1; }
 static void sheet_set(Sheet &h, float to, bool at_once = false) {
+  pressed();
   h.to = to;
   if (at_once) h.at = to;
   redraw = true;
@@ -98,6 +103,7 @@ static void drag_cancel() { drag = DRAG_NONE, redraw = true; }  // (it goes back
 static void face_now() { drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), go(HOME); }
 static bool armed(int what) { return armed_ms && armed_what == what; }
 static bool arm(int what) {  // true on the second tap
+  pressed();
   if (armed(what)) return armed_ms = 0, true;
   armed_ms = millis() | 1, armed_what = what, redraw = true;
   return false;
@@ -554,6 +560,7 @@ static void draw() {
 
 // ---------- Taps ----------
 static void time_step(int field, int d) {  // the clock: 0 hour, 1 minute, 2 day, 3 month, 4 year; d +1 / -1
+  pressed();
   tm t = clock_now();
   switch (field) {
     case 0: t.tm_hour = (t.tm_hour + d + 24) % 24; break;
@@ -581,13 +588,13 @@ static void tap_home(int x, int y) {
   if (y < EDGE_Y && !pairing_shown()) return sheet_set(notes, LCD_H);  // (a tap on the top edge opens them too)
   switch (st) {
     case PAIRING:
-      if (y > 395) bt_cancel_pair(), changed = true;
+      if (y > 395) pressed(), bt_cancel_pair(), changed = true;
       break;
     case CONFIRM:
-      if (y > 390) answer = x > 205 ? 1 : 0;
+      if (y > 390) pressed(), answer = x > 205 ? 1 : 0;
       break;
     case CONNECTED:
-      if (y > 400 && FACES[set.face].keys) media_key(x < 150 ? KEY_PREV : x < 260 ? KEY_PLAY : KEY_NEXT);
+      if (y > 400 && FACES[set.face].keys) pressed(), media_key(x < 150 ? KEY_PREV : x < 260 ? KEY_PLAY : KEY_NEXT);
       break;
     default:
       break;
@@ -628,7 +635,7 @@ static void on_tap(int x, int y) {
       save(), redraw = true;
       break;
     case W_BT:
-      if (y > 105 && y < 175) bt_enable(!set.bt), changed = true;
+      if (y > 105 && y < 175) pressed(), bt_enable(!set.bt), changed = true;
       else if (!set.bt) break;
       else if (y > 305 && y < 385) {
         if (!f_bonds || arm(1)) bt_pair(), changed = true, face_now();
@@ -728,13 +735,13 @@ static void hold_poll(const TouchEv &p) {
   if (abs(p.x - drag_0.x) > TAP_SLOP || abs(p.y - drag_0.y) > TAP_SLOP) return (void)(hold_off = true);
   if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
   Serial.println("face: held");
-  drag = DRAG_NONE, go(W_FACES), buzz(30);  // (the rest of this touch does nothing)
+  drag = DRAG_NONE, go(W_FACES), haptics_touch(set.haptic);  // (the rest of this touch does nothing)
 }
 
 // ---------- The screen's sleep ----------
 static void sleep_now() {  // a quick fade, then the panel off (screen_poll)
   if (screen != AWAKE) return;
-  screen = FADING, fade_ms = millis(), drag_cancel();
+  screen = FADING, fade_ms = millis(), drag_cancel(), haptics_stop();
 }
 static void wake() {
   active_ms = millis();
@@ -788,7 +795,7 @@ void setup() {
   while (!Serial && millis() < 1500) delay(10);  // (a computer on the USB: its first lines are seen)
   setCpuFrequencyMhz(240);                       // (as PopkaStudio: the frames are drawn at full speed)
   diag_begin();
-  pinMode(PIN_MOTOR, OUTPUT), digitalWrite(PIN_MOTOR, 0);
+  haptics_begin();
   settings_load();
   faces_check();
   Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
@@ -798,6 +805,7 @@ void setup() {
   i2c_begin();
   clock_begin();
   power_begin();
+  haptics_power();
   touch_begin();  // (the I2C bus is its task's from here on)
   bt_begin();
   bt_settle();
@@ -819,7 +827,7 @@ void loop() {
       if (e.type == T_TAP) wake();  // (the waking tap presses nothing)
     } else {
       active_ms = millis();
-      if (e.type == T_TAP) on_tap(e.x, e.y);
+      if (e.type == T_TAP) tapping = true, on_tap(e.x, e.y), tapping = false;
       else on_touch(e);
     }
   }
@@ -829,14 +837,14 @@ void loop() {
   }
 
   mark(S_KEYS);
-  media_poll(), buzz_poll();
+  media_poll(), haptics_poll();
   mark(S_BT);
   bt_poll();
   static State last = UNPAIRED;
   if (st != last) {
-    if (st == CONFIRM) wake(), face_now(), buzz(120);  // (the code: wake for it)
+    if (st == CONFIRM) wake(), face_now(), haptics_buzz(120);  // (the code: wake for it)
     if (st == CONNECTED) {
-      buzz(60);
+      haptics_buzz(60);
       // A remote needs no fast link: every 30..60 ms, and it may sleep through 4 of them while it has nothing to
       // say (a key still goes at once). The phone decides; it is logged
       server->updateConnParams(conn_handle, 24, 48, 4, 500);
