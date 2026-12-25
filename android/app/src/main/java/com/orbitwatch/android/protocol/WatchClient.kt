@@ -217,6 +217,17 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         return at
     }
 
+    suspend fun theme(): WatchTheme {
+        val r = Reader(call(Op.THEME).second)
+        r.u8()
+        return WatchTheme(r.string(), List(r.u8()) { r.u8() shl 16 or (r.u8() shl 8) or r.u8() })
+    }
+
+    suspend fun setTheme(t: WatchTheme) {
+        val colors = t.colors.flatMap { listOf((it shr 16).toByte(), (it shr 8).toByte(), it.toByte()) }.toByteArray()
+        call(Op.THEME_SET, if (t.id.isEmpty()) ByteArray(2) else id(t.id) + t.colors.size.toByte() + colors)
+    }
+
     suspend fun callsInfo(): CallsInfo {
         val r = Reader(call(Op.CALLS_INFO).second)
         return CallsInfo(r.u8(), r.u8(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8())

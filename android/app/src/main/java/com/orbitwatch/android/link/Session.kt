@@ -16,6 +16,7 @@ import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WatchClient
 import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
+import com.orbitwatch.android.protocol.WatchTheme
 import com.orbitwatch.android.protocol.Words
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -66,6 +67,7 @@ class Session private constructor(private val context: Context, private val scop
         scope.launch { for (u in wordsWanted) quietly("language") { work.withLock { sendWords() } } }
         wordsWanted.trySend(Unit)
         refresh()
+        quietly("theme") { readTheme() }
         Hub.update { it.copy(link = Link.READY) }
         scope.launch {
             for (u in callsWanted) {
@@ -157,6 +159,21 @@ class Session private constructor(private val context: Context, private val scop
 
     private suspend fun refresh() = Hub.learned(client.hello(), client.list())
 
+    private suspend fun readTheme() {
+        val theme = try {
+            client.theme()
+        } catch (e: WatchRefused) {
+            if (e.status != Status.BAD_OP) throw e
+            null
+        }
+        Hub.update { it.copy(theme = theme) }
+    }
+
+    suspend fun setTheme(t: WatchTheme) = work.withLock {
+        client.setTheme(t)
+        readTheme()
+    }
+
     fun callsChanged() {
         callsWanted.trySend(Unit)
     }
@@ -173,6 +190,7 @@ class Session private constructor(private val context: Context, private val scop
         work.withLock {
             sendTime()
             refresh()
+            readTheme()
         }
         wordsWanted.trySend(Unit)
         callsWanted.trySend(Unit)

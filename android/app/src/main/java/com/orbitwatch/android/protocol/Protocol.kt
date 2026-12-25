@@ -24,6 +24,8 @@ object Op {
     const val TIME_ASK = 0x31
     const val STYLE = 0x40
     const val STYLE_GET = 0x41
+    const val THEME = 0x50
+    const val THEME_SET = 0x51
     const val LANG_BEGIN = 0x60
     const val LANG_PUT = 0x61
     const val LANG_END = 0x62
@@ -84,6 +86,8 @@ data class Installed(
     val shown: Boolean,
     val error: String,
 )
+
+data class WatchTheme(val id: String, val colors: List<Int>)
 
 data class DialRequest(val id: Long, val number: String)
 

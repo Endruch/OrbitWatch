@@ -1,17 +1,19 @@
 #pragma once
 #include "../board/clock.h"
 #include "../board/power.h"
+#include "../link/theme.h"
 #include "state.h"
 
-#define BG 0x000000
-#define INK 0xFFFFFF
-#define DIM 0x8A8F98
-#define ACC 0x4C8DFF
+#define BG pal[TH_BG]
+#define INK pal[TH_INK]
+#define DIM pal[TH_DIM]
+#define ACC pal[TH_ACC]
+#define TINT pal[TH_TINT]
 #define OK 0x34C759
 #define BAD 0xFF453A
-#define PANE 0x1C1E22
-#define OFFC 0x3A3C42
-#define SHADE_BG 0x101114
+#define PANE pal[TH_PANE]
+#define OFFC pal[TH_OFF]
+#define SHADE_BG pal[TH_SHADE]
 #define X0 28
 #define RW (LCD_W - 2 * X0)
 #define TILE_W 169

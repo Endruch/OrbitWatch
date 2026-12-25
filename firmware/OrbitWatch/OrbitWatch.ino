@@ -9,6 +9,7 @@
 #include "src/link/bt.h"
 #include "src/link/cts.h"
 #include "src/link/link.h"
+#include "src/link/theme.h"
 #include "src/settings.h"
 #include "src/ui/gestures.h"
 #include "src/ui/sleep.h"
@@ -92,6 +93,7 @@ static void time_watch(const tm &now) {
 }
 static void sync_watch() {
   if (time_changed) time_changed = false, redraw = true;
+  if (theme_poll()) redraw = true;
   if (lang_poll()) redraw = true;
 }
 static void charge_watch() {
@@ -130,6 +132,7 @@ void setup() {
   diag_begin();
   haptics_begin();
   settings_load();
+  theme_begin();
   Serial.printf("settings: brightness %s, screen off after %u s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", en(BRIGHT_W[set.bright]),
                 SLEEP_V[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", en(HAP_W[set.haptic]));
   lcd_level = BRIGHT_V[set.bright];

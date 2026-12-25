@@ -18,7 +18,7 @@ static const char *bt_word() {
 }
 static void tile(int k, const char *title, const char *value, bool on) {
   const int x = TILE_X[k % 2], y = TILE_Y[k / 2];
-  const uint32_t bg = on ? 0x1E3358 : PANE;
+  const uint32_t bg = on ? TINT : PANE;
   rrect(x, y, TILE_W, TILE_H, 30, bg);
   const int ix = x + 38, iy = y + 38;
   switch (k) {
