@@ -1,0 +1,226 @@
+package com.orbitwatch.android
+
+import com.orbitwatch.android.protocol.CallEntry
+import com.orbitwatch.android.protocol.CallKind
+import com.orbitwatch.android.protocol.DialResult
+import com.orbitwatch.android.protocol.FrameLink
+import com.orbitwatch.android.protocol.LinkLost
+import com.orbitwatch.android.protocol.WatchClient
+import com.orbitwatch.android.protocol.WatchEvent
+import com.orbitwatch.android.protocol.WatchRefused
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+
+class WatchClientTest {
+    private val repo = File(System.getProperty("orbit.repo")!!)
+    private val firmware = repo.resolve("firmware/tests/out/watch")
+    private lateinit var store: File
+    private val open = mutableListOf<Watch>()
+
+    private class Watch(binary: File, store: File, lose: Int, crash: Int) : FrameLink {
+        val process: Process = ProcessBuilder(binary.path, store.path, "$lose", "$crash").redirectErrorStream(false).start()
+        val scope = CoroutineScope(Dispatchers.IO)
+        override val frame = 253
+        override val inbox = Channel<ByteArray>(Channel.UNLIMITED)
+        val client = WatchClient(this, scope)
+
+        init {
+            Thread {
+                try {
+                    process.inputStream.bufferedReader(Charsets.ISO_8859_1).forEachLine { line ->
+                        if (line.startsWith("@")) Base64.getDecoder().decode(line.substring(1)).let { inbox.trySend(it.copyOf(it.size - 2)) }
+                    }
+                } catch (_: java.io.IOException) {
+                }
+                inbox.close()
+            }.start()
+        }
+
+        override suspend fun send(frame: ByteArray) {
+            val crc = crc16(frame)
+            write("@" + Base64.getEncoder().encodeToString(frame + byteArrayOf(crc.toByte(), (crc shr 8).toByte())) + "\n")
+        }
+
+        fun write(s: String) {
+            try {
+                process.outputStream.write(s.toByteArray())
+                process.outputStream.flush()
+            } catch (e: java.io.IOException) {
+                throw LinkLost("the watch is gone")
+            }
+        }
+
+        private fun crc16(b: ByteArray): Int {
+            var c = 0xFFFF
+            for (x in b) {
+                c = c xor ((x.toInt() and 0xFF) shl 8)
+                repeat(8) { c = (if (c and 0x8000 != 0) (c shl 1) xor 0x1021 else c shl 1) and 0xFFFF }
+            }
+            return c
+        }
+    }
+
+    private fun watch(lose: Int = 0, crash: Int = 0) = Watch(firmware, store, lose, crash).also { open += it }
+
+    private fun pack(id: String, type: String, script: String): ByteArray {
+        val files = listOf(
+            "manifest.json" to """{"id": "$id", "name": "Test $id", "version": 3, "type": "$type", "engine": 2}""".toByteArray(),
+            "main.lua" to script.toByteArray(),
+        )
+        val out = ByteArrayOutputStream()
+        out.write("OWP1".toByteArray())
+        out.write(byteArrayOf(files.size.toByte(), 0))
+        for ((name, b) in files) {
+            out.write(name.length)
+            out.write(name.toByteArray())
+            out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(b.size).array())
+        }
+        for ((_, b) in files) {
+            while (out.size() % 4 != 0) out.write(0)
+            out.write(b)
+        }
+        return out.toByteArray()
+    }
+
+    private val simple = "function draw(w) text('mid', 'x', 205, 251, 0xFFFFFF) end"
+
+    private suspend fun Watch.install(id: String, app: Boolean, b: ByteArray, progress: (Int) -> Unit = {}) =
+        client.install(id, app, b, client.hello(), progress) {}
+
+    @Before
+    fun before() {
+        assumeTrue("run firmware/tests/run.sh first", firmware.canExecute())
+        store = kotlin.io.path.createTempDirectory("orbit").toFile()
+    }
+
+    @After
+    fun after() {
+        open.forEach {
+            it.process.destroyForcibly()
+            it.scope.cancel()
+        }
+        store.deleteRecursively()
+    }
+
+    private fun checked(what: suspend () -> Unit) = runBlocking { withTimeout(50_000) { what() } }
+
+    @Test
+    fun installsUsesRemoves() = checked {
+        val w = watch()
+        val h = w.client.hello()
+        assertTrue(h.ready)
+        assertEquals(2, h.engine)
+        assertEquals(16, h.appsMost)
+        assertTrue(w.client.list().isEmpty())
+        w.install("one", false, pack("one", "face", simple))
+        w.install("two", false, pack("two", "face", simple))
+        w.install("tool", true, pack("tool", "app", simple))
+        val l = w.client.list()
+        assertEquals(listOf("one", "two", "tool"), l.map { it.id })
+        assertEquals(listOf(false, true, false), l.map { it.shown })
+        assertEquals(listOf(false, false, true), l.map { it.app })
+        assertEquals("Test one", l[0].name)
+        assertEquals(3L, l[0].version)
+        w.client.use("one")
+        assertTrue(w.client.list()[0].shown)
+        w.client.remove("two")
+        w.client.remove("tool")
+        assertEquals(listOf("one"), w.client.list().map { it.id })
+        try {
+            w.client.use("none")
+            fail()
+        } catch (e: WatchRefused) {
+            assertEquals(11, e.status)
+        }
+    }
+
+    @Test
+    fun refusesBrokenScript() = checked {
+        val w = watch()
+        try {
+            w.install("bad", false, pack("bad", "face", "function draw() while true do end end"))
+            fail()
+        } catch (e: WatchRefused) {
+            assertEquals(10, e.status)
+            assertTrue(e.reason, "too slow" in e.reason)
+        }
+        assertTrue(w.client.list().isEmpty())
+    }
+
+    @Test
+    fun goesOnAfterRestart() = checked {
+        val big = pack("big", "face", simple + " --" + "x".repeat(150_000))
+        val first = watch(crash = 90_000)
+        try {
+            first.install("big", false, big)
+            fail()
+        } catch (_: LinkLost) {
+        }
+        val second = watch()
+        var from = -1
+        second.install("big", false, big) { if (from < 0) from = it }
+        assertTrue("$from", from > 60_000)
+        assertEquals(big.size.toLong(), second.client.list().single().size)
+    }
+
+    @Test
+    fun installsOverLossyLink() = checked {
+        val big = pack("big", "face", simple + " --" + "x".repeat(20_000))
+        val w = watch(lose = 40)
+        w.install("big", false, big)
+        assertEquals("big", w.client.list().single().id)
+    }
+
+    @Test
+    fun sendsCallsAndTakesDialRequests() = checked {
+        val w = watch()
+        val now = System.currentTimeMillis() / 1000
+        val log = List(60) { CallEntry(CallKind.entries[it % 4], now - it * 100, "+1555%04d".format(it), if (it % 2 == 0) "\u0418\u043C\u044F \uD83D\uDE00 ".repeat(12) else "") }
+        assertEquals(50, w.client.sendCalls(log, w.client.callsInfo()))
+        assertEquals(0, w.client.sendCalls(log, w.client.callsInfo()))
+        assertEquals(50, w.client.callsInfo().held)
+        w.write("2")
+        val dial = w.client.events.receive() as WatchEvent.Dial
+        assertEquals("+15550002", dial.request.number)
+        w.client.dialResult(dial.request.id, DialResult.BUSY)
+        w.client.dialResult(dial.request.id, DialResult.BUSY)
+        assertEquals(0, w.client.sendCalls(emptyList(), w.client.callsInfo()))
+        assertEquals(0, w.client.callsInfo().held)
+    }
+
+    @Test
+    fun setsTime() = checked {
+        assertTrue(watch().client.sendTime { System.currentTimeMillis() })
+        try {
+            watch().client.sendTime { 0 }
+            fail()
+        } catch (e: WatchRefused) {
+            assertEquals(1, e.status)
+        }
+    }
+
+    @Test
+    fun hiddenNumberIsLeftOut() {
+        val b = CallEntry(CallKind.MISSED, 5, "\u0430", "A\nB").packed(250, 31, 95)
+        assertEquals(0, b[5].toInt())
+        assertEquals("AB", String(b, 7, b.size - 7))
+        assertFalse(b.isEmpty())
+    }
+}
