@@ -177,7 +177,7 @@ class Ble:
         dev = dev or await self.system_link(name)
         if not dev:
             raise LinkLost("the watch is not seen")
-        self.c = BleakClient(dev, disconnected_callback=lambda _: setattr(self, "lost", True))
+        self.c = BleakClient(dev, disconnected_callback=lambda _: setattr(self, "lost", True), services=[SERVICE])
         await self.c.connect()
         await self.c.start_notify(ANSWER, lambda _, b: self.q.put(bytes(b)))
         self.mtu = min(253, self.c.mtu_size - 3)
@@ -191,9 +191,10 @@ class Ble:
         from CoreBluetooth import CBUUID
         m = CentralManagerDelegate()
         await m.wait_until_ready()
-        for p in m.central_manager.retrieveConnectedPeripheralsWithServices_([CBUUID.UUIDWithString_(SERVICE)]):
-            if p.name() == name:
-                return BLEDevice(p.identifier().UUIDString(), p.name(), (p, m))
+        for u in (SERVICE, "180A", "180F", "1812", "1800"):
+            for p in m.central_manager.retrieveConnectedPeripheralsWithServices_([CBUUID.UUIDWithString_(u)]):
+                if p.name() == name:
+                    return BLEDevice(p.identifier().UUIDString(), p.name(), (p, m))
         return None
 
     def send(self, f):

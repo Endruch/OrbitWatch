@@ -148,9 +148,9 @@ static void bt_begin() {
       0x09, 0xB3,  // fast forward
       0x81, 0x02, 0xC0};
   hid->reportMap((uint8_t *)MAP, sizeof MAP);
+  link_service();
   hid->startServices();
   hid->setBatteryLevel(100);
-  link_service();
   adv = BLEDevice::getAdvertising();
   adv->setAppearance(0x0180);  // a remote control
   adv->addServiceUUID(hid->hidService()->getUUID());
