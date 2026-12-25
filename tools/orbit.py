@@ -8,15 +8,20 @@
   orbit.py remove dial              its file is erased, an app's data too
   orbit.py format                   the flash's place for packages made ready, if something else is in it (it is lost)
   orbit.py pack faces/dial -o x.owp the package's file only, no watch
+  orbit.py calls tools/calls.json   as the phone: this call log to the watch, then each dial request is answered
+                                    (--answer accepted / off / permission / unknown / busy / error / silent)
 
 By the USB: --usb [port] (without a port: the one /dev/cu.usbmodem* there is). By Bluetooth: --ble (the Mac is paired
 with the watch; needs bleak: tools/setup.sh, then tools/venv/bin/python tools/orbit.py --ble list)."""
-import argparse, base64, glob, hashlib, json, os, random, select, struct, sys, termios, time
+import argparse, base64, glob, hashlib, json, os, random, select, struct, sys, termios, time, zlib
 
 HELLO, LIST, BEGIN, DATA, FINISH, ABORT, REMOVE, USE, FORMAT = range(1, 10)
 STATUS = ["ok", "bad request", "no such command", "the storage is not ready", "no space", "too big", "nothing is being received",
           "bad offset", "not all of it came", "the sum is wrong", "bad package", "not found", "the flash failed",
           "too many of them"]
+CALLS_INFO, CALLS_BEGIN, CALLS_PUT, CALLS_END, DIAL, DIAL_RESULT = 0x20, 0x21, 0x22, 0x23, 0x28, 0x29
+CALL_KINDS = {"in": 1, "out": 2, "missed": 3, "rejected": 4}
+DIAL_ANSWERS = ["accepted", "off", "permission", "unknown", "busy", "error", "silent"]
 BAD_OFFSET, NO_UPLOAD, INCOMPLETE, NOT_FOUND = 7, 6, 8, 11
 SERVICE, ASK, ANSWER = ("0b17000%d-6f72-4269-8074-776174636831" % i for i in (1, 2, 3))
 
@@ -220,6 +225,17 @@ class Ble:
 class Watch:
     def __init__(self, link):
         self.link, self.seq = link, random.randrange(256)
+        self.dials, self.dialled = [], {}
+
+    def recv(self, timeout):
+        until = time.time() + timeout
+        while (left := until - time.time()) > 0:
+            a = self.link.recv(left)
+            if a and a[0] == DIAL and len(a) >= 7 and len(a) == 7 + a[6]:
+                self.dials.append((struct.unpack_from("<I", a, 2)[0], a[7:].decode("ascii", "replace")))
+            elif a:
+                return a
+        return None
 
     def call(self, op, body=b"", timeout=1.5, tries=4, fine=(0,)):
         self.seq = (self.seq + 1) & 255
@@ -227,7 +243,7 @@ class Watch:
             self.link.send(bytes([op, self.seq]) + body)
             until = time.time() + timeout
             while (left := until - time.time()) > 0:
-                a = self.link.recv(left)
+                a = self.recv(left)
                 if a and a[0] == op | 0x80 and a[1] == self.seq:
                     if a[2] in fine:
                         return a[2], a[3:]
@@ -277,7 +293,7 @@ class Watch:
                 self.seq = (self.seq + 1) & 255
                 self.link.send(bytes([DATA, self.seq]) + struct.pack("<I", sent) + part)
                 sent += len(part)
-            a = self.link.recv(1.5)
+            a = self.recv(1.5)
             if not a:
                 quiet += 1
                 if quiet > 6:
@@ -298,6 +314,64 @@ class Watch:
                 progress(at, len(blob))
         self.call(FINISH, timeout=12)
         return len(blob) - first
+
+    def calls_info(self):
+        k = ("version", "flags", "revision", "held", "calls_max", "number_max", "name_max")
+        return dict(zip(k, struct.unpack_from("<BBIBBBB", self.call(CALLS_INFO)[1])))
+
+    def calls_send(self, entries):
+        room = min(253, self.link.mtu) - 3
+        packed = [call_entry(e, room) for e in entries[:self.calls_info()["calls_max"]]]
+        rev = zlib.crc32(b"".join(packed)) or 1
+        at = first = self.call(CALLS_BEGIN, struct.pack("<IB", rev, len(packed)))[1][0]
+        while at < len(packed):
+            body, k = b"", at
+            while k < len(packed) and len(body) + len(packed[k]) <= room:
+                body, k = body + packed[k], k + 1
+            at = self.call(CALLS_PUT, bytes([at]) + body, fine=(0, BAD_OFFSET))[1][0]
+        self.call(CALLS_END, struct.pack("<I", rev))
+        return len(packed) - first
+
+    def dial_wait(self, timeout):
+        until = time.time() + timeout
+        while not self.dials and (left := until - time.time()) > 0:
+            self.recv(min(left, 0.5))
+        return self.dials.pop(0) if self.dials else None
+
+    def dial_answer(self, id_, result):
+        result = self.dialled.setdefault(id_, result)
+        self.call(DIAL_RESULT, struct.pack("<IB", id_, result))
+        return result
+
+
+def local_now():
+    return int(time.time()) + time.localtime().tm_gmtoff
+
+
+def call_entry(e, room):
+    num = e.get("number", "").encode("ascii")
+    name = e.get("name", "").encode()[:max(0, min(95, room - 7 - len(num)))].decode(errors="ignore").encode()
+    at = e["time"] if "time" in e else local_now() - e["ago"] * 60
+    return struct.pack("<BIB", CALL_KINDS[e["kind"]], at, len(num)) + num + bytes([len(name)]) + name
+
+
+def calls(args, w):
+    entries = json.load(open(args.what, encoding="utf-8"))
+    n = w.calls_send(entries)
+    print(f"{n} calls sent" if n else "the watch has this log already")
+    while True:
+        got = w.dial_wait(3600)
+        if not got:
+            continue
+        id_, number = got
+        known = number and any(e.get("number") == number for e in entries)
+        answer = args.answer if known else "unknown"
+        print(f"dial {number}, request {id_:08x}: {answer}", flush=True)
+        if answer != "silent":
+            try:
+                w.dial_answer(id_, DIAL_ANSWERS.index(answer))
+            except WatchError as e:
+                print(f"the watch: {e}")
 
 
 def install(args, connect):
@@ -327,11 +401,12 @@ def main():
     p.add_argument("--usb", nargs="?", const="", metavar="port")
     p.add_argument("--ble", action="store_true")
     p.add_argument("--log", action="store_true", help="the watch's log too (by the USB)")
-    p.add_argument("do", choices=["list", "install", "remove", "use", "format", "pack"])
+    p.add_argument("do", choices=["list", "install", "remove", "use", "format", "pack", "calls"])
     p.add_argument("what", nargs="?")
     p.add_argument("-o", dest="out")
+    p.add_argument("--answer", choices=DIAL_ANSWERS, default="accepted", help="calls: what a dial request gets")
     args = p.parse_args()
-    if args.do in ("install", "remove", "use", "pack") and not args.what:
+    if args.do in ("install", "remove", "use", "pack", "calls") and not args.what:
         p.error(f"{args.do}: what?")
     if args.do == "pack":
         id_, blob, _ = pack(args.what)
@@ -349,6 +424,11 @@ def main():
                   + ("; the watch kept crashing, no face is started by itself" if h["flags"] & 4 else ""))
             for f in w.faces() if h["flags"] & 1 else []:
                 print(f"{'*' if f['now'] else ' '} {f['id']:16} {f['name']:20} v{f['version']}  {'app ' if f['app'] else 'face'}  {f['size']} bytes  {f['error']}")
+        elif args.do == "calls":
+            try:
+                calls(args, w)
+            except KeyboardInterrupt:
+                return w.link.close()
         elif args.do == "format":
             w.call(FORMAT, b"ERASE", timeout=30, tries=1)
         else:

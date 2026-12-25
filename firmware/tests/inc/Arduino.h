@@ -19,6 +19,7 @@ void sim_pin(uint32_t); void delay(int m);
 struct Ser{ void setTxBufferSize(int){} void setRxBufferSize(int){} void begin(int){} void setTxTimeoutMs(int){} operator bool(){return true;} int in=0; int available(){return in!=0;} int read(){int c=in;in=0;return c;}
  void println(const char*s){if(!quiet)puts(s);} void printf(const char*f,...){if(quiet)return;va_list a;va_start(a,f);vprintf(f,a);va_end(a);} };
 extern Ser Serial;
+inline uint32_t esp_random(){static uint32_t v=0x1234567;return v=v*1664525+1013904223;}
 enum{OUTPUT,INPUT,INPUT_PULLUP,FALLING,RISING,CHANGE};
 extern void (*btn_cb)();
 inline void pinMode(int,int){} inline void digitalWrite(int,int){} int digitalRead(int);

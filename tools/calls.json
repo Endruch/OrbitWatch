@@ -1,0 +1,13 @@
+[
+  {"ago": 4, "kind": "missed", "number": "+70000000001", "name": "\u0410\u043d\u043d\u0430 \u041f\u0435\u0442\u0440\u043e\u0432\u0430"},
+  {"ago": 9, "kind": "missed", "number": "+70000000001", "name": "\u0410\u043d\u043d\u0430 \u041f\u0435\u0442\u0440\u043e\u0432\u0430"},
+  {"ago": 55, "kind": "out", "number": "+15550100", "name": "John Smith"},
+  {"ago": 140, "kind": "in", "number": "+70000000002", "name": "\u041c\u0430\u043c\u0430"},
+  {"ago": 300, "kind": "rejected", "number": "+70000000003", "name": ""},
+  {"ago": 1500, "kind": "in", "number": "+70000000004", "name": "\u041a\u043e\u043d\u0441\u0442\u0430\u043d\u0442\u0438\u043d \u041a\u043e\u043d\u0441\u0442\u0430\u043d\u0442\u0438\u043d\u043e\u043f\u043e\u043b\u044c\u0441\u043a\u0438\u0439, \u0440\u0435\u043c\u043e\u043d\u0442 \u0447\u0430\u0441\u043e\u0432"},
+  {"ago": 1700, "kind": "out", "number": "+15550101", "name": "Zo\u00eb M\u00fcller"},
+  {"ago": 3100, "kind": "in", "number": "", "name": ""},
+  {"ago": 4600, "kind": "out", "number": "+70000000005", "name": "\u0401\u043b\u043a\u0430"},
+  {"ago": 20000, "kind": "missed", "number": "+15550102", "name": "Service Center 24/7"},
+  {"ago": 40000, "kind": "in", "number": "112", "name": ""}
+]

@@ -6,15 +6,21 @@ int main(int c, char **v) {
   snprintf(store_dir, sizeof store_dir, "%s", v[1]);
   const int lose = atoi(v[2]); const uint32_t crash = atoi(v[3]);
   srand(getpid()); FaceState s = {2026, 10, 9, 0, 5, 25, 11, 50, 0, 1, 0, BT_S_ON};
-  faces_begin(s), store_start("");
+  calls_begin(), faces_begin(s), store_start("");
   static char line[LINE_MAX_]; int n = -1; uint8_t f[FRAME_MAX + 2], out[FRAME_MAX];
   for (char ch; read(0, &ch, 1) == 1;) {
     if (ch == '@') { n = 0; continue; }
-    if (n < 0) continue;
+    if (n < 0) {
+      if (ch >= '0' && ch <= '9' && dial_ask(calls_now->c[ch - '0'].num))
+        for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));
+      if (ch == '?') dprintf(1, "dial %d %d\n", dial.state, dial.why);
+      sent.clear();
+      continue;
+    }
     if (ch != '\n') { if (n < (int)sizeof line) line[n++] = ch; continue; }
     const size_t k = line_read(line, n, f); n = -1;
     if (!k || (lose && rand() % lose == 0)) continue;
-    const size_t m = store_handle(f, k, out);
+    const size_t m = calls_op(f[0]) ? calls_handle(CH_USB, f, k, out) : store_handle(f, k, out);
     if (crash && up.on && up.got >= crash) _exit(9);
     if (rand() % 5 == 0) dprintf(1, "loop: longest gap 15 ms (rest 15); heap 1, least 1\n");
     if (!m || (lose && rand() % lose == 0)) continue;

@@ -8,6 +8,8 @@ Ser Serial;
 void delay(int m) { T += m; }
 static bool in_time;
 static void link_service() { in_time = !air.started; }
+static int forgotten;
+static void phone_forgotten() { forgotten++; }
 
 static int checks, fails;
 #define CK(c) do { checks++; if (!(c)) fails++, printf("FAIL line %d: %s (state %d, adv %d)\n", __LINE__, #c, (int)st, air.adv); } while (0)
@@ -22,7 +24,9 @@ int main() {
   set.bt = true;
   i2c_begin(), bt_begin(), bt_settle();
   CK(in_time);
+  CK(!forgotten);
   fresh();
+  CK(forgotten == 1);
   for (int k = 0; k < 5; k++) {
     up(), run(20), auth(false), run(20), down(), run(50);
     CK(st == PAIRING && pair_window && air.adv);
