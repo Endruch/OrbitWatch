@@ -5,7 +5,8 @@ FONTS = [("f_small", "/System/Library/Fonts/Supplemental/Arial.ttf", 26, None),
          ("f_mid", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 36, None),
          ("f_tile", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 30, None),
          ("f_big", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 92, "0123456789 "),
-         ("f_clock", "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 190, "0123456789: ")]
+         ("f_clock", "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 190, "0123456789: "),
+         ("f_dial", "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 78, "0123456789: ")]  # the faces' previews
 out = ["// Made by tools/makefont.py — do not edit", "#pragma once", "#include <stdint.h>",
        "struct Glyph { uint32_t at; uint8_t w, adv; int8_t dx; };",
        "struct Font { const uint8_t *bits; const Glyph *g; uint8_t first, last, h, base, cap; };  // cap: the capitals (digits) height"]

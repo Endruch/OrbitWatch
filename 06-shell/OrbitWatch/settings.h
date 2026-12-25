@@ -15,6 +15,7 @@ struct Settings {
   bool bt = true;       // Bluetooth on
   bool h24 = true;      // the clock: 24 hours (else 12, with AM / PM)
   bool secs = false;    // the clock face shows the seconds
+  uint8_t face = 0;     // the clock face: FACES' index
 };
 static Settings set;
 static Preferences prefs;
@@ -27,9 +28,11 @@ static void settings_load() {
   set.bt = prefs.getBool("bt", set.bt);
   set.h24 = prefs.getBool("h24", set.h24);
   set.secs = prefs.getBool("secs", set.secs);
+  set.face = prefs.getUChar("face", set.face);  // (OrbitWatch.ino checks it against FACES)
 }
 static void settings_save() {
   prefs.putUChar("bright", set.bright), prefs.putUChar("sleep", set.sleep);
   prefs.putBool("palm", set.palm), prefs.putBool("bt", set.bt);
   prefs.putBool("h24", set.h24), prefs.putBool("secs", set.secs);
+  prefs.putUChar("face", set.face);
 }

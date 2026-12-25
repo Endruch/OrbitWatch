@@ -6,7 +6,7 @@
 // The screens: the clock face (Home) and the windows (Settings and its Display, Bluetooth, Clock > Date, System); a
 // window's title goes back. Over any of them, two sheets: the notifications, pulled down from the top edge, and the apps,
 // pulled up from the bottom one. Sideways:
-// a window goes away, the face is there; on the face the open apps come. The side button: to the face; on the face — the screen off; off — on again.
+// a window goes away, the face is there; on the face the open apps come. The face held: the choice of a face. The side button: to the face; on the face — the screen off; off — on again.
 // Pairing takes the Home screen while it lasts (its code wakes the screen).
 // The screen sleeps after the set time without a touch (not while pairing), or at once under a palm; a tap wakes it
 // (that tap presses nothing).
@@ -27,10 +27,11 @@
 #define PULL_Y 100      // a drag that begins this near an edge pulls its sheet (the first report may come late, further in)
 #define PULL_FAST_Y (LCD_H / 3)  // ... or this near, if it goes fast
 #define SIDE_SLOP 20    // a drag goes sideways once it moved this far (px), twice as far as up or down
+#define HOLD_MS 600     // the face held this long, the finger still: the choice of a face
 #define FADE_MS 200     // the screen goes dark
 #define FIRMWARE "step 06"
 
-enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM, W_OPEN };  // (W_OPEN: the open apps)
+enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM, W_OPEN, W_FACES };  // (the open apps; the choice of a face)
 static View view = HOME;
 static bool redraw = true;
 enum { AWAKE, FADING, ASLEEP, WAKING };
@@ -52,6 +53,7 @@ static float side, side_to;
 static Sheet *drag_sheet;      // whose drag it is
 static bool drag_on;           // it moved past TAP_SLOP: the sheet follows (till then it may be a tap)
 static TouchEv drag_0;         // where and when it began
+static bool hold_off;          // it moved: no hold any more, even if it comes back
 
 static uint32_t buzz_ms, buzz_len;  // the vibration: since when (0: off), how long
 static void buzz(int ms) { digitalWrite(PIN_MOTOR, 1), buzz_ms = millis() | 1, buzz_len = ms; }
@@ -65,9 +67,9 @@ static void save() {  // (the flash: the log says if it takes long)
 }
 // The open apps: those whose windows were shown since the start, the latest first, each with the window it was left at.
 // Which app a window is of: app_of(); its name and icon: APPS[]
-#define OPEN_MAX 4  // (rows on the screen; one more and the oldest is closed)
+#define OPEN_ROWS 4  // (rows on the screen; one more and the oldest is closed)
 struct OpenApp { int8_t app; View at; };
-static OpenApp opened[OPEN_MAX];
+static OpenApp opened[OPEN_ROWS];
 static int open_n;
 static int app_of(View v) { return v >= W_SETTINGS && v <= W_SYSTEM ? 0 : -1; }  // (0: Settings)
 static void open_close(int i) {  // the i-th is closed
@@ -79,8 +81,8 @@ static void open_note(View v) {
   if (a < 0) return;
   int i = 0;
   while (i < open_n && opened[i].app != a) i++;
-  if (i == open_n && open_n < OPEN_MAX) open_n++;
-  for (i = min(i, OPEN_MAX - 1); i > 0; i--) opened[i] = opened[i - 1];
+  if (i == open_n && open_n < OPEN_ROWS) open_n++;
+  for (i = min(i, OPEN_ROWS - 1); i > 0; i--) opened[i] = opened[i - 1];
   opened[0] = {(int8_t)a, v};
 }
 static void go(View v) { open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true; }
@@ -200,7 +202,7 @@ static void battery_text(char *s, int n) {
 }
 static uint32_t bt_color() { return st == CONNECTED ? ACC : st == BT_OFF ? OFFC : DIM; }
 
-static void draw_face() {
+static void draw_digital() {
   char s[24];
   // The top: Bluetooth and the battery
   icon_bt(170, 46, bt_color());
@@ -221,6 +223,49 @@ static void draw_face() {
     rrect(265, 408, 100, 64, 32, PANE), text(f_mid, ">|", 315, 440, INK);
   }
 }
+// The round one, of any size: its centre, its radius (the face: 186; its preview: 72)
+static void dial(int cx, int cy, int r, bool secs) {
+  auto hand = [&](float turn, float from, float to, float hw, uint32_t c) {  // turn: 0..1 from the top; the rest of r
+    const float a = turn * 2 * (float)PI, s = sinf(a) * r, k = -cosf(a) * r;
+    stroke(cx + s * from, cy + k * from, cx + s * to, cy + k * to, hw * r / 186, c);
+  };
+  for (int i = 0; i < 12; i++) hand(i / 12.f, i % 3 ? 0.93f : 0.85f, 0.98f, i % 3 ? 3 : 5, i % 3 ? DIM : INK);
+  const float m = f_now.tm_min / 60.f, h = (f_now.tm_hour % 12 + m) / 12;
+  hand(h, 0, 0.5f, 8, INK), hand(m, 0, 0.78f, 6, INK);
+  if (secs) hand(f_now.tm_sec / 60.f, -0.15f, 0.85f, 2.5f, ACC);
+  circle(cx, cy, max(3, 11 * r / 186), ACC);
+}
+static void draw_dial() {
+  char s[24];
+  battery_text(s, sizeof s);
+  icon_bt(158, 160, bt_color()), icon_battery(202, 160, bat_pct, bat_charging ? OK : DIM, BG);
+  text(f_small, s, 224, 160, bat_charging ? OK : DIM, LEFT);
+  snprintf(s, sizeof s, "%s %d", WDAY[f_now.tm_wday], f_now.tm_mday);
+  text(f_tile, s, LCD_W / 2, 340, DIM);
+  dial(LCD_W / 2, LCD_H / 2, 186, set.secs);
+}
+
+// The faces. One more is one more line here: its name, itself, its preview (about 150 x 150, centred at x, y), whether
+// it has the player's keys (their place is y 408..472). set.face is its place in the list
+struct Face {
+  const char *name;
+  void (*draw)();
+  void (*mini)(int x, int y);
+  bool keys;
+};
+static void mini_digital(int x, int y) {
+  char s[8];
+  time_text(s, sizeof s, f_now);
+  text(f_dial, s, x, y, INK);
+}
+static void mini_dial(int x, int y) { dial(x, y, 72, false); }
+static const Face FACES[] = {
+    {"Digital", draw_digital, mini_digital, true},
+    {"Dial", draw_dial, mini_dial, false},
+};
+#define FACE_N ((int)(sizeof FACES / sizeof FACES[0]))
+static_assert(FACE_N <= 2, "the choice shows 2 faces: more need it to scroll");
+static void draw_face() { FACES[set.face].draw(); }
 static void draw_pairing() {
   switch (st) {
     case PAIRING: {
@@ -392,7 +437,7 @@ static void draw_system_w() {
   button(445, armed(3) ? "Tap again" : "Restart", armed(3) ? BAD : PANE, armed(3) ? 0x000000 : BAD);
 }
 
-static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "System", ""};  // (by View)
+static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "System", "", ""};  // (by View)
 #define OPEN_Y(i) (152 + (i) * 90)
 #define OPEN_X (X0 + RW - 70)  // right of it a row's x: closes the app
 static void draw_open_w() {
@@ -411,11 +456,25 @@ static void draw_open_w() {
   }
 }
 
+#define CARD_Y 140  // a face's card: as wide as a tile
+#define CARD_H 200
+static void draw_faces_w() {
+  header("Faces");
+  for (int i = 0; i < FACE_N; i++) {
+    const int x = TILE_X[i], cx = x + TILE_W / 2;
+    if (i == set.face) rrect(x - 5, CARD_Y - 5, TILE_W + 10, CARD_H + 10, 41, ACC);
+    rrect(x, CARD_Y, TILE_W, CARD_H, 36, i == set.face ? BG : PANE);
+    FACES[i].mini(cx, CARD_Y + CARD_H / 2);
+    text(f_small, FACES[i].name, cx, CARD_Y + CARD_H + 32, i == set.face ? ACC : INK);
+  }
+}
+
 static void draw_home() { pairing_shown() ? draw_pairing() : draw_face(); }
 static void draw_view() {
   switch (view) {
     case HOME: draw_home(); break;
     case W_OPEN: draw_open_w(); break;
+    case W_FACES: draw_faces_w(); break;
     case W_SETTINGS: draw_settings_w(); break;
     case W_DISPLAY: draw_display_w(); break;
     case W_BT: draw_bt_w(); break;
@@ -489,7 +548,7 @@ static void tap_home(int x, int y) {
       if (y > 390) answer = x > 205 ? 1 : 0;
       break;
     case CONNECTED:
-      if (y > 400) media_key(x < 150 ? KEY_PREV : x < 260 ? KEY_PLAY : KEY_NEXT);
+      if (y > 400 && FACES[set.face].keys) media_key(x < 150 ? KEY_PREV : x < 260 ? KEY_PLAY : KEY_NEXT);
       break;
     default:
       break;
@@ -501,7 +560,7 @@ static void on_tap(int x, int y) {
   if (out(apps)) return tap_apps(x, y);
   if (side != 0) return;  // (on its way)
   if (view != HOME && y < 105) {  // a window's title: back
-    if (view == W_OPEN) return go(HOME);
+    if (view == W_OPEN || view == W_FACES) return go(HOME);
     if (view == W_SETTINGS) return sheet_set(apps, LCD_H, true), go(HOME);
     return go(view == W_DATE ? W_CLOCK : W_SETTINGS);
   }
@@ -512,6 +571,13 @@ static void on_tap(int x, int y) {
     case W_OPEN:
       for (int i = 0; i < open_n; i++)
         if (abs(y - OPEN_Y(i)) <= 40) return x > OPEN_X ? open_close(i) : go(opened[i].at);
+      break;
+    case W_FACES:
+      for (int i = 0; i < FACE_N; i++)
+        if (x >= TILE_X[i] && x < TILE_X[i] + TILE_W && y >= CARD_Y && y < CARD_Y + CARD_H + 50) {
+          if (i != set.face) set.face = i, save();
+          return go(HOME);
+        }
       break;
     case W_SETTINGS:
       for (int k = 0; k < 4; k++)
@@ -564,7 +630,7 @@ static void on_tap(int x, int y) {
 static void drag_to(const TouchEv &e) {  // the finger is there now
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
   if (drag == DRAG_SIDE) {
-    const float at = constrain(view == W_OPEN && side_to != 0 ? dx - copysignf(LCD_W, dx) : dx, -LCD_W, LCD_W);
+    const float at = constrain(side_to + dx, -LCD_W, LCD_W);
     if (at != side) side = at, redraw = true;
     return;
   }
@@ -585,7 +651,7 @@ static void drag_to(const TouchEv &e) {  // the finger is there now
 }
 static void on_touch(const TouchEv &e) {
   if (e.type == T_DOWN) {
-    drag = DRAG_NONE, drag_0 = e, drag_on = false;
+    drag = DRAG_NONE, drag_0 = e, drag_on = hold_off = false;
     if (side != side_to) side_to != 0 ? go(HOME) : go(view);  // (still on its way: there at once)
     if (pairing_here()) return;
     drag = DRAG_WAIT;
@@ -604,7 +670,7 @@ static void on_touch(const TouchEv &e) {
         const int dx = e.x - drag_0.x;
         const bool fast = abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms);
         const bool done = fast || abs(dx) > LCD_W * 0.3f, opens = side_to != 0;  // (opens: the open apps, coming)
-        if (opens == done) side_to = 0;
+        if (opens ? done && dx * side_to < 0 : !done) side_to = 0;
         else if (!opens) side_to = copysignf(LCD_W, dx);
         redraw = true;
         Serial.printf("side: %s (moved %d in %lu ms)\n", side_to != 0 ? "to the face" : opens ? "the open apps" : "stays", dx,
@@ -621,6 +687,15 @@ static void on_touch(const TouchEv &e) {
     }
     drag = DRAG_NONE;
   }
+}
+
+// The face held, the finger still (a palm and a swipe have ended the drag or moved it by then; a tap is shorter: TAP_MS)
+static void hold_poll(const TouchEv &p) {
+  if (drag == DRAG_NONE || drag_on || view != HOME || out(notes) || out(apps) || screen != AWAKE) return;
+  if (abs(p.x - drag_0.x) > TAP_SLOP || abs(p.y - drag_0.y) > TAP_SLOP) return (void)(hold_off = true);
+  if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
+  Serial.println("face: held");
+  drag = DRAG_NONE, go(W_FACES), buzz(30);  // (the rest of this touch does nothing)
 }
 
 // ---------- The screen's sleep ----------
@@ -693,6 +768,7 @@ void setup() {
   diag_begin();
   pinMode(PIN_MOTOR, OUTPUT), digitalWrite(PIN_MOTOR, 0);
   settings_load();
+  if (set.face >= FACE_N) set.face = 0;
   Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
                 SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off");
   lcd_level = BRIGHT_V[set.bright];
@@ -728,7 +804,7 @@ void loop() {
   }
   if (drag != DRAG_NONE) {  // where the finger is now
     const TouchEv p = touch_at();
-    if (p.id == drag_0.id) drag_to(p), active_ms = millis();
+    if (p.id == drag_0.id) drag_to(p), hold_poll(p), active_ms = millis();
   }
 
   mark(S_KEYS);
