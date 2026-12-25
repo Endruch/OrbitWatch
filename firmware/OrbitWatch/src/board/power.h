@@ -3,14 +3,18 @@
 
 #define POWER_MS 200
 #define GAUGE_MS 30000
+#define TOP_UP_PCT 90
 
 static volatile int bat_pct = -1;
 static volatile bool bat_charging, bat_usb;
 
+static bool charge_state(int s0, int s1, int pct) {
+  return ((s1 >> 5) & 3) == 1 || ((s0 & 0x20) && pct >= TOP_UP_PCT);
+}
 static void power_read() {
   const int s0 = i2c_read1(i2c_pmu, 0x00), s1 = i2c_read1(i2c_pmu, 0x01), p = i2c_read1(i2c_pmu, 0xA4);
   if (s0 < 0 || s1 < 0 || p < 0) return;
-  bat_usb = s0 & 0x20, bat_charging = ((s1 >> 5) & 3) == 1, bat_pct = (s0 & 0x08) && p <= 100 ? p : -1;
+  bat_usb = s0 & 0x20, bat_pct = (s0 & 0x08) && p <= 100 ? p : -1, bat_charging = charge_state(s0, s1, bat_pct);
 }
 static void power_poll() {
   static uint32_t at, gauge_at;
@@ -21,7 +25,7 @@ static void power_poll() {
   const int s0 = i2c_read1(i2c_pmu, 0x00), s1 = i2c_read1(i2c_pmu, 0x01);
   if (s0 < 0 || s1 < 0) return;
   const int usb = (s0 & 0x20) != 0;
-  const bool plug = usb != bat_usb && usb == seen, charge = (((s1 >> 5) & 3) == 1) != bat_charging && usb == bat_usb;
+  const bool plug = usb != bat_usb && usb == seen, charge = charge_state(s0, s1, bat_pct) != bat_charging && usb == bat_usb;
   seen = usb;
   if (!plug && !charge && now - gauge_at < GAUGE_MS) return;
   if (usb != bat_usb && !plug) return;

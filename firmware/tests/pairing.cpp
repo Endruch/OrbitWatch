@@ -127,6 +127,18 @@ int main() {
   CK(bat_pct != 61);
   delay(30000), poll(0x08, 0x40);
   CK(bat_pct == 61);
+  i2c_regs[0xA4] = 100, poll(0x28, 0x20), poll(0x28, 0x20);
+  CK(bat_usb && bat_charging && bat_pct == 100);
+  for (int k = 0; k < 6; k++) {
+    poll(0x28, k & 1 ? 0x20 : 0x04);
+    CK(bat_charging);
+  }
+  i2c_regs[0xA4] = 95, delay(30000), poll(0x28, 0x04);
+  CK(bat_pct == 95 && bat_charging);
+  poll(0x08, 0x40), poll(0x08, 0x40);
+  CK(!bat_usb && !bat_charging);
+  i2c_regs[0xA4] = 60, poll(0x28, 0x04), poll(0x28, 0x04);
+  CK(bat_usb && !bat_charging);
   printf("pairing and battery: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

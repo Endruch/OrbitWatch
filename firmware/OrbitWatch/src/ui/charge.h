@@ -12,7 +12,7 @@ static void charge_off() {
 }
 static void draw_charge() {
   const int pct = bat_pct, x = LCD_W / 2, y = 165;
-  const bool full = pct == 100 && !bat_charging;
+  const bool full = pct == 100;
   const uint32_t c = bat_charging || full ? OK : INK;
   fill(BG);
   rrect(x - 90, y - 48, 172, 96, 24, OFFC), rrect(x - 84, y - 42, 160, 84, 18, BG), rrect(x + 86, y - 16, 8, 32, 4, OFFC);
@@ -29,6 +29,6 @@ static void draw_charge() {
     const int w = text_w(f_big, s), all = w + 8 + text_w(f_mid, "%");
     text(f_big, s, x - all / 2, 300, INK, LEFT), text(f_mid, "%", x - all / 2 + w + 8, 316, DIM, LEFT);
   }
-  const char *s = bat_charging ? "Charging" : full ? "Charged" : pct < 0 ? "USB" : "";
+  const char *s = full ? "Charged" : bat_charging ? "Charging" : pct < 0 ? "USB" : "";
   text(f_mid, s, x, 392, c);
 }
