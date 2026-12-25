@@ -142,6 +142,28 @@ The phone's time on the watch. The code: `link/timesync.h`. Status 2 to op 0x30 
 
 To try it without a phone: `orbit.py --usb time`.
 
+## Styles
+
+How the owner customized a face. The code: `faces/style.h`, `faces/store.h`. Status 2 to op 0x41 means the firmware has no styles (engine below 3).
+
+| op | Command | From | Data | Answer |
+|---|---|---|---|---|
+| 0x40 | STYLE | phone | id (string), size u16 (up to 1280), offset u16, bytes | how much the watch has u16 (with status 7: the byte to send from) |
+| 0x41 | STYLE_GET | phone | id (string), offset u16 | size u16, up to 160 bytes from the offset; size 0: not customized |
+
+The style works when its last byte comes: a shown face is drawn anew at once. Size 0 brings the face back as it was made. A style stays when a
+new version of the face is installed and goes when the face is removed. Names the face does not have are ignored.
+
+The style: version u8 (1), then three lists, each with its number u8 first:
+
+- parts (up to 16): name (string, up to 15), flags u8 (bit 0: hidden), size u8 (50..200 %), dx i16, dy i16;
+- colors (up to 16): name (string, up to 15), red u8, green u8, blue u8;
+- added elements (up to 8): kind u8, size u8 (50..200 %), x i16, y i16, red u8, green u8, blue u8, text (string, up to 40).
+  Kinds: 1 time, 2 seconds, 3 date, 4 weekday, 5 day, 6 battery, 7 Bluetooth, 8 text.
+
+To try it without a phone: `orbit.py --usb style digital my.json`, where the JSON is
+`{"parts": {"date": {"dy": 20, "scale": 120}}, "colors": {"time": "#ff8800"}, "add": [{"kind": "battery", "x": 205, "y": 430}]}`.
+
 ## Language
 
 The words of the watch's menus. The code: `link/langsync.h`, the words and their keys: `lang.h`. Status 2 to op 0x60 means the firmware

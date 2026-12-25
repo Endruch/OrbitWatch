@@ -19,6 +19,16 @@ seconds; without it `sec` = 0), `bluetooth` (`"connected"`, `"on"`, `"off"`).
 | `icon("bluetooth", x, y, color)`, `icon("battery", x, y, color, inside, percent)` | icons |
 | `key("play" / "next" / "prev", x, y, w, h)` | a touch here presses the phone's player key |
 
+Since engine 3 (`"engine": 3` in the manifest) a face can be customized from the phone, if its script names what may be changed:
+
+| | |
+|---|---|
+| `part(name, x, y)` | the shapes after it are the part `name`, up to the next `part` or `part()`; it is moved, scaled around x, y and hidden as a whole |
+| `color(name, default)` | the owner's color for `name`, else `default`; use the answer as any other color |
+
+Names: up to 15 of `a-z 0-9 _ .`, the first a letter; up to 16 parts and 16 colors. A color `part.shade` belongs to that part in the app. In
+`preview` `part` does nothing, `color` works. Apps have neither. What `width` answers does not depend on the part's size.
+
 Fonts: `small` 26, `tile` 30, `mid` 36 (UTF-8: ASCII, Latin-1, Cyrillic), `big` 92 (digits), `clock` 190, `dial` 78 (digits and the colon).
 
 There are `math`, `table` (`concat insert remove sort unpack`), `string` (`byte char format len lower rep reverse sub upper`),

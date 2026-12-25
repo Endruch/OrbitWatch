@@ -11,6 +11,8 @@
   orbit.py calls tools/calls.json   as the phone: this call log to the watch, then each dial request is answered
                                     (--answer accepted / off / permission / unknown / busy / error / silent)
 
+  orbit.py style dial               how the face is customized, as JSON
+  orbit.py style dial my.json       customized by this JSON (docs/protocol.md); reset instead of the file: as it was made
   orbit.py lang <watch.txt>         as the phone: the watch's menus in this language (android/app/src/main/res/raw*/watch.txt)
   orbit.py time                     as the phone: this Mac's time to the watch (Settings > Clock > Phone sync on)
 
@@ -24,11 +26,58 @@ STATUS = ["ok", "bad request", "no such command", "the storage is not ready", "n
           "too many of them"]
 CALLS_INFO, CALLS_BEGIN, CALLS_PUT, CALLS_END, DIAL, DIAL_RESULT = 0x20, 0x21, 0x22, 0x23, 0x28, 0x29
 TIME = 0x30
+STYLE, STYLE_GET = 0x40, 0x41
+ADDS = ["time", "seconds", "date", "weekday", "day", "battery", "bluetooth", "text"]
 LANG_BEGIN, LANG_PUT, LANG_END = 0x60, 0x61, 0x62
 CALL_KINDS = {"in": 1, "out": 2, "missed": 3, "rejected": 4}
 DIAL_ANSWERS = ["accepted", "off", "permission", "unknown", "busy", "error", "silent"]
 BAD_OFFSET, NO_UPLOAD, INCOMPLETE, NOT_FOUND = 7, 6, 8, 11
 SERVICE, ASK, ANSWER = ("0b17000%d-6f72-4269-8074-776174636831" % i for i in (1, 2, 3))
+
+
+def style_pack(d):
+    word = lambda s: bytes([len(s.encode())]) + s.encode()
+    rgb = lambda c: int(c.lstrip("#"), 16).to_bytes(3, "big")
+    parts, colors, adds = d.get("parts", {}), d.get("colors", {}), d.get("add", [])
+    b = bytes([1, len(parts)])
+    for name, q in parts.items():
+        b += word(name) + struct.pack("<BBhh", q.get("hidden", False), q.get("scale", 100), q.get("dx", 0), q.get("dy", 0))
+    b += bytes([len(colors)])
+    for name, c in colors.items():
+        b += word(name) + rgb(c)
+    b += bytes([len(adds)])
+    for a in adds:
+        b += struct.pack("<BBhh", ADDS.index(a["kind"]) + 1, a.get("scale", 100), a["x"], a["y"]) + rgb(a.get("color", "#ffffff")) + word(a.get("text", ""))
+    return b
+
+
+def style_unpack(b):
+    at = 1
+
+    def take(f):
+        nonlocal at
+        v = struct.unpack_from(f, b, at)
+        at += struct.calcsize(f)
+        return v
+
+    def word():
+        nonlocal at
+        n = b[at]
+        at += 1 + n
+        return b[at - n:at].decode()
+    d = {"parts": {}, "colors": {}, "add": []}
+    for _ in range(take("<B")[0]):
+        name = word()
+        hidden, scale, dx, dy = take("<BBhh")
+        d["parts"][name] = {"hidden": bool(hidden), "scale": scale, "dx": dx, "dy": dy}
+    for _ in range(take("<B")[0]):
+        name = word()
+        d["colors"][name] = "#" + bytes(take("<3B")).hex()
+    for _ in range(take("<B")[0]):
+        kind, scale, x, y = take("<BBhh")
+        color = "#" + bytes(take("<3B")).hex()
+        d["add"].append({"kind": ADDS[kind - 1], "scale": scale, "x": x, "y": y, "color": color, "text": word()})
+    return d
 
 
 class WatchError(Exception):
@@ -357,6 +406,21 @@ class Watch:
         self.call(LANG_END, struct.pack("<I", crc), timeout=4)
         return f"{tag.decode()}: {len(b)} bytes sent"
 
+    def style(self, id_):
+        name, b = bytes([len(id_)]) + id_.encode(), b""
+        while True:
+            a = self.call(STYLE_GET, name + struct.pack("<H", len(b)))[1]
+            b += a[2:]
+            if len(a) == 2 or len(b) >= struct.unpack_from("<H", a)[0]:
+                return b
+
+    def style_send(self, id_, b):
+        name, at = bytes([len(id_)]) + id_.encode(), 0
+        while True:
+            at = struct.unpack("<H", self.call(STYLE, name + struct.pack("<HH", len(b), at) + b[at:at + 160], timeout=4, fine=(0, BAD_OFFSET))[1])[0]
+            if at >= len(b):
+                return
+
     def dial_wait(self, timeout):
         until = time.time() + timeout
         while not self.dials and (left := until - time.time()) > 0:
@@ -426,12 +490,13 @@ def main():
     p.add_argument("--usb", nargs="?", const="", metavar="port")
     p.add_argument("--ble", action="store_true")
     p.add_argument("--log", action="store_true", help="the watch's log too (by the USB)")
-    p.add_argument("do", choices=["list", "install", "remove", "use", "format", "pack", "calls", "time", "lang"])
+    p.add_argument("do", choices=["list", "install", "remove", "use", "format", "pack", "calls", "time", "lang", "style"])
     p.add_argument("what", nargs="?")
+    p.add_argument("file", nargs="?", help="style: the JSON, or reset")
     p.add_argument("-o", dest="out")
     p.add_argument("--answer", choices=DIAL_ANSWERS, default="accepted", help="calls: what a dial request gets")
     args = p.parse_args()
-    if args.do in ("install", "remove", "use", "pack", "calls", "lang") and not args.what:
+    if args.do in ("install", "remove", "use", "pack", "calls", "lang", "style") and not args.what:
         p.error(f"{args.do}: what?")
     if args.do == "pack":
         id_, blob, _ = pack(args.what)
@@ -459,11 +524,16 @@ def main():
                 raise WatchError("its time is set by hand (Settings > Clock)")
         elif args.do == "lang":
             print(w.lang_send(open(args.what, "rb").read()))
+        elif args.do == "style" and not args.file:
+            b = w.style(args.what)
+            print(json.dumps(style_unpack(b) if b else {}, ensure_ascii=False, indent=2))
+        elif args.do == "style":
+            w.style_send(args.what, b"" if args.file == "reset" else style_pack(json.load(open(args.file))))
         elif args.do == "format":
             w.call(FORMAT, b"ERASE", timeout=30, tries=1)
         else:
             w.ident(REMOVE if args.do == "remove" else USE, args.what)
-        if args.do != "list":
+        if args.do != "list" and not (args.do == "style" and not args.file):
             print("done")
         w.link.close()
     except (WatchError, LinkLost) as e:
