@@ -27,7 +27,7 @@ static void shot(const char *n) {
 }
 #define FACE (view == HOME && notes.at == 0 && apps.at == 0 && screen == AWAKE)
 
-namespace old {  // step 07's own drawing (run.sh cuts it out of its sketch)
+namespace old {  // step 07's own drawing (old_faces.h: cut out of its sketch)
 static uint32_t bt_color() { return st == CONNECTED ? ACC : st == BT_OFF ? OFFC : DIM; }
 #include "old_faces.h"
 }

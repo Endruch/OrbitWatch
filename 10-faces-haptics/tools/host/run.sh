@@ -14,9 +14,8 @@ for f in t1 t2 t3 broken; do
   echo "local n = 0 function draw(w) n = n + 1 if '$f' == 'broken' and n > 1 then error('late') end text('mid', '$f', 205, 251, 0xFFFFFF) end function preview(w) text('mid', '$f', 0, 0, 0xFFFFFF) end" > $O/pk/$f/main.lua
   python3 ../orbit.py pack $O/pk/$f -o $O/pk/$f.owp >/dev/null || exit 1
 done
-# The sketch's files with bt.h and link.h of stub/; step 07's drawing of its two faces
+# The sketch's files with bt.h and link.h of stub/
 cp $W/*.h $W/*.ino $O/sketch/ && cp stub/*.h $O/sketch/ && cp -R $W/src $O/sketch/
-awk '/^static void draw_digital\(\)/{p=1} /^\/\/ The faces\. One more/{p=0} /^static void mini_digital/{p=1} /^static const Face FACES/{p=0} p' ../../../07-faces/OrbitWatch/OrbitWatch.ino > $O/old_faces.h
 CPP="clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. -I$O -I$O/sketch"
 $CPP store.cpp $O/lua/*.o -o $O/store & a=$!
 $CPP ui.cpp $O/lua/*.o -o $O/ui & b=$!
