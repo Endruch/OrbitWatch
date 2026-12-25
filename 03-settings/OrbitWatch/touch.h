@@ -21,7 +21,7 @@
 #define TAP_SLOP 30        // moved further (px): no tap
 
 enum { T_NONE, T_TAP, T_PALM };
-struct TouchEv { uint8_t type; int16_t x, y; };
+struct TouchEv { uint8_t type; int16_t x, y; uint16_t ms; uint8_t fingers; };
 
 static QueueHandle_t tp_q;
 static TaskHandle_t tp_task;
@@ -39,7 +39,7 @@ static bool tp_write(uint8_t reg, uint8_t v) {
 
 static void tp_loop(void *) {
   bool down = false, cut = false, palm = false, mode_set = tp_write(0xA4, 0x01);
-  int x = 0, y = 0, x0 = 0, y0 = 0;
+  int x = 0, y = 0, x0 = 0, y0 = 0, most = 0;  // most: the most fingers seen in this touch
   uint32_t t0 = 0, palm_ms = 0;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(down ? 25 : 1000));
@@ -53,17 +53,21 @@ static void tp_loop(void *) {
     const int fingers = b[1] & 0x0F;
     static uint8_t g_last;  // (the log: the gesture register as it changes — a palm is 0x01 with no fingers)
     if (b[0] != g_last) Serial.printf("touch: gesture %02X > %02X, fingers %d\n", g_last, b[0], fingers), g_last = b[0];
-    TouchEv e = {T_NONE, 0, 0};
+    TouchEv e = {T_NONE, 0, 0, 0, 0};
     if (b[0] == 0x01) {  // a palm (seen on the watch: often with "1 finger" too — then it was taken for a tap)
       if (!palm || now - palm_ms > PALM_AGAIN_MS) e.type = T_PALM;
       palm = true, palm_ms = now, cut = true;
     } else if (fingers) {
       x = ((b[2] & 0x0F) << 8) | b[3], y = ((b[4] & 0x0F) << 8) | b[5];
-      if (!down) x0 = x, y0 = y, t0 = now, cut = palm && now - palm_ms < PALM_AFTER_MS;
-      down = true;
+      if (!down) x0 = x, y0 = y, t0 = now, most = 0, cut = palm && now - palm_ms < PALM_AFTER_MS;
+      most = max(most, fingers), down = true;
     } else if (down) {  // lifted
       down = false;
-      if (!cut && now - t0 < TAP_MS && abs(x - x0) < TAP_SLOP && abs(y - y0) < TAP_SLOP) e = {T_TAP, (int16_t)x0, (int16_t)y0};
+      // (two or more at once: a hand's edge, not a finger — no tap)
+      if (!cut && most < 2 && now - t0 < TAP_MS && abs(x - x0) < TAP_SLOP && abs(y - y0) < TAP_SLOP)
+        e = {T_TAP, (int16_t)x0, (int16_t)y0, (uint16_t)(now - t0), (uint8_t)most};
+      else if (!cut)
+        Serial.printf("touch: no tap (%d fingers, %lu ms, moved %d,%d)\n", most, now - t0, x - x0, y - y0);
     }
     if (!fingers && palm && now - palm_ms > PALM_AFTER_MS) palm = false;
     if (e.type) xQueueSend(tp_q, &e, 0);
@@ -85,5 +89,6 @@ static int touch_get(int &x, int &y) {
   TouchEv e;
   if (xQueueReceive(tp_q, &e, 0) != pdTRUE) return T_NONE;
   x = e.x, y = e.y;
+  if (e.type == T_TAP) Serial.printf("touch: tap held %u ms\n", e.ms);
   return e.type;
 }

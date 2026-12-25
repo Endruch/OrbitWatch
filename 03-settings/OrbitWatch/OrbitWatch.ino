@@ -289,9 +289,33 @@ static void wake() {
   Serial.println("screen: awake");
 }
 
+// (the log, at the start: how long each kind of drawing takes over a whole frame — what makes a frame slow)
+static int bench_k;
+static void bench_paint() {
+  fill(BG);
+  switch (bench_k) {
+    case 1: rrect(45, 100, 320, 72, 36, ACC); break;
+    case 2: circle(205, 250, 70, OK); break;
+    case 3: text(f_mid, "Pair new phone", 205, 250, INK); break;
+    case 4: text(f_small, "Waiting for the phone", 205, 250, INK); break;
+    case 5: text(f_big, "123456", 205, 250, INK); break;
+    case 6: stroke(172, 177, 196, 201, 6, 0x000000); break;
+    case 7: gear(205, 250, DIM); break;
+  }
+}
+static void bench() {
+  static const char *const NAMES[] = {"fill+hash", "button", "circle", "text mid", "text small", "text big", "stroke", "gear"};
+  for (bench_k = 0; bench_k < 8; bench_k++) {
+    memset(sent_hash, 0, sizeof sent_hash);
+    lcd_frame(bench_paint);
+    Serial.printf("bench: %-10s drawing %lu us\n", NAMES[bench_k], f_paint_us);
+  }
+  memset(sent_hash, 0, sizeof sent_hash);
+}
+
 void setup() {
   Serial.begin(115200);
-  while (!Serial && millis() < 1500) delay(10);  // (a computer on the USB: its first lines are seen)
+  while (!Serial && millis() < 4000) delay(10);  // (a computer on the USB: its first lines are seen)
   setCpuFrequencyMhz(160);                       // (Bluetooth needs 80+, drawing likes more; 240 costs ~1/3 more)
   pinMode(PIN_MOTOR, OUTPUT), digitalWrite(PIN_MOTOR, 0);
   settings_load();
@@ -299,6 +323,7 @@ void setup() {
   Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
                 SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off");
   Serial.println(lcd_begin() ? "display: ok" : "display: FAILED");
+  bench();
   touch_begin();
   bt_begin();
   bt_settle();
