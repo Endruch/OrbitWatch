@@ -4,7 +4,7 @@
 //   clock.h   — the time (the PCF85063 chip keeps it); power.h — the battery; settings.h — what the user set
 //   haptics.h — the vibration motor
 //   i2c.h     — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps and freezes, in the log
-// The screens: the clock face (Home) and the windows (Settings and its Display, Bluetooth, Clock > Date, System); a
+// The screens: the clock face (Home) and the windows (Settings and its Display, Bluetooth, Clock > Date, System, Haptics); a
 // window's title goes back. Over any of them, two sheets: the notifications, pulled down from the top edge, and the apps,
 // pulled up from the bottom one. Sideways:
 // a window goes away, the face is there; on the face the open apps come. The face held: the choice of a face.
@@ -32,7 +32,7 @@
 #define FADE_MS 200     // the screen goes dark
 #define FIRMWARE "step 09"
 
-enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM, W_OPEN, W_FACES };  // (the open apps; the choice of a face)
+enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_HAPTICS, W_SYSTEM, W_OPEN, W_FACES };  // (the open apps; the choice of a face)
 static View view = HOME;
 static bool redraw = true;
 enum { AWAKE, FADING, ASLEEP, WAKING };
@@ -328,23 +328,24 @@ static const char *bt_word() {
   }
 }
 
-// The Settings window's tiles: 2 x 2 (x, y: the top left)
+// The Settings window's tiles: 2 x 2 (x, y: the top left), a row under them (its middle; lower: the glass's corners)
 #define TILE_W 169
-#define TILE_H 140
-static const int TILE_X[2] = {X0, X0 + TILE_W + 16}, TILE_Y[2] = {120, 276};
+#define TILE_H 134
+#define HAPTICS_Y 440
+static const int TILE_X[2] = {X0, X0 + TILE_W + 16}, TILE_Y[2] = {112, 258};
 static void tile(int k, const char *title, const char *value, bool on) {
   const int x = TILE_X[k % 2], y = TILE_Y[k / 2];
   const uint32_t bg = on ? 0x1E3358 : PANE;
   rrect(x, y, TILE_W, TILE_H, 30, bg);
-  const int ix = x + 38, iy = y + 40;
+  const int ix = x + 38, iy = y + 38;
   switch (k) {
     case 0: icon_sun(ix, iy, INK); break;
     case 1: icon_bt(ix, iy, on ? ACC : INK); break;
     case 2: icon_clock(ix, iy, INK, bg); break;
     case 3: icon_battery(ix, iy, bat_pct, bat_charging ? OK : INK, bg); break;
   }
-  text(f_tile, title, x + 20, y + 90, INK, LEFT);
-  text(f_small, value, x + 20, y + 120, on ? ACC : DIM, LEFT);
+  text(f_tile, title, x + 20, y + 87, INK, LEFT);
+  text(f_small, value, x + 20, y + 116, on ? ACC : DIM, LEFT);
 }
 static void draw_settings_w() {
   header("Settings");
@@ -354,6 +355,7 @@ static void draw_settings_w() {
   tile(1, "Bluetooth", bt_word(), st == CONNECTED);
   tile(2, "Clock", set.h24 ? "24 hours" : "12 hours", false);
   tile(3, "System", b, false);
+  row(HAPTICS_Y, "Haptics", HAP_S[set.haptic], true);
 }
 
 // The notifications: none yet (step 09)
@@ -445,6 +447,11 @@ static void draw_date_w() {
   snprintf(s, sizeof s, "%s %d %s %d", WDAY[f_now.tm_wday], f_now.tm_mday, MONTH[f_now.tm_mon], f_now.tm_year + 1900);
   text(f_mid, s, LCD_W / 2, 385, DIM);
 }
+static void draw_haptics_w() {
+  header("Haptics");
+  text(f_small, "Touch", X0 + 12, 125, DIM, LEFT);
+  chips(170, HAP_LEVELS, HAP_S, set.haptic);
+}
 static void draw_system_w() {
   header("System");
   char s[32];
@@ -458,7 +465,7 @@ static void draw_system_w() {
   button(445, armed(3) ? "Tap again" : "Restart", armed(3) ? BAD : PANE, armed(3) ? 0x000000 : BAD);
 }
 
-static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "System", "", ""};  // (by View)
+static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "Haptics", "System", "", ""};  // (by View)
 #define OPEN_Y(i) (152 + (i) * 90)
 #define OPEN_X (X0 + RW - 70)  // right of it a row's x: closes the app
 static void draw_open_w() {
@@ -525,6 +532,7 @@ static void draw_view() {
     case W_BT: draw_bt_w(); break;
     case W_CLOCK: draw_clock_w(); break;
     case W_DATE: draw_date_w(); break;
+    case W_HAPTICS: draw_haptics_w(); break;
     case W_SYSTEM: draw_system_w(); break;
   }
 }
@@ -625,6 +633,7 @@ static void on_tap(int x, int y) {
           static const View W[4] = {W_DISPLAY, W_BT, W_CLOCK, W_SYSTEM};
           return go(W[k]);
         }
+      if (y > HAPTICS_Y - 35 && y < HAPTICS_Y + 35) go(W_HAPTICS);
       break;
     case W_DISPLAY:
       if (y > 140 && y < 200) set.bright = chip_at(x, 4), lcd_brightness(BRIGHT_V[set.bright]);
@@ -633,6 +642,12 @@ static void on_tap(int x, int y) {
       else if (y > 390 && y < 460) set.palm = !set.palm;
       else break;
       save(), redraw = true;
+      break;
+    case W_HAPTICS:
+      if (y <= 140 || y >= 200) break;
+      set.haptic = chip_at(x, HAP_LEVELS), redraw = true;
+      Serial.printf("haptics: touch %s, %d ms\n", HAP_S[set.haptic], HAP_TOUCH_MS[set.haptic]);
+      save();  // (it says pressed(): the new strength is felt)
       break;
     case W_BT:
       if (y > 105 && y < 175) pressed(), bt_enable(!set.bt), changed = true;
@@ -798,8 +813,8 @@ void setup() {
   haptics_begin();
   settings_load();
   faces_check();
-  Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
-                SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off");
+  Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s, haptics %s\n", BRIGHT_S[set.bright],
+                SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off", HAP_S[set.haptic]);
   lcd_level = BRIGHT_V[set.bright];
   Serial.println(lcd_begin() ? "display: ok" : "display: FAILED");
   i2c_begin();
