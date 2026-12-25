@@ -11,6 +11,7 @@
 #include <Arduino.h>
 #include <driver/spi_master.h>
 #include <esp_heap_caps.h>
+#include <soc/gpio_struct.h>
 #include "fonts.h"
 
 #define LCD_W 410
@@ -26,7 +27,7 @@
 #define BAND 32                            // rows in one transfer
 #define BANDS ((LCD_H + BAND - 1) / BAND)
 
-static spi_device_handle_t lcd;
+static spi_device_handle_t lcd, lcd_px;    // commands at 40 MHz (the panel's own), pixels at 80 (as PopkaStudio)
 static uint16_t *dma[2];                   // two bands: one drawn while the other goes out (DMA memory)
 static uint16_t *fb;                       // the band being drawn: row j is fb + (j - clip0) * LCD_W
 static int clip0, clip1;                   // its rows: clip0 <= j < clip1
@@ -38,6 +39,9 @@ static inline uint16_t rgb(uint32_t c) {  // 0xRRGGBB → swapped RGB565
   const uint16_t v = ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F);
   return (v >> 8) | (v << 8);
 }
+
+static void IRAM_ATTR cs_low(spi_transaction_t *) { GPIO.out_w1tc = 1u << PIN_CS; }
+static void IRAM_ATTR cs_high(spi_transaction_t *) { GPIO.out_w1ts = 1u << PIN_CS; }
 
 // A command with up to 4 bytes: on one line, done when it returns
 static void lcd_cmd(uint8_t cmd, const uint8_t *data = nullptr, int n = 0) {
@@ -89,11 +93,16 @@ static bool lcd_begin() {
   bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
   bus.max_transfer_sz = LCD_W * BAND * 2;
   bus.flags = SPICOMMON_BUSFLAG_MASTER | SPICOMMON_BUSFLAG_QUAD;
+  // Two devices on the one CS pin, driven by hand around each transfer (a pin can be only one device's CS)
   spi_device_interface_config_t dev = {};
-  dev.command_bits = 8, dev.address_bits = 24, dev.mode = 0, dev.clock_speed_hz = 40000000;
-  dev.spics_io_num = PIN_CS, dev.queue_size = 2, dev.flags = SPI_DEVICE_HALFDUPLEX;
-  if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK || spi_bus_add_device(SPI2_HOST, &dev, &lcd) != ESP_OK)
-    return Serial.println("display: SPI failed"), false;
+  dev.command_bits = 8, dev.address_bits = 24, dev.mode = 0, dev.spics_io_num = -1, dev.flags = SPI_DEVICE_HALFDUPLEX;
+  dev.pre_cb = cs_low, dev.post_cb = cs_high;
+  pinMode(PIN_CS, OUTPUT), digitalWrite(PIN_CS, 1);
+  if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK) return Serial.println("display: SPI failed"), false;
+  dev.clock_speed_hz = 40000000, dev.queue_size = 1;
+  if (spi_bus_add_device(SPI2_HOST, &dev, &lcd) != ESP_OK) return Serial.println("display: SPI failed"), false;
+  dev.clock_speed_hz = 80000000, dev.queue_size = 2;
+  if (spi_bus_add_device(SPI2_HOST, &dev, &lcd_px) != ESP_OK) return Serial.println("display: SPI failed"), false;
   pinMode(PIN_RST, OUTPUT);
   digitalWrite(PIN_RST, 1), delay(10), digitalWrite(PIN_RST, 0), delay(120), digitalWrite(PIN_RST, 1), delay(120);
   lcd_cmd(0x11), delay(120);  // sleep out
@@ -116,7 +125,7 @@ static void lcd_frame(void (*paint)()) {
   bool run = false;  // the band before was sent: this one follows it in the same window
   auto wait = [&](int left) {  // until no more than `left` transfers are on their way
     spi_transaction_t *r;
-    for (; busy > left; busy--) spi_device_get_trans_result(lcd, &r, portMAX_DELAY);
+    for (; busy > left; busy--) spi_device_get_trans_result(lcd_px, &r, portMAX_DELAY);
   };
   for (int b = 0; b < BANDS; b++) {
     clip0 = b * BAND, clip1 = min(LCD_H, clip0 + BAND);
@@ -133,7 +142,7 @@ static void lcd_frame(void (*paint)()) {
     t[k] = {};
     t[k].cmd = 0x32, t[k].addr = 0x003C00, t[k].flags = SPI_TRANS_MODE_QIO;
     t[k].length = rows * LCD_W * 16, t[k].tx_buffer = fb;
-    spi_device_queue_trans(lcd, &t[k], portMAX_DELAY);
+    spi_device_queue_trans(lcd_px, &t[k], portMAX_DELAY);
     busy++, k ^= 1, sent_hash[b] = h, run = true;
   }
   wait(0);

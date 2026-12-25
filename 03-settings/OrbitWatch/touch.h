@@ -51,6 +51,8 @@ static void tp_loop(void *) {
     if (!mode_set) mode_set = tp_write(0xA4, 0x01);  // (the chip answers now: a finger woke it)
     const uint32_t now = millis();
     const int fingers = b[1] & 0x0F;
+    static uint8_t g_last;  // (the log: the gesture register as it changes — a palm is 0x01 with no fingers)
+    if (b[0] != g_last) Serial.printf("touch: gesture %02X > %02X, fingers %d\n", g_last, b[0], fingers), g_last = b[0];
     TouchEv e = {T_NONE, 0, 0};
     if (b[0] == 0x01 && !fingers) {  // a palm
       if (!palm || now - palm_ms > PALM_AGAIN_MS) e.type = T_PALM;

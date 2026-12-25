@@ -294,6 +294,8 @@ void setup() {
   pinMode(PIN_MOTOR, OUTPUT), digitalWrite(PIN_MOTOR, 0);
   settings_load();
   lcd_level = BRIGHT_V[set.bright];
+  Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
+                SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off");
   Serial.println(lcd_begin() ? "display: ok" : "display: FAILED");
   touch_begin();
   bt_begin();
@@ -307,9 +309,9 @@ void loop() {
   if (t == T_TAP) {
     if (asleep) wake();  // (the waking tap presses nothing)
     else active_ms = millis(), on_tap(x, y);
-  } else if (t == T_PALM && !asleep && set.palm && st != CONFIRM) {
-    Serial.println("touch: palm");
-    sleep_now();
+  } else if (t == T_PALM) {
+    Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : asleep ? " (asleep already)" : "");
+    if (!asleep && set.palm && st != CONFIRM) sleep_now();
   }
 
   bt_poll();
