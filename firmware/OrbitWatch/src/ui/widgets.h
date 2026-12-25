@@ -18,9 +18,7 @@
 #define TILE_H 134
 static const int TILE_X[2] = {X0, X0 + TILE_W + 16}, TILE_Y[2] = {112, 258};
 
-static void name_fit(char *s, const Font &f, int w) {
-  for (int n = strlen(s); n > 0 && text_w(f, s) > w; s[--n] = 0) {}
-}
+static void name_fit(char *s, const Font &f, int w) { text_cut(s, strlen(s) + 1, f, w); }
 static void cross(int x, int y, int r, int half, uint32_t bg, uint32_t c) {
   circle(x, y, r, bg);
   stroke(x - half, y - half, x + half, y + half, 2, c), stroke(x + half, y - half, x - half, y + half, 2, c);

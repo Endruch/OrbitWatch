@@ -70,6 +70,7 @@ static void utf8() {
     char s[CALL_NAME + 1]; strcpy(s, name.c_str()); text_cut(s, sizeof s, f_tile, w, tail);
     CK(utf8_ok(s) && (text_w(f_tile, s) <= w || !strcmp(s, tail)));
     if (text_w(f_tile, name.c_str()) <= w) CK(name == s);
+    strcpy(s, name.c_str()), name_fit(s, f_tile, w); CK(utf8_ok(s) && text_w(f_tile, s) <= w && name.compare(0, strlen(s), s) == 0);
   }
   { std::string long_; while (long_.size() < CALL_NAME) long_ += "i"; char s[CALL_NAME + 1]; strcpy(s, long_.c_str()); text_cut(s, sizeof s, f_tile, text_w(f_tile, s) - 1, "…"); CK(strlen(s) <= CALL_NAME && utf8_ok(s)); }
 }

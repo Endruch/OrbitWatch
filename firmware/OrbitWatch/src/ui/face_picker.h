@@ -20,7 +20,7 @@ static void draw_faces_w() {
     rrect(x, y, TILE_W, CARD_H, 36, now ? BG : PANE);
     if (const Mini *m = mini_of(faces[i].id)) shapes_draw(*m->list, m->blob, cx, y + CARD_H / 2);
     char s[NAME_MAX_ + 1];
-    strcpy(s, faces[i].name), text_cut(s, sizeof s, f_small, TILE_W);
+    strcpy(s, faces[i].name), name_fit(s, f_small, TILE_W);
     text(f_small, s, cx, y + CARD_H + 32, now ? ACC : INK);
     if (n < 2) continue;
     const int xy = CARD_X_Y + dy;
