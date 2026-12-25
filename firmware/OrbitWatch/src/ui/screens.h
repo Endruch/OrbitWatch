@@ -1,5 +1,6 @@
 #pragma once
 #include "../board/display.h"
+#include "app_view.h"
 #include "face_picker.h"
 #include "home.h"
 #include "shell.h"
@@ -21,6 +22,7 @@ static const Screen SCREENS[] = {
     {draw_system_w, tap_system, W_SETTINGS},
     {draw_open_w, tap_open, HOME},
     {draw_faces_w, tap_faces, HOME},
+    {draw_app_w, tap_app_w, HOME},
 };
 static_assert(sizeof SCREENS / sizeof SCREENS[0] == VIEW_N, "one screen for each view");
 

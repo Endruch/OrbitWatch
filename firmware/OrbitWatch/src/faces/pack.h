@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define ENGINE_V 1
+#define ENGINE_V 2
 #define PACK_MAX (768 * 1024)
 #define PACK_FILES 32
 #define PACK_HEAD 4096
@@ -12,7 +12,7 @@
 
 struct PackFile { char name[32]; uint32_t at, size; };
 struct Pack { int n; PackFile f[PACK_FILES]; };
-struct Manifest { char id[ID_MAX + 1], name[NAME_MAX_ + 1], type[12]; uint32_t version, engine; };
+struct Manifest { char id[ID_MAX + 1], name[NAME_MAX_ + 1], type[12]; uint32_t version, engine; bool app; };
 
 static uint32_t get32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint16_t get16(const uint8_t *p) { return p[0] | p[1] << 8; }
@@ -135,7 +135,8 @@ static const char *manifest_read(const uint8_t *s, size_t n, Manifest &m) {
   if (j.p != j.end) return "bad manifest";
   if (!id_ok(m.id, strlen(m.id))) return "bad id";
   if (!m.name[0] || m.name[0] == ' ') return "bad name";
-  if (strcmp(m.type, "face")) return "not a face";
+  m.app = !strcmp(m.type, "app");
+  if (!m.app && strcmp(m.type, "face")) return "not a face or an app";
   if (!m.engine) return "bad manifest";
   return nullptr;
 }

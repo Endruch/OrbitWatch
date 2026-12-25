@@ -30,10 +30,68 @@ static void put(const std::string &f) {
   Bytes b = load(f);
   Pack k; Manifest m; const char *e = pack_head(b.data(), b.size(), b.size(), k, m);
   if (e) printf("%s: %s\n", f.c_str(), e), exit(1);
-  Bytes q{OP_BEGIN, 1, 0}; uint8_t o[FRAME_MAX]; uint8_t h[36]; put32(h, b.size()), sha256(b.data(), b.size(), h + 4);
+  Bytes q{OP_BEGIN, 1, m.app}; uint8_t o[FRAME_MAX]; uint8_t h[36]; put32(h, b.size()), sha256(b.data(), b.size(), h + 4);
   q.insert(q.end(), h, h + 36), q.push_back(strlen(m.id)), q.insert(q.end(), m.id, m.id + strlen(m.id)), store_handle(q.data(), q.size(), o);
   for (size_t at = 0; at < b.size(); at += 200) { Bytes d{OP_DATA, 1, 0, 0, 0, 0}; put32(&d[2], at); d.insert(d.end(), b.begin() + at, b.begin() + min(b.size(), at + 200)); store_handle(d.data(), d.size(), o); }
   const uint8_t fin[2] = {OP_FINISH, 1}; store_handle(fin, 2, o); CK(o[2] == 0);
+}
+static Bytes app_make(const std::string &id, const std::string &lua) {
+  const std::string j = "{\"id\": \"" + id + "\", \"name\": \"" + id + "\", \"version\": 1, \"type\": \"app\", \"engine\": 2}";
+  Bytes b{'O', 'W', 'P', '1', 2, 0};
+  auto name = [&](std::string n, uint32_t k) { b.push_back(n.size()), b.insert(b.end(), n.begin(), n.end()); for (int i = 0; i < 4; i++) b.push_back(k >> 8 * i); };
+  name("manifest.json", j.size()), name("main.lua", lua.size());
+  for (auto &x : {j, lua}) { while (b.size() & 3) b.push_back(0); b.insert(b.end(), x.begin(), x.end()); }
+  return b;
+}
+static void put_app(const std::string &id, const std::string &lua) {
+  const std::string f = std::string(store_dir) + "/x.owp"; const Bytes b = app_make(id, lua);
+  { std::ofstream(f, std::ios::binary).write((const char *)b.data(), b.size()); }
+  put(f), remove(f.c_str());
+}
+static bool saved(const char *id, std::string &s) { std::ifstream f(path(data_name(id)), std::ios::binary); s.assign(std::istreambuf_iterator<char>(f), {}); return f.good() || !s.empty(); }
+static void sheet_open() { drag_(205, 495, 205, 200, 250); CK(open_all(apps)); }
+static void apps_check(const std::string &pk) {
+  std::string s;
+  face_now(), run(50), put(pk + "/dial.owp"), put(pk + "/stopwatch.owp"), run(50);
+  CK(FACE && progs_n == 1 && faces_n == 1 && !strcmp(face_cur, "dial") && !rt_app);
+  sheet_open(); CK(icon_of("stopwatch") && icon_of("stopwatch")->list->n == 3); shot("apps");
+  tap(300, 160); CK(view == W_APP && app_loaded("stopwatch") && !out(apps)); shot("stopwatch0");
+  CK(app_wake_at == 0); tap(205, 300); CK(app_wake_at == 0); tap(300, 438); CK(app_wake_at != 0 && hap_asked == 30);
+  run(61000); CK(view == W_APP); shot("stopwatch");
+  app_flush(); CK(saved("stopwatch", s) && s[0] == '1');
+  drag_(60, 250, 350, 250, 200); CK(FACE && rt_app); drag_(60, 250, 350, 250, 200); CK(view == W_OPEN); shot("open_apps");
+  tap(150, 152); CK(view == W_APP && app_wake_at != 0);
+  put(pk + "/stopwatch.owp"), run(200); CK(view == W_APP && app_loaded("stopwatch") && app_wake_at != 0 && progs_n == 1);
+  tap(300, 438); CK(app_wake_at == 0); tap(110, 438); app_flush(); CK(saved("stopwatch", s) && !s.compare(0, 4, "0 0 "));
+  tap(60, 72); CK(view == HOME && open_all(apps)); tap(205, 60); CK(FACE);
+  { Bytes i{OP_USE, 9, 9}; for (char c : std::string("stopwatch")) i.push_back(c); uint8_t o[FRAME_MAX]; store_handle(i.data(), i.size(), o); CK(o[2] == 0); run(50); CK(view == W_APP); }
+  palm(); CK(screen == ASLEEP); tap(200, 200); CK(FACE);
+
+  put_app("late", "function draw(w) end function tap(x, y) error('oops') end");
+  sheet_open(); tap(110, 160); CK(view == W_SETTINGS); go(HOME); sheet_open(); tap(300, 160); CK(app_loaded("late"));
+  tap(200, 300); CK(!rt_app && view == W_APP && strstr(progs[prog_find("late")].err, "oops")); shot("stopped");
+  tap(200, 300); CK(app_loaded("late") && !*progs[prog_find("late")].err); face_now(), run(50);
+  put_app("hang", "function draw(w) end function tap(x, y) while true do end end"); sheet_open(); tap(300, 160); CK(app_loaded("hang")); tap(200, 300); CK(!rt_app); face_now(), run(50);
+
+  for (int i = 0; i < 9; i++) put_app("app" + std::to_string(i), "save('" + std::to_string(i) + "') function draw(w) text('mid', load(), 205, 251, 0xFFFFFF) end function preview() circle(0, 0, 20, 0x4C8DFF) end");
+  CK(progs_n == 12 && grid_end() == 4 * APP_ROW); sheet_open(); CK(icon_of("app0") && icon_of("app0")->list->n == 1); shot("apps_many");
+  drag_(205, 400, 205, 200, 600); CK(open_all(apps) && grid > 100); shot("apps_mid");
+  for (int i = 0; i < 5; i++) drag_(205, 400, 205, 200, 200);
+  CK(grid == grid_end() && open_all(apps)); shot("apps_end");
+  drag_(110, 200, 110, 200, 900); CK(grid_edit && open_all(apps)); shot("apps_edit");
+  { const int n = progs_n, i = app_at(110, 250), k = i - APP_N; char id[ID_MAX + 1]; strcpy(id, progs[k].id); const int x = app_x(i) + TILE_W - 34, y = app_y(i) + 34;
+    tap(x, y); CK(progs_n == n && armed(ARM_APP + k)); shot("apps_sure"); run(3500); CK(!armed(ARM_APP + k)); tap(x, y); tap(x, y); CK(progs_n == n - 1 && prog_find(id) < 0 && access(path("p", id), 0) != 0 && access(path(data_name(id)), 0) != 0 && open_all(apps)); }
+  for (int i = 0; i < 6; i++) drag_(205, 200, 205, 400, 200);
+  CK(grid == 0); if (open_all(apps)) drag_(205, 200, 205, 450, 250); CK(FACE && !grid_edit);
+  sheet_open(); drag_(110, 160, 110, 160, 900); CK(!grid_edit); tap(60, 72); CK(FACE);
+  app_go("app3"), run(50); CK(app_loaded("app3")); app_flush(); CK(saved("app3", s) && s == "3");
+  face_ask(OP_REMOVE, "app3"), run(50); CK(FACE && !rt_app && open_n && strcmp(opened[0].id, "app3") && !saved("app3", s));
+  go(W_OPEN), run(20); { const int n = open_n; tap(X0 + RW - 40, 152); CK(open_n == n - 1); } face_now(), run(50);
+  { uint8_t f[] = {OP_BEGIN, 1}; Bytes d = load(pk + "/dial.owp"), q{OP_BEGIN, 1, 1}; uint8_t h[36], o[FRAME_MAX]; put32(h, d.size()), sha256(d.data(), d.size(), h + 4); q.insert(q.end(), h, h + 36);
+    Bytes a = q; for (char c : std::string("\4dial")) q.push_back(c); store_handle(q.data(), q.size(), o); CK(o[2] == ST_BAD_PACKAGE);
+    for (char c : std::string("\5other")) a.push_back(c); store_handle(a.data(), a.size(), o); CK(o[2] == 0); }
+  while (progs_n) { char i[ID_MAX + 1]; strcpy(i, progs[0].id), face_ask(OP_REMOVE, i), run(20); }
+  CK(FACE && !rt_app && open_n <= 1 && !strcmp(face_cur, "dial") && faces_n == 1); face_ask(OP_REMOVE, "dial"), run(20);
 }
 static uint16_t a_[LCD_W * LCD_H], b_[LCD_W * LCD_H];
 static void whole(uint16_t *to) { fb = to, clip0 = 0, clip1 = LCD_H, fill(0); }
@@ -101,6 +159,7 @@ int main(int c, char **v) {
   { tm t = clock_now(); t.tm_min = 30, clock_set(t); } T += 61000; { FaceState s = face_state(); s.min = 31, face_update(s); } run(50); CK(!rt_now && FACE); shot("broken");
   tap(205, 440); while (faces_n) { char i[ID_MAX + 1]; strcpy(i, faces[0].id); face_ask(OP_REMOVE, i); run(20); } CK(!rt_now && FACE);
   drag_(205, 250, 205, 250, 900); CK(view == W_FACES); shot("none"); tap(205, 240); CK(view == W_FACES); tap(60, 72); CK(FACE);
+  apps_check(pk);
   printf("ui: %d checks, %d failed\n", checks, fails);
   host_wipe();
   return fails != 0;

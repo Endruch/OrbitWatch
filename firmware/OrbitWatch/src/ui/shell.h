@@ -1,4 +1,5 @@
 #pragma once
+#include "../faces/faces.h"
 #include "widgets.h"
 
 static void draw_notes() {
@@ -27,31 +28,63 @@ static const App APPS[] = {
 #define APP_N ((int)(sizeof APPS / sizeof APPS[0]))
 #define APP_H 110
 #define APP_NAME_W (TILE_W - 40)
-static_assert(APP_N <= 6, "the grid shows 3 rows: more apps need it to scroll");
+#define APP_ROW (APP_H + 13)
+#define ARM_APP 40
 static int app_x(int i) { return TILE_X[i % 2]; }
-static int app_y(int i) { return 112 + i / 2 * (APP_H + 13); }
+static int app_y(int i) { return 112 + i / 2 * APP_ROW - (int)grid; }
+static int grid_end() { return max(0, (APP_N + progs_n + 1) / 2 - 3) * APP_ROW; }
 static int app_at(int x, int y) {
-  for (int i = 0; i < APP_N; i++)
+  for (int i = 0; i < APP_N + progs_n; i++)
     if (x >= app_x(i) && x < app_x(i) + TILE_W && y >= app_y(i) && y < app_y(i) + APP_H) return i;
   return -1;
+}
+static void prog_icon(const char *id, const char *name, int x, int y) {
+  if (const Mini *m = icon_of(id); m && m->list->n) return shapes_draw(*m->list, m->blob, x, y);
+  const char s[2] = {name[0]};
+  circle(x, y, 20, OFFC), text(f_small, s, x, y, INK);
 }
 static void draw_apps() {
   const int top = LCD_H - (int)apps.at;
   if (open_all(apps)) fill(SHADE_BG);
   else rrect(0, top, LCD_W, LCD_H - top + 48, 44, SHADE_BG);
-  header("Apps", top);
-  for (int i = 0; i < APP_N; i++) {
-    const int x = app_x(i), y = app_y(i) + top;
+  for (int i = 0; i < APP_N + progs_n; i++) {
+    const int x = app_x(i), y = app_y(i) + top, k = i - APP_N;
+    if (y >= clip1 || y + APP_H <= clip0) continue;
     rrect(x, y, TILE_W, APP_H, 30, PANE);
-    APPS[i].icon(x + 38, y + 36, INK, PANE);
-    text(f_tile, APPS[i].name, x + 20, y + 82, INK, LEFT);
+    if (k < 0) APPS[i].icon(x + 38, y + 36, INK, PANE);
+    else prog_icon(progs[k].id, progs[k].name, x + 38, y + 36);
+    char s[NAME_MAX_ + 1];
+    snprintf(s, sizeof s, "%s", k < 0 ? APPS[i].name : progs[k].name);
+    const Font &f = text_w(f_tile, s) > APP_NAME_W ? f_small : f_tile;
+    name_fit(s, f, APP_NAME_W);
+    text(f, s, x + 20, y + 82, INK, LEFT);
+    if (k < 0 || !grid_edit) continue;
+    const bool sure = armed(ARM_APP + k);
+    cross(x + TILE_W - 34, y + 34, 22, 7, sure ? BAD : OFFC, sure ? 0x000000 : INK);
   }
+  if (grid > 0) rrect(0, top, LCD_W, 105, 0, SHADE_BG);
+  header("Apps", top);
+}
+static void app_go(const char *id) {
+  snprintf(app_id, sizeof app_id, "%s", id);
+  go(W_APP);
+  if (!app_loaded(app_id)) face_ask(OP_APP_OPEN, app_id);
 }
 static void tap_apps(int x, int y) {
   if (!open_all(apps)) return;
-  if (y < 105) return sheet_set(apps, 0);
-  const int i = app_at(x, y);
-  if (i >= 0) sheet_set(apps, 0, true), go(APPS[i].view);
+  if (y < 105) return grid = grid_to = 0, sheet_set(apps, 0);
+  char id[ID_MAX + 1] = {};
+  faces_lock();
+  const int i = app_at(x, y), k = i - APP_N;
+  if (i >= 0 && k >= 0) strcpy(id, progs[k].id);
+  faces_unlock();
+  if (i < 0) return (void)(redraw = redraw || grid_edit, grid_edit = false);
+  if (k < 0) return sheet_set(apps, 0, true), go(APPS[i].view);
+  if (grid_edit && x >= app_x(i) + TILE_W - 72 && y < app_y(i) + 72) {
+    if (arm(ARM_APP + k)) redraw = true, face_ask(OP_REMOVE, id);
+    return;
+  }
+  sheet_set(apps, 0, true), app_go(id);
 }
 
 #define OPEN_Y(i) (152 + (i) * 90)
@@ -61,17 +94,27 @@ static void draw_open_w() {
   if (!open_n) text(f_mid, "No open apps", LCD_W / 2, LCD_H / 2, DIM);
   for (int i = 0; i < open_n; i++) {
     const int y = OPEN_Y(i), x = X0 + RW - 40;
-    const App &a = APPS[opened[i].app];
+    const bool own = opened[i].app != APP_INSTALLED;
+    const int k = own ? -1 : prog_find(opened[i].id);
+    char name[NAME_MAX_ + 1];
+    snprintf(name, sizeof name, "%s", own ? APPS[opened[i].app].name : k < 0 ? "" : progs[k].name);
+    name_fit(name, f_tile, OPEN_X - X0 - 80);
     const char *at = VIEW_S[opened[i].at];
     rrect(X0, y - 40, RW, 80, 34, PANE);
-    a.icon(X0 + 40, y, INK, PANE);
-    text(f_tile, a.name, X0 + 74, *at ? y - 14 : y, INK, LEFT);
+    if (own) APPS[opened[i].app].icon(X0 + 40, y, INK, PANE);
+    else prog_icon(opened[i].id, name, X0 + 40, y);
+    text(f_tile, name, X0 + 74, *at ? y - 14 : y, INK, LEFT);
     if (*at) text(f_small, at, X0 + 74, y + 17, DIM, LEFT);
-    circle(x, y, 22, OFFC);
-    stroke(x - 7, y - 7, x + 7, y + 7, 2, INK), stroke(x + 7, y - 7, x - 7, y + 7, 2, INK);
+    cross(x, y, 22, 7, OFFC, INK);
   }
 }
 static void tap_open(int x, int y) {
   for (int i = 0; i < open_n; i++)
-    if (abs(y - OPEN_Y(i)) <= 40) return x > OPEN_X ? open_close(i) : go(opened[i].at);
+    if (abs(y - OPEN_Y(i)) <= 40) {
+      const OpenApp o = opened[i];
+      if (x <= OPEN_X) return *o.id ? app_go(o.id) : go(o.at);
+      open_close(i);
+      if (*o.id) face_ask(OP_APP_CLOSE, o.id);
+      return;
+    }
 }

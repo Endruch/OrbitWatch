@@ -129,7 +129,7 @@ void loop() {
   bt_poll(), link_watch(), link_poll(), guard_poll(), countdown_watch();
   mark(S_CLOCK);
   const tm now = clock_now();
-  time_watch(now), picker_watch(now), battery_watch(), armed_poll();
+  time_watch(now), picker_watch(now), app_watch(now), battery_watch(), armed_poll();
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();

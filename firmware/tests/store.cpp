@@ -1,5 +1,6 @@
 #include "host.h"
 uint32_t T = 1000; bool quiet = true; Ser Serial;
+static void store_quiet() {}
 static int fails, checks;
 #define CK(c) do { checks++; if (!(c)) fails++, printf("FAIL line %d: %s\n", __LINE__, #c); } while (0)
 
@@ -110,10 +111,10 @@ int main(int c, char **v) {
   auto m = [&](std::string j) { return pack_make({{"manifest.json", j}, {"main.lua", "function draw() end"}}); };
   for (std::string j : {"", "{", "[]", "{}", "{\"id\": \"dial\"}", "{\"id\": 5}", "{\"id\": \"../../cur\", \"name\": \"x\", \"type\": \"face\", \"engine\": 1}",
                         "{\"id\": \"dial\", \"name\": \"\", \"type\": \"face\", \"engine\": 1}", "{\"id\": \"dial\", \"name\": \"\xd0\x96\", \"type\": \"face\", \"engine\": 1}",
-                        "{\"id\": \"dial\", \"name\": \"aaaaaaaaaaaaaaaaaaaaaaaaaa\", \"type\": \"face\", \"engine\": 1}", "{\"id\": \"dial\", \"name\": \"x\", \"type\": \"app\", \"engine\": 1}"})
+                        "{\"id\": \"dial\", \"name\": \"aaaaaaaaaaaaaaaaaaaaaaaaaa\", \"type\": \"face\", \"engine\": 1}", "{\"id\": \"dial\", \"name\": \"x\", \"type\": \"game\", \"engine\": 1}"})
     CK(bad("dial", m(j), ST_BAD_PACKAGE));
   CK(bad("dial", m(mani("dial", 1, ", \"x\": " + std::string(500, '[') )), ST_BAD_PACKAGE));
-  CK(bad("dial", m("{\"id\": \"dial\", \"name\": \"x\", \"type\": \"face\", \"version\": 1, \"engine\": 2}"), ST_BAD_PACKAGE, "newer firmware"));
+  CK(bad("dial", m("{\"id\": \"dial\", \"name\": \"x\", \"type\": \"face\", \"version\": 1, \"engine\": 3}"), ST_BAD_PACKAGE, "newer firmware"));
   CK(bad("dial", script("other", "function draw() end"), ST_BAD_PACKAGE, "another id"));
   CK(bad("dial", pack_make({{"manifest.json", mani("dial")}, {"main.lua", "function draw() end"}, {"p", std::string("OWI1\x05\0\x05\0\0\0\0\0", 12)}}), ST_BAD_PACKAGE, "picture"));
   CK(ask(OP_BEGIN, begin("../x", dial)) == ST_BAD_REQUEST && ask(OP_BEGIN, {0, 1, 2}) == ST_BAD_REQUEST && ask(OP_REMOVE, ident("../cur")) == ST_BAD_REQUEST);
@@ -131,8 +132,8 @@ int main(int c, char **v) {
   const std::string far = "local t = {} for i = 30, 0, -1 do t[1 << i] = 1 end if #t < 1000000 then error('short ' .. #t) end ";
   CK(drw(far + "table.insert(t, 1, 1)", "too long")); CK(drw(far + "table.remove(t, 1)", "too long"));
   CK(drw("tostring(nil)() ", "")); CK(drw("error({})", "error")); CK(drw("error('\\1\\200x')", ""));
-  for (const char *g : {"pcall", "xpcall", "load", "loadstring", "loadfile", "dofile", "require", "io", "os", "debug", "coroutine", "package", "setmetatable", "getmetatable", "rawset",
-                        "collectgarbage", "print", "_G", "string.find", "string.match", "string.gmatch", "string.gsub", "string.dump", "string.pack", "table.move", "(''):find", "utf8"})
+  for (const char *g : {"pcall", "xpcall", "loadstring", "loadfile", "dofile", "require", "io", "os", "debug", "coroutine", "package", "setmetatable", "getmetatable", "rawset",
+                        "collectgarbage", "print", "_G", "string.find", "string.match", "string.gmatch", "string.gsub", "string.dump", "string.pack", "table.move", "(''):find", "utf8", "save", "load", "wake"})
     CK(!strcmp(g, "(''):find") ? drw("(''):find('x')", "find") : drw(std::string("if ") + g + " == nil then error('gone') end", "gone"));
   CK(drw("for i = 1, 600 do circle(1, 1, 1, 1) end", "too many shapes")); CK(drw("for i = 1, 100 do rect(0, 0, 410, 502, 0, 1) end", "too much to draw"));
   CK(drw("for i = 1, 100 do text('small', string.rep('x', 100), 1, 1, 1) end", "too much text")); CK(drw("text('huge', 'x', 1, 1, 1)", "no such font"));

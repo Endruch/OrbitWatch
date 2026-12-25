@@ -10,9 +10,6 @@
 
 static int card_x(int k, int n) { return n == 1 ? (LCD_W - TILE_W) / 2 : TILE_X[k % 2]; }
 static int cards_end() { return max(0, (faces_n - 1) / 2) * CARD_ROW; }
-static void name_fit(char *s, const Font &f, int w) {
-  for (int n = strlen(s); n > 0 && text_w(f, s) > w; s[--n] = 0) {}
-}
 static void draw_faces_w() {
   const int n = faces_n, off = (int)scroll;
   for (int i = 0; i < n; i++) {

@@ -1,6 +1,7 @@
 #include "host.h"
 #include <pthread.h>
 uint32_t T = 1000; bool quiet = true; Ser Serial;
+static void store_quiet() {}
 #define STACK (1 << 20)
 static std::string src;
 static void *go(void *) {

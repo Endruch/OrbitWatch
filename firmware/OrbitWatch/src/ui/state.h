@@ -3,13 +3,14 @@
 #include "../board/diag.h"
 #include "../board/haptics.h"
 #include "../board/touch.h"
+#include "../faces/pack.h"
 #include "../gfx/draw.h"
 #include "../link/bt.h"
 
 #define ARM_MS 3000
 
-enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_HAPTICS, W_SYSTEM, W_OPEN, W_FACES, VIEW_N };
-static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "Haptics", "System", "", ""};
+enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_HAPTICS, W_SYSTEM, W_OPEN, W_FACES, W_APP, VIEW_N };
+static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "Haptics", "System", "", "", ""};
 
 static View view = HOME;
 static bool redraw = true;
@@ -29,6 +30,8 @@ static Sheet *drag_sheet;
 static bool drag_on;
 static TouchEv drag_0;
 static float scroll, scroll_to, scroll_0;
+static float grid, grid_to;
+static bool grid_drag, grid_edit;
 static bool hold_off;
 
 static int f_bonds, f_left;
@@ -50,10 +53,12 @@ static void store_quiet() {
 }
 
 #define OPEN_ROWS 4
-struct OpenApp { int8_t app; View at; };
+#define APP_INSTALLED 100
+struct OpenApp { int8_t app; View at; char id[ID_MAX + 1]; };
 static OpenApp opened[OPEN_ROWS];
 static int open_n;
-static int app_of(View v) { return v >= W_SETTINGS && v <= W_SYSTEM ? 0 : -1; }
+static char app_id[ID_MAX + 1];
+static int app_of(View v) { return v == W_APP ? APP_INSTALLED : v >= W_SETTINGS && v <= W_SYSTEM ? 0 : -1; }
 static void open_close(int i) {
   pressed();
   for (open_n--; i < open_n; i++) opened[i] = opened[i + 1];
@@ -63,10 +68,11 @@ static void open_note(View v) {
   const int a = app_of(v);
   if (a < 0) return;
   int i = 0;
-  while (i < open_n && opened[i].app != a) i++;
+  const char *id = a == APP_INSTALLED ? app_id : "";
+  while (i < open_n && (opened[i].app != a || strcmp(opened[i].id, id))) i++;
   if (i == open_n && open_n < OPEN_ROWS) open_n++;
   for (i = min(i, OPEN_ROWS - 1); i > 0; i--) opened[i] = opened[i - 1];
-  opened[0] = {(int8_t)a, v};
+  opened[0] = {(int8_t)a, v}, strcpy(opened[0].id, id);
 }
 static void go(View v) { pressed(), open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true; }
 static bool dragged(const Sheet &h) { return (drag == DRAG_OPEN || drag == DRAG_CLOSE) && drag_on && drag_sheet == &h; }

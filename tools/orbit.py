@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The watch's faces from the Mac: what the phone's app will do, by docs/protocol.md.
+"""The watch's faces and apps from the Mac: what the phone's app will do, by docs/protocol.md.
 
-  orbit.py list                     the watch, its faces
+  orbit.py list                     the watch, its faces and apps
   orbit.py install faces/dial       a package's folder (or an .owp file): installed and shown at once
-  orbit.py use dial                 another face
-  orbit.py remove dial              its file is erased
+  orbit.py install apps/stopwatch   an app: installed, it is in the grid of the apps
+  orbit.py use dial                 another face; an app is opened
+  orbit.py remove dial              its file is erased, an app's data too
   orbit.py format                   the flash's place for packages made ready, if something else is in it (it is lost)
   orbit.py pack faces/dial -o x.owp the package's file only, no watch
 
@@ -15,7 +16,7 @@ import argparse, base64, glob, hashlib, json, os, random, select, struct, sys, t
 HELLO, LIST, BEGIN, DATA, FINISH, ABORT, REMOVE, USE, FORMAT = range(1, 10)
 STATUS = ["ok", "bad request", "no such command", "the storage is not ready", "no space", "too big", "nothing is being received",
           "bad offset", "not all of it came", "the sum is wrong", "bad package", "not found", "the flash failed",
-          "too many faces"]
+          "too many of them"]
 BAD_OFFSET, NO_UPLOAD, INCOMPLETE, NOT_FOUND = 7, 6, 8, 11
 SERVICE, ASK, ANSWER = ("0b17000%d-6f72-4269-8074-776174636831" % i for i in (1, 2, 3))
 
@@ -74,7 +75,8 @@ def pack(path):
         sizes.append(struct.unpack_from("<I", blob, at + 1 + k)[0])
         at += 5 + k
     at += -at % 4
-    return json.loads(blob[at:at + sizes[0]])["id"], blob
+    man = json.loads(blob[at:at + sizes[0]])
+    return man["id"], blob, man.get("type") == "app"
 
 
 def crc16(b):
@@ -239,6 +241,8 @@ class Watch:
         h = dict(zip(k, struct.unpack_from("<BBBHBIIIBB", b)))
         at = struct.calcsize("<BBBHBIIIBB")
         h["firmware"] = b[at + 1:at + 1 + b[at]].decode()
+        at += 1 + b[at]
+        h["apps"], h["apps_max"] = b[at:at + 2] if len(b) >= at + 2 else (0, 0)
         return h
 
     def faces(self):
@@ -252,15 +256,18 @@ class Watch:
             for _ in range(3):
                 words.append(b[at + 1:at + 1 + b[at]].decode() if at < len(b) else "")
                 at += 1 + (b[at] if at < len(b) else 0)
-            out.append(dict(id=words[0], name=words[1], error=words[2], version=version, size=size, now=bool(flags & 1)))
+            out.append(dict(id=words[0], name=words[1], error=words[2], version=version, size=size, now=bool(flags & 1),
+                            app=bool(flags & 4)))
             i += 1
 
     def ident(self, op, id_):
         self.call(op, bytes([len(id_)]) + id_.encode(), timeout=6)
 
-    def install(self, id_, blob, progress=None):
+    def install(self, id_, blob, app=False, progress=None):
         h = self.hello()
-        body = struct.pack("<BI", 0, len(blob)) + hashlib.sha256(blob).digest() + bytes([len(id_)]) + id_.encode()
+        if app and not h["apps_max"]:
+            raise WatchError(f"firmware {h['firmware']} takes no apps yet")
+        body = struct.pack("<BI", app, len(blob)) + hashlib.sha256(blob).digest() + bytes([len(id_)]) + id_.encode()
         at = first = struct.unpack("<I", self.call(BEGIN, body, timeout=4)[1])[0]
         room = min(h["frame"], self.link.mtu) - 6
         sent, back, quiet = at, None, 0
@@ -294,13 +301,13 @@ class Watch:
 
 
 def install(args, connect):
-    id_, blob = pack(args.what)
+    id_, blob, app = pack(args.what)
     t0, lost = time.time(), 0
     while True:
         w = None
         try:
             w = connect()
-            n = w.install(id_, blob, lambda a, b: print(f"\r{id_}: {a * 100 // b} %", end="", flush=True))
+            n = w.install(id_, blob, app, lambda a, b: print(f"\r{id_}: {a * 100 // b} %", end="", flush=True))
             break
         except LinkLost as e:
             lost += 1
@@ -327,7 +334,7 @@ def main():
     if args.do in ("install", "remove", "use", "pack") and not args.what:
         p.error(f"{args.do}: what?")
     if args.do == "pack":
-        id_, blob = pack(args.what)
+        id_, blob, _ = pack(args.what)
         open(args.out or id_ + ".owp", "wb").write(blob)
         return print(f"{args.out or id_ + '.owp'}: {len(blob)} bytes")
     connect = lambda: Watch(Ble() if args.ble else Usb(args.usb, args.log))
@@ -341,7 +348,7 @@ def main():
             print(f"{h['firmware']}, engine {h['engine']}; storage {state}, {h['free'] // 1024} of {h['total'] // 1024} KB free"
                   + ("; the watch kept crashing, no face is started by itself" if h["flags"] & 4 else ""))
             for f in w.faces() if h["flags"] & 1 else []:
-                print(f"{'*' if f['now'] else ' '} {f['id']:16} {f['name']:20} v{f['version']}  {f['size']} bytes  {f['error']}")
+                print(f"{'*' if f['now'] else ' '} {f['id']:16} {f['name']:20} v{f['version']}  {'app ' if f['app'] else 'face'}  {f['size']} bytes  {f['error']}")
         elif args.do == "format":
             w.call(FORMAT, b"ERASE", timeout=30, tries=1)
         else:

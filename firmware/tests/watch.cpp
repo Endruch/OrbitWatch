@@ -1,6 +1,7 @@
 #include "host.h"
 #include <fcntl.h>
 uint32_t T = 1000; bool quiet = true; Ser Serial;
+static void store_quiet() {}
 int main(int c, char **v) {
   snprintf(store_dir, sizeof store_dir, "%s", v[1]);
   const int lose = atoi(v[2]); const uint32_t crash = atoi(v[3]);

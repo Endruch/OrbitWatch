@@ -23,6 +23,14 @@ struct FaceState {
 };
 enum { KEY_S_PLAY, KEY_S_NEXT, KEY_S_PREV };
 
+#define APP_DATA 4096
+#define WAKE_MIN 40
+struct AppData { bool dirty; uint16_t n; char b[APP_DATA]; };
+struct AppTap { int16_t x, y; bool hit; FaceState w; };
+
+static void faces_lock();
+static void faces_unlock();
+
 struct Runtime {
   lua_State *L;
   const uint8_t *blob;
@@ -31,6 +39,8 @@ struct Runtime {
   Manifest man;
   ShapeList *out;
   bool small;
+  AppData *data;
+  uint32_t wake;
   uint32_t ops, ops_max, t0, ms_max;
 };
 
@@ -74,7 +84,8 @@ static Shape &shape_add(lua_State *L, ShapeKind kind) {
 }
 static int shape_done(lua_State *L, float x0, float y0, float x1, float y1, float per_px) {
   Runtime *r = rt_of(L);
-  if (r->small && (x0 < -84 || x1 > 84 || y0 < -99 || y1 > 99)) luaL_error(L, "the preview is outside its card");
+  const int half_w = r->man.app ? 22 : 84, half_h = r->man.app ? 22 : 99;
+  if (r->small && (x0 < -half_w || x1 > half_w || y0 < -half_h || y1 > half_h)) luaL_error(L, "the preview is outside its card");
   const float w = fminf(x1, LCD_W) - fmaxf(x0, 0), h = fminf(y1, LCD_H) - fmaxf(y0, 0);
   r->out->cost += 50 + (r->small ? (x1 - x0) * (y1 - y0) * per_px : w > 0 && h > 0 ? w * h * per_px : 0);
   if (r->out->cost > SHAPES_COST) luaL_error(L, "too much to draw");
@@ -164,6 +175,24 @@ static int l_key(lua_State *L) {
                                     (int16_t)arg_n(L, 5, 0, 1000)};
   return 0;
 }
+static int l_save(lua_State *L) {
+  AppData *d = rt_of(L)->data;
+  size_t n;
+  const char *s = luaL_checklstring(L, 1, &n);
+  if (n > APP_DATA) luaL_error(L, "too much to save");
+  if (!d) return 0;
+  faces_lock();
+  if (n != d->n || memcmp(d->b, s, n)) memcpy(d->b, s, n), d->n = n, d->dirty = true;
+  faces_unlock();
+  return 0;
+}
+static int l_load(lua_State *L) {
+  const AppData *d = rt_of(L)->data;
+  if (d && d->n) lua_pushlstring(L, d->b, d->n);
+  else lua_pushnil(L);
+  return 1;
+}
+static int l_wake(lua_State *L) { return rt_of(L)->wake = arg_n(L, 1, WAKE_MIN, 60000), 0; }
 static int l_rep(lua_State *L) {
   size_t n;
   const char *s = luaL_checklstring(L, 1, &n);
@@ -198,7 +227,10 @@ static int rt_setup(lua_State *L) {
   static const char *const TAB[] = {"concat", "insert", "remove", "sort", "unpack", nullptr};
   static const luaL_Reg OURS[] = {{"rect", l_rect}, {"circle", l_circle}, {"ring", l_ring}, {"line", l_line}, {"text", l_text},
                                   {"width", l_width}, {"image", l_image}, {"icon", l_icon}, {"key", l_key}, {nullptr, nullptr}};
-  luaL_requiref(L, "_G", luaopen_base, 0), keep_only(L, BASE), luaL_setfuncs(L, OURS, 0), lua_pop(L, 1);
+  static const luaL_Reg APP[] = {{"save", l_save}, {"load", l_load}, {"wake", l_wake}, {nullptr, nullptr}};
+  luaL_requiref(L, "_G", luaopen_base, 0), keep_only(L, BASE), luaL_setfuncs(L, OURS, 0);
+  if (rt_of(L)->man.app) luaL_setfuncs(L, APP, 0);
+  lua_pop(L, 1);
   luaL_requiref(L, "string", luaopen_string, 1), keep_only(L, STR);
   lua_pushcfunction(L, l_rep), lua_setfield(L, -2, "rep"), lua_pop(L, 1);
   luaL_requiref(L, "table", luaopen_table, 1), keep_only(L, TAB);
@@ -216,10 +248,7 @@ static int rt_main(lua_State *L) {
   if (lua_getglobal(L, "draw") != LUA_TFUNCTION) luaL_error(L, "no draw()");
   return 0;
 }
-static int rt_draw(lua_State *L) {
-  const FaceState &w = *(const FaceState *)lua_touserdata(L, 1);
-  const bool preview = rt_of(L)->small;
-  if (lua_getglobal(L, preview ? "preview" : "draw") != LUA_TFUNCTION) return preview ? 0 : luaL_error(L, "no draw()");
+static void push_w(lua_State *L, const FaceState &w) {
   lua_getfield(L, LUA_REGISTRYINDEX, "w");
   auto num = [&](const char *k, int v) { lua_pushinteger(L, v), lua_setfield(L, -2, k); };
   auto yes = [&](const char *k, bool v) { lua_pushboolean(L, v), lua_setfield(L, -2, k); };
@@ -227,7 +256,20 @@ static int rt_draw(lua_State *L) {
   num("wday", w.wday + 1), num("mon", w.mon + 1), num("battery", w.battery);
   yes("charging", w.charging), yes("h24", w.h24), yes("secs", w.secs);
   lua_pushstring(L, w.bt == BT_S_CONNECTED ? "connected" : w.bt == BT_S_ON ? "on" : "off"), lua_setfield(L, -2, "bluetooth");
+  if (rt_of(L)->man.app) num("up", millis() & 0x7FFFFFFF), num("time", time(nullptr));
+}
+static int rt_draw(lua_State *L) {
+  const bool preview = rt_of(L)->small;
+  if (lua_getglobal(L, preview ? "preview" : "draw") != LUA_TFUNCTION) return preview ? 0 : luaL_error(L, "no draw()");
+  push_w(L, *(const FaceState *)lua_touserdata(L, 1));
   lua_call(L, 1, 0);
+  return 0;
+}
+static int rt_tap(lua_State *L) {
+  AppTap &t = *(AppTap *)lua_touserdata(L, 1);
+  if (lua_getglobal(L, "tap") != LUA_TFUNCTION) return 0;
+  lua_pushinteger(L, t.x), lua_pushinteger(L, t.y), push_w(L, t.w), lua_call(L, 3, 1);
+  t.hit = lua_toboolean(L, -1);
   return 0;
 }
 static bool rt_call(Runtime *r, lua_CFunction f, void *arg, uint32_t ops, uint32_t ms, char *err, size_t cap) {
@@ -248,7 +290,7 @@ static bool rt_call(Runtime *r, lua_CFunction f, void *arg, uint32_t ops, uint32
 static void rt_close(Runtime *r) {
   if (!r) return;
   if (r->L) lua_sethook(r->L, nullptr, 0, 0), lua_close(r->L);
-  heap_caps_free((void *)r->blob), heap_caps_free(r);
+  heap_caps_free((void *)r->blob), heap_caps_free(r->data), heap_caps_free(r);
 }
 static bool rt_run(Runtime *r, const FaceState &w, ShapeList *out, bool preview, char *err, size_t cap) {
   out->clear(), r->out = out, r->small = preview;
@@ -268,10 +310,10 @@ static const char *pictures_check(const uint8_t *b, const Pack &k) {
   }
   return nullptr;
 }
-static Runtime *rt_open(uint8_t *blob, size_t n, char *err, size_t cap) {
+static Runtime *rt_open(uint8_t *blob, size_t n, char *err, size_t cap, AppData *data = nullptr) {
   Runtime *r = (Runtime *)psram(sizeof(Runtime));
-  if (!r) return heap_caps_free(blob), snprintf(err, cap, "out of memory"), nullptr;
-  memset(r, 0, sizeof *r), r->blob = blob, r->blob_n = n;
+  if (!r) return heap_caps_free(blob), heap_caps_free(data), snprintf(err, cap, "out of memory"), nullptr;
+  memset(r, 0, sizeof *r), r->blob = blob, r->blob_n = n, r->data = data;
   const char *e = pack_head(blob, n, n, r->pack, r->man);
   if (!e && r->man.engine > ENGINE_V) e = "needs a newer firmware";
   if (!e) e = pictures_check(blob, r->pack);

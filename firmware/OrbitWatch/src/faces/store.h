@@ -13,6 +13,7 @@
 #define WINDOW 8
 #define PROTO_V 1
 #define FACES_MAX 16
+#define PROGS_MAX 16
 #define SYNC_BYTES 32768
 
 enum Op : uint8_t { OP_HELLO = 1, OP_LIST, OP_BEGIN, OP_DATA, OP_FINISH, OP_ABORT, OP_REMOVE, OP_USE, OP_FORMAT };
@@ -28,14 +29,23 @@ struct FaceInfo {
 };
 static FaceInfo faces[FACES_MAX];
 static int faces_n;
+static FaceInfo progs[PROGS_MAX];
+static int progs_n;
 static char face_cur[ID_MAX + 1];
-static volatile uint32_t faces_rev;
+static volatile uint32_t faces_rev, progs_rev;
 static bool store_ok, store_needs_format, store_safe;
 static char store_dir[96] = "/fs";
 
 static void faces_lock();
 static void faces_unlock();
-static bool face_try(uint8_t *blob, size_t n, const char *who, char *err, size_t cap);
+struct AppData;
+static bool face_try(uint8_t *blob, size_t n, const char *who, char *err, size_t cap, AppData *data = nullptr);
+static bool app_loaded(const char *id);
+static AppData *app_data(const char *id);
+static bool app_open(const char *id, char *err, size_t cap);
+static void app_unload();
+static void app_flush();
+static void app_call(const char *id);
 static void face_take(bool show);
 static void face_unload();
 static void store_room(uint32_t &total, uint32_t &free_);
@@ -44,7 +54,7 @@ static void *store_mem(size_t n);
 static void store_mem_free(void *p);
 
 static struct {
-  bool on;
+  bool on, app;
   FILE *f;
   char id[ID_MAX + 1];
   uint32_t size, got, synced, ms;
@@ -87,27 +97,40 @@ static uint8_t *file_blob(const char *full, size_t &n) {
   return b;
 }
 
-static int face_find(const char *id) {
-  for (int i = 0; i < faces_n; i++)
-    if (!strcmp(faces[i].id, id)) return i;
+static int info_find(const FaceInfo *v, int n, const char *id) {
+  for (int i = 0; i < n; i++)
+    if (!strcmp(v[i].id, id)) return i;
   return -1;
 }
-static void face_put(const Manifest &m, uint32_t size) {
+static int face_find(const char *id) { return info_find(faces, faces_n, id); }
+static int prog_find(const char *id) { return info_find(progs, progs_n, id); }
+static void rev_up(bool app) { app ? progs_rev = progs_rev + 1 : faces_rev = faces_rev + 1; }
+static void info_drop(bool app, int i) {
+  FaceInfo *v = app ? progs : faces;
+  int &n = app ? progs_n : faces_n;
   faces_lock();
-  int i = face_find(m.id);
+  for (n--; i < n; i++) v[i] = v[i + 1];
+  rev_up(app);
+  faces_unlock();
+}
+static void face_put(const Manifest &m, uint32_t size) {
+  FaceInfo *v = m.app ? progs : faces;
+  int &n = m.app ? progs_n : faces_n;
+  faces_lock();
+  int i = info_find(v, n, m.id);
   if (i < 0) {
-    for (i = faces_n++; i > 0 && strcmp(faces[i - 1].id, m.id) > 0; i--) faces[i] = faces[i - 1];
+    for (i = n++; i > 0 && strcmp(v[i - 1].id, m.id) > 0; i--) v[i] = v[i - 1];
   }
-  FaceInfo &f = faces[i];
+  FaceInfo &f = v[i];
   memset(&f, 0, sizeof f);
   strcpy(f.id, m.id), strcpy(f.name, m.name), f.version = m.version, f.size = size;
-  faces_rev = faces_rev + 1;
+  rev_up(m.app);
   faces_unlock();
 }
 static void face_err(const char *id, const char *err) {
   faces_lock();
-  const int i = face_find(id);
-  if (i >= 0) snprintf(faces[i].err, sizeof faces[i].err, "%s", err), faces_rev = faces_rev + 1;
+  const int i = face_find(id), k = prog_find(id);
+  if (i >= 0 || k >= 0) snprintf(i >= 0 ? faces[i].err : progs[k].err, sizeof faces[0].err, "%s", err), rev_up(i < 0);
   faces_unlock();
 }
 static void cur_set(const char *id, bool keep = true) {
@@ -137,24 +160,23 @@ static void up_close(bool forget) {
   up.f = nullptr, up.on = false;
   if (forget) remove(path("up/data")), remove(path("up/meta"));
 }
-#define UP_META (32 + 4 + ID_MAX + 1)
+#define UP_META (32 + 4 + 1 + ID_MAX + 1)
 static void up_resume() {
   uint8_t m[UP_META];
   struct stat st;
   if (file_get(path("up/meta"), m, sizeof m) != sizeof m || stat(path("up/data"), &st) != 0) return up_close(true);
   m[UP_META - 1] = 0;
-  memcpy(up.sha, m, 32), up.size = get32(m + 32), strcpy(up.id, (char *)m + 36);
+  memcpy(up.sha, m, 32), up.size = get32(m + 32), up.app = m[36], strcpy(up.id, (char *)m + 37);
   if (!id_ok(up.id, strlen(up.id)) || !up.size || up.size > PACK_MAX || st.st_size > up.size) return up_close(true);
   up.on = true, up.f = nullptr, up.got = up.synced = st.st_size, up.ms = millis();
 }
 static void store_start(const char *crashed) {
-  mkdir(path("p"), 0777), mkdir(path("up"), 0777);
+  mkdir(path("p"), 0777), mkdir(path("up"), 0777), mkdir(path("d"), 0777);
   uint8_t *head = (uint8_t *)store_mem(PACK_HEAD);
   DIR *d = head ? opendir(path("p")) : nullptr;
   for (dirent *e; d && (e = readdir(d));) {
     const char *dot = strrchr(e->d_name, '.');
     if (e->d_name[0] == '.' || !dot || strcmp(dot, ".owp") || !id_ok(e->d_name, dot - e->d_name)) continue;
-    if (faces_n >= FACES_MAX) break;
     char id[ID_MAX + 1] = {};
     memcpy(id, e->d_name, dot - e->d_name);
     size_t size = 0;
@@ -164,6 +186,7 @@ static void store_start(const char *crashed) {
     const char *err = pack_head(head, n, size, k, m);
     if (!err && strcmp(m.id, id)) err = "bad id";
     if (err) memset(&m, 0, sizeof m), strcpy(m.id, id), snprintf(m.name, sizeof m.name, "%s", id);
+    if (m.app ? progs_n >= PROGS_MAX : faces_n >= FACES_MAX) continue;
     face_put(m, size);
     if (err) face_err(id, err);
   }
@@ -174,12 +197,12 @@ static void store_start(const char *crashed) {
   char cur[ID_MAX + 1] = {}, err[80];
   const size_t n = file_get(path("cur"), cur, ID_MAX);
   if (*crashed && !strcmp(crashed, "install")) up_close(true);
-  if (*crashed && face_find(crashed) >= 0) face_err(crashed, "crashed the watch");
+  if (*crashed) face_err(crashed, "crashed the watch");
   if (id_ok(cur, n) && face_find(cur) >= 0) {
     cur_set(cur, false);
     if (!store_safe && strcmp(crashed, cur)) face_show(cur, err, sizeof err);
   } else if (!store_safe && !*crashed && faces_n) face_any();
-  Serial.printf("store: %d faces, now %s%s\n", faces_n, *face_cur ? face_cur : "none", store_safe ? " (not started: the watch kept crashing)" : "");
+  Serial.printf("store: %d apps, %d faces, now %s%s\n", progs_n, faces_n, *face_cur ? face_cur : "none", store_safe ? " (not started: the watch kept crashing)" : "");
 }
 
 struct Answer {
@@ -200,33 +223,41 @@ static void do_hello(Answer &a) {
   if (store_ok) store_room(total, free_);
   a.u8(PROTO_V), a.u8(ENGINE_V), a.u8(store_ok | store_needs_format << 1 | store_safe << 2);
   a.u16(FRAME_MAX), a.u8(WINDOW), a.u32(total), a.u32(free_), a.u32(PACK_MAX), a.u8(faces_n), a.u8(FACES_MAX), a.str(FIRMWARE);
+  a.u8(progs_n), a.u8(PROGS_MAX);
 }
 static void do_list(Answer &a, const uint8_t *p, size_t n) {
   if (n != 1) return a.fail(ST_BAD_REQUEST, "");
-  if (p[0] >= faces_n) return a.fail(ST_NOT_FOUND, "");
-  const FaceInfo &f = faces[p[0]];
-  a.u8(faces_n), a.u8(faces_rev), a.u8(!strcmp(f.id, face_cur) | (*f.err ? 2 : 0)), a.u32(f.version), a.u32(f.size);
+  if (p[0] >= faces_n + progs_n) return a.fail(ST_NOT_FOUND, "");
+  const bool app = p[0] >= faces_n;
+  const FaceInfo &f = app ? progs[p[0] - faces_n] : faces[p[0]];
+  a.u8(faces_n + progs_n), a.u8(faces_rev + progs_rev);
+  a.u8((!app && !strcmp(f.id, face_cur)) | (*f.err ? 2 : 0) | (app ? 4 : 0)), a.u32(f.version), a.u32(f.size);
   a.str(f.id), a.str(f.name), a.str(f.err);
 }
 static bool up_open() {
   if (!up.f) up.f = fopen(path("up/data"), up.got ? "ab" : "wb");
   return up.f;
 }
+static bool up_fits(bool app, const char *id) {
+  return app ? prog_find(id) >= 0 || progs_n < PROGS_MAX : face_find(id) >= 0 || faces_n < FACES_MAX;
+}
 static void do_begin(Answer &a, const uint8_t *p, size_t n) {
-  if (n < 38 || p[0] != 0 || p[37] != n - 38 || !id_ok((const char *)p + 38, n - 38)) return a.fail(ST_BAD_REQUEST, "");
+  if (n < 38 || p[0] > 1 || p[37] != n - 38 || !id_ok((const char *)p + 38, n - 38)) return a.fail(ST_BAD_REQUEST, "");
   const uint32_t size = get32(p + 1);
   char id[ID_MAX + 1] = {};
   memcpy(id, p + 38, n - 38);
-  if (up.on && up.size == size && !memcmp(up.sha, p + 5, 32) && !strcmp(up.id, id)) return a.u32(up.got);
+  const bool app = p[0];
+  if (up.on && up.app == app && up.size == size && !memcmp(up.sha, p + 5, 32) && !strcmp(up.id, id)) return a.u32(up.got);
   if (!size || size > PACK_MAX) return a.fail(ST_TOO_BIG, "");
-  if (face_find(id) < 0 && faces_n >= FACES_MAX) return a.fail(ST_FULL, "");
+  if ((app ? face_find(id) : prog_find(id)) >= 0) return a.fail(ST_BAD_PACKAGE, app ? "a face has this id" : "an app has this id");
+  if (!up_fits(app, id)) return a.fail(ST_FULL, "");
   up_close(true);
   uint32_t total, free_;
   store_room(total, free_);
   if (free_ < size + 65536) return a.fail(ST_NO_SPACE, "");
   uint8_t m[UP_META] = {};
-  memcpy(m, p + 5, 32), put32(m + 32, size), strcpy((char *)m + 36, id);
-  memcpy(up.sha, p + 5, 32), up.size = size, up.got = up.synced = 0, strcpy(up.id, id), up.ms = millis();
+  memcpy(m, p + 5, 32), put32(m + 32, size), m[36] = app, strcpy((char *)m + 37, id);
+  memcpy(up.sha, p + 5, 32), up.app = app, up.size = size, up.got = up.synced = 0, strcpy(up.id, id), up.ms = millis();
   if (!file_put("up/meta", m, sizeof m) || !up_open()) return up_close(true), a.fail(ST_IO, "");
   up.on = true;
   Serial.printf("store: receiving %s, %lu bytes\n", id, (unsigned long)size);
@@ -261,17 +292,26 @@ static void do_finish(Answer &a) {
   if (n != up.size || memcmp(sha, up.sha, 32)) return store_mem_free(b), up_close(true), a.fail(ST_BAD_SUM, "");
   Pack k;
   Manifest m;
-  if (face_find(up.id) < 0 && faces_n >= FACES_MAX) return store_mem_free(b), a.fail(ST_FULL, "");
+  if (!up_fits(up.app, up.id)) return store_mem_free(b), a.fail(ST_FULL, "");
   const char *bad = pack_head(b, n, n, k, m);
   if (!bad && strcmp(m.id, up.id)) bad = "another id";
+  if (!bad && m.app != up.app) bad = "another type";
   if (bad) return store_mem_free(b), up_close(true), a.fail(ST_BAD_PACKAGE, bad);
   char err[80];
-  if (!face_try(b, n, "install", err, sizeof err)) return up_close(true), a.fail(ST_BAD_PACKAGE, err);
+  if (m.app) app_flush();
+  if (!face_try(b, n, "install", err, sizeof err, m.app ? app_data(m.id) : nullptr)) return up_close(true), a.fail(ST_BAD_PACKAGE, err);
   if (rename(path("up/data"), path("p", up.id)) != 0) return face_take(false), up_close(true), a.fail(ST_IO, "");
-  face_put(m, n), face_take(true), cur_set(m.id);
+  face_put(m, n);
+  if (m.app) face_take(app_loaded(m.id));
+  else face_take(true), cur_set(m.id);
   Serial.printf("store: %s %lu installed, %lu bytes\n", m.id, (unsigned long)m.version, (unsigned long)n);
   memcpy(up_done, up.sha, 32), up_done_set = true, up_close(true);
   a.u32(0);
+}
+static const char *data_name(const char *id) {
+  static char s[ID_MAX + 3];
+  snprintf(s, sizeof s, "d/%s", id);
+  return s;
 }
 static bool arg_id(const uint8_t *p, size_t n, char *id) {
   if (n < 2 || p[0] != n - 1 || !id_ok((const char *)p + 1, n - 1)) return false;
@@ -281,20 +321,26 @@ static bool arg_id(const uint8_t *p, size_t n, char *id) {
 static void do_remove(Answer &a, const uint8_t *p, size_t n) {
   char id[ID_MAX + 1];
   if (!arg_id(p, n, id)) return a.fail(ST_BAD_REQUEST, "");
-  const int i = face_find(id);
-  if (i < 0) return a.fail(ST_NOT_FOUND, "");
+  const int i = face_find(id), k = prog_find(id);
+  if (i < 0 && k < 0) return a.fail(ST_NOT_FOUND, "");
   if (remove(path("p", id)) != 0) return a.fail(ST_IO, "");
-  faces_lock();
-  faces_n--;
-  for (int j = i; j < faces_n; j++) faces[j] = faces[j + 1];
-  faces_rev = faces_rev + 1;
-  faces_unlock();
+  info_drop(i < 0, i < 0 ? k : i);
+  if (i < 0) {
+    if (app_loaded(id)) app_unload();
+    remove(path(data_name(id)));
+    Serial.printf("store: %s removed\n", id);
+    return;
+  }
   if (!strcmp(face_cur, id)) face_any();
   Serial.printf("store: %s removed, now %s\n", id, *face_cur ? face_cur : "none");
 }
 static void do_use(Answer &a, const uint8_t *p, size_t n) {
   char id[ID_MAX + 1], err[80];
   if (!arg_id(p, n, id)) return a.fail(ST_BAD_REQUEST, "");
+  if (prog_find(id) >= 0) {
+    if (!app_open(id, err, sizeof err)) return a.fail(ST_BAD_PACKAGE, err);
+    return app_call(id);
+  }
   if (face_find(id) < 0) return a.fail(ST_NOT_FOUND, "");
   if (!face_show(id, err, sizeof err)) a.fail(ST_BAD_PACKAGE, err);
 }

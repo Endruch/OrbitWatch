@@ -14,11 +14,14 @@ static void on_tap(int x, int y) {
   if (out(apps)) return tap_apps(x, y);
   if (side != 0) return;
   if (view != HOME && y < 105) {
-    if (view == W_SETTINGS) sheet_set(apps, LCD_H, true);
+    if (view == W_SETTINGS || view == W_APP) sheet_set(apps, LCD_H, true);
     return go(SCREENS[view].back);
   }
   SCREENS[view].tap(x, y);
 }
+static float &scroll_at() { return grid_drag ? grid : scroll; }
+static float &scroll_goal() { return grid_drag ? grid_to : scroll_to; }
+static int scroll_end() { return grid_drag ? grid_end() : cards_end(); }
 static void drag_to(const TouchEv &e) {
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
   if (drag == DRAG_SIDE) {
@@ -27,12 +30,13 @@ static void drag_to(const TouchEv &e) {
     return;
   }
   if (drag == DRAG_SCROLL) {
-    const float at = constrain(scroll_0 - dy, 0, cards_end());
-    if (at != scroll) scroll = scroll_to = at, redraw = true;
+    const float at = constrain(scroll_0 - dy, 0, scroll_end());
+    if (at != scroll_at()) scroll_at() = scroll_goal() = at, redraw = true;
     return;
   }
-  if (drag == DRAG_WAIT && view == W_FACES && cards_end() && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
-    drag = DRAG_SCROLL, drag_on = true, scroll_0 = scroll;
+  const bool in_grid = drag == DRAG_CLOSE && drag_sheet == &apps && open_all(apps) && grid_end() && (dy < 0 || grid > 0);
+  if ((in_grid || (drag == DRAG_WAIT && view == W_FACES && cards_end())) && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
+    drag = DRAG_SCROLL, drag_on = true, grid_drag = in_grid, scroll_0 = scroll_at();
     return drag_to(e);
   }
   if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
@@ -70,7 +74,7 @@ static void on_touch(const TouchEv &e) {
       drag_to(e);
       if (drag == DRAG_SCROLL) {
         const float v = (float)(drag_0.y - e.y) / max(1, (int)(e.ms - drag_0.ms));
-        scroll_to = constrain(scroll + v * 200, 0, cards_end()), redraw = true;
+        scroll_goal() = constrain(scroll_at() + v * 200, 0, scroll_end()), redraw = true;
       } else if (drag == DRAG_SIDE) {
         const int dx = e.x - drag_0.x;
         const bool fast = abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms);
@@ -94,11 +98,13 @@ static void on_touch(const TouchEv &e) {
   }
 }
 static void hold_poll(const TouchEv &p) {
-  if (drag == DRAG_NONE || drag_on || view != HOME || out(notes) || out(apps) || screen != AWAKE) return;
+  const bool in_grid = open_all(apps) && !out(notes) && !grid_edit && app_at(drag_0.x, drag_0.y) >= APP_N && drag_0.y >= 105;
+  if (drag == DRAG_NONE || drag_on || screen != AWAKE || (!in_grid && (view != HOME || out(notes) || out(apps)))) return;
   if (abs(p.x - drag_0.x) > TAP_SLOP || abs(p.y - drag_0.y) > TAP_SLOP) return (void)(hold_off = true);
-  if (drag_0.x < HOLD_EDGE_X || drag_0.x >= LCD_W - HOLD_EDGE_X || drag_0.y < HOLD_EDGE_Y || drag_0.y >= LCD_H - HOLD_EDGE_Y) return;
+  if (!in_grid && (drag_0.x < HOLD_EDGE_X || drag_0.x >= LCD_W - HOLD_EDGE_X || drag_0.y < HOLD_EDGE_Y || drag_0.y >= LCD_H - HOLD_EDGE_Y)) return;
   if (p.force > FINGER_FORCE || p.points > 1) return (void)(hold_off = true);
   if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
+  if (in_grid) return drag = DRAG_NONE, grid_edit = redraw = true, haptics_touch(set.haptic);
   Serial.printf("face: held at %d,%d, force %d\n", p.x, p.y, p.force);
   drag = DRAG_NONE, scroll = scroll_to = 0, go(W_FACES), haptics_touch(set.haptic);
 }
@@ -111,9 +117,10 @@ static bool motion_poll() {
     if (fabsf(h->to - h->at) < 2) h->at = h->to;
     moving = redraw = true;
   }
-  if (drag != DRAG_SCROLL && scroll != scroll_to) {
-    scroll += (scroll_to - scroll) * 0.35f;
-    if (fabsf(scroll_to - scroll) < 1) scroll = scroll_to;
+  for (auto [at, to] : {std::pair{&scroll, scroll_to}, {&grid, grid_to}}) {
+    if (drag == DRAG_SCROLL || *at == to) continue;
+    *at += (to - *at) * 0.35f;
+    if (fabsf(to - *at) < 1) *at = to;
     moving = redraw = true;
   }
   if (drag != DRAG_SIDE && side != side_to) {
