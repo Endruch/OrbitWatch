@@ -189,7 +189,7 @@ static void draw_system_w() {
   char s[32];
   battery_text(s, sizeof s);
   row(140, "Battery", s);
-  row(215, "Power", bat_usb && bat_pct == 100 ? "Charged" : bat_charging ? "Charging" : bat_usb ? "USB" : "Battery");
+  row(215, "Power", bat_charging ? "Charging" : bat_usb ? "USB" : "Battery");
   const uint32_t m = millis() / 60000;
   snprintf(s, sizeof s, "%lu h %02lu m", m / 60, m % 60);
   row(290, "Up", s);
