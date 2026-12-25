@@ -28,7 +28,7 @@
 #define SIDE_SLOP 20    // a drag goes sideways once it moved this far (px), twice as far as up or down
 #define HOLD_MS 600     // the face held this long, the finger still: the choice of a face
 #define FADE_MS 200     // the screen goes dark
-#define FIRMWARE "step 06"
+#define FIRMWARE "step 07"
 
 enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM, W_OPEN, W_FACES };  // (the open apps; the choice of a face)
 static View view = HOME;
@@ -264,6 +264,22 @@ static const Face FACES[] = {
 };
 #define FACE_N ((int)(sizeof FACES / sizeof FACES[0]))
 static_assert(FACE_N <= 2, "the choice shows 2 faces: more need it to scroll");
+static bool face_in(int i) { return !(set.faces_off >> i & 1); }  // (not removed)
+static int faces_in() {
+  int n = 0;
+  for (int i = 0; i < FACE_N; i++) n += face_in(i);
+  return n;
+}
+static int face_at(int k) {  // the k-th in the choice: first those the watch has, then the removed ones
+  for (int in = 1; in >= 0; in--)
+    for (int i = 0; i < FACE_N; i++)
+      if (face_in(i) == in && k-- == 0) return i;
+  return 0;
+}
+static void faces_check() {  // one face at least, and the chosen one is there
+  if (!faces_in()) set.faces_off = 0;
+  if (set.face >= FACE_N || !face_in(set.face)) set.face = face_at(0);
+}
 static void draw_face() { FACES[set.face].draw(); }
 static void draw_pairing() {
   switch (st) {
@@ -334,7 +350,7 @@ static void draw_settings_w() {
   tile(3, "System", b, false);
 }
 
-// The notifications: none yet (step 08)
+// The notifications: none yet (step 09)
 static void draw_notes() {
   const int h = (int)notes.at, dy = h - LCD_H;  // (its content slides down with it)
   if (open_all(notes)) fill(SHADE_BG);
@@ -457,14 +473,39 @@ static void draw_open_w() {
 
 #define CARD_Y 140  // a face's card: as wide as a tile
 #define CARD_H 200
+#define CARD_X_Y (CARD_Y + CARD_H + 86)  // under its name: the x that removes it (tapped twice)
+#define ARM_FACE 10                     // (armed(): the face's index added)
 static void draw_faces_w() {
   header("Faces");
-  for (int i = 0; i < FACE_N; i++) {
-    const int x = TILE_X[i], cx = x + TILE_W / 2;
-    if (i == set.face) rrect(x - 5, CARD_Y - 5, TILE_W + 10, CARD_H + 10, 41, ACC);
-    rrect(x, CARD_Y, TILE_W, CARD_H, 36, i == set.face ? BG : PANE);
-    FACES[i].mini(cx, CARD_Y + CARD_H / 2);
-    text(f_small, FACES[i].name, cx, CARD_Y + CARD_H + 32, i == set.face ? ACC : INK);
+  const int n = faces_in();
+  for (int k = 0; k < FACE_N; k++) {
+    const int i = face_at(k), x = TILE_X[k], cx = x + TILE_W / 2, cy = CARD_Y + CARD_H / 2;
+    const bool in = k < n, now = i == set.face;
+    if (now) rrect(x - 5, CARD_Y - 5, TILE_W + 10, CARD_H + 10, 41, ACC);
+    rrect(x, CARD_Y, TILE_W, CARD_H, 36, now ? BG : PANE);
+    if (in) FACES[i].mini(cx, cy);
+    else stroke(cx - 22, cy, cx + 22, cy, 3, DIM), stroke(cx, cy - 22, cx, cy + 22, 3, DIM);  // (removed: + brings it back)
+    text(f_small, FACES[i].name, cx, CARD_Y + CARD_H + 32, now ? ACC : in ? INK : DIM);
+    if (!in || n < 2) continue;  // (the last one stays)
+    const uint32_t c = armed(ARM_FACE + i) ? 0x000000 : INK;
+    circle(cx, CARD_X_Y, 24, armed(ARM_FACE + i) ? BAD : OFFC);
+    stroke(cx - 8, CARD_X_Y - 8, cx + 8, CARD_X_Y + 8, 2, c), stroke(cx + 8, CARD_X_Y - 8, cx - 8, CARD_X_Y + 8, 2, c);
+  }
+}
+static void tap_faces(int x, int y) {
+  const int n = faces_in();
+  for (int k = 0; k < FACE_N; k++) {
+    const int i = face_at(k);
+    if (x < TILE_X[k] || x >= TILE_X[k] + TILE_W) continue;
+    if (y >= CARD_Y && y < CARD_Y + CARD_H + 50) {
+      if (k >= n) set.faces_off &= ~(1 << i), armed_ms = 0, redraw = true, save();
+      else if (i != set.face) set.face = i, save(), go(HOME);
+      else go(HOME);
+    } else if (y >= CARD_X_Y - 32 && y < CARD_X_Y + 36 && k < n && n > 1 && arm(ARM_FACE + i)) {
+      set.faces_off |= 1 << i, faces_check(), redraw = true, save();
+      Serial.printf("face: %s removed, now %s\n", FACES[i].name, FACES[set.face].name);
+    }
+    return;
   }
 }
 
@@ -571,13 +612,7 @@ static void on_tap(int x, int y) {
       for (int i = 0; i < open_n; i++)
         if (abs(y - OPEN_Y(i)) <= 40) return x > OPEN_X ? open_close(i) : go(opened[i].at);
       break;
-    case W_FACES:
-      for (int i = 0; i < FACE_N; i++)
-        if (x >= TILE_X[i] && x < TILE_X[i] + TILE_W && y >= CARD_Y && y < CARD_Y + CARD_H + 50) {
-          if (i != set.face) set.face = i, save();
-          return go(HOME);
-        }
-      break;
+    case W_FACES: tap_faces(x, y); break;
     case W_SETTINGS:
       for (int k = 0; k < 4; k++)
         if (x >= TILE_X[k % 2] && x < TILE_X[k % 2] + TILE_W && y >= TILE_Y[k / 2] && y < TILE_Y[k / 2] + TILE_H) {
@@ -755,7 +790,7 @@ void setup() {
   diag_begin();
   pinMode(PIN_MOTOR, OUTPUT), digitalWrite(PIN_MOTOR, 0);
   settings_load();
-  if (set.face >= FACE_N) set.face = 0;
+  faces_check();
   Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
                 SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off");
   lcd_level = BRIGHT_V[set.bright];
@@ -825,7 +860,8 @@ void loop() {
     shown_bat = bat_pct, redraw = true;
     if (bat_pct >= 0) hid->setBatteryLevel(bat_pct);  // (the phone shows it too)
   }
-  if (armed_ms && millis() - armed_ms > ARM_MS) armed_ms = 0, redraw = true;
+  // (signed: armed_ms may be 1 ms ahead, its | 1 — unsigned, it was over at once every other time)
+  if (armed_ms && (int32_t)(millis() - armed_ms) > ARM_MS) armed_ms = 0, redraw = true;
 
   // The sheets going where they were let go
   bool moving = false;
