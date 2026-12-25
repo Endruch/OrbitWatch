@@ -22,7 +22,7 @@
 
 enum { HAP_OFF, HAP_LOW, HAP_MID, HAP_HIGH, HAP_LEVELS };
 static const char *const HAP_S[HAP_LEVELS] = {"Off", "Low", "Mid", "High"};
-static const uint16_t HAP_TOUCH_MS[HAP_LEVELS] = {0, 18, 30, 50};
+static const uint16_t HAP_TOUCH_MS[HAP_LEVELS] = {0, 24, 30, 50};  // (on the watch: 18 is hardly felt, 30 is right)
 // Patterns: on, off, on ... in ms
 static const uint16_t HAP_NOTIFY[] = {60, 120, 160};
 static const uint16_t HAP_CALL[] = {400, 250, 400, 250, 400};
