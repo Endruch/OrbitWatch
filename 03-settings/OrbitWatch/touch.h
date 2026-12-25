@@ -17,8 +17,8 @@
 #define TP_ADDR 0x38
 #define PALM_AFTER_MS 400  // the palm's own touches as it goes
 #define PALM_AGAIN_MS 600  // no palm report this long: the next one is a new palm
-#define TAP_MS 600         // held longer: no tap
-#define TAP_SLOP 30        // moved further (px): no tap
+#define TAP_MS 400         // held longer: no tap (PopkaStudio's halo_ui.cpp)
+#define TAP_SLOP 10        // moved further (px): a drag, no tap (PopkaStudio's)
 
 enum { T_NONE, T_TAP, T_PALM };
 struct TouchEv { uint8_t type; int16_t x, y; uint16_t ms; uint8_t fingers; };
@@ -50,7 +50,7 @@ static void tp_loop(void *) {
     for (int i = 0; i < 6; i++) b[i] = Wire.read();
     if (!mode_set) mode_set = tp_write(0xA4, 0x01);  // (the chip answers now: a finger woke it)
     const uint32_t now = millis();
-    const int fingers = b[1] & 0x0F;
+    const int fingers = (b[2] >> 6) == 1 ? 0 : b[1] & 0x0F;  // (the event "up" (1): lifted, as PopkaStudio reads it)
     static uint8_t g_last;  // (the log: the gesture register as it changes — a palm is 0x01 with no fingers)
     if (b[0] != g_last) Serial.printf("touch: gesture %02X > %02X, fingers %d\n", g_last, b[0], fingers), g_last = b[0];
     TouchEv e = {T_NONE, 0, 0, 0, 0};
@@ -64,7 +64,7 @@ static void tp_loop(void *) {
     } else if (down) {  // lifted
       down = false;
       // (two or more at once: a hand's edge, not a finger — no tap)
-      if (!cut && most < 2 && now - t0 < TAP_MS && abs(x - x0) < TAP_SLOP && abs(y - y0) < TAP_SLOP)
+      if (!cut && most < 2 && now - t0 < TAP_MS && abs(x - x0) <= TAP_SLOP && abs(y - y0) <= TAP_SLOP)
         e = {T_TAP, (int16_t)x0, (int16_t)y0, (uint16_t)(now - t0), (uint8_t)most};
       else if (!cut)
         Serial.printf("touch: no tap (%d fingers, %lu ms, moved %d,%d)\n", most, now - t0, x - x0, y - y0);
