@@ -2,6 +2,8 @@
 //   bt.h      — Bluetooth: pairing with a code, bonding, the link (a HID media remote)
 //   display.h — the panel and drawing (bands in the internal memory); touch.h — taps, drags, a palm
 //   clock.h   — the time (the PCF85063 chip keeps it); power.h — the battery; settings.h — what the user set
+//   faces.h   — the faces: packages in the flash (store.h, pack.h), their Lua scripts (engine.h) that leave lists of
+//               shapes (shapes.h); link.h — how they come: Bluetooth or the USB
 //   i2c.h     — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps and freezes, in the log
 // The screens: the clock face (Home) and the windows (Settings and its Display, Bluetooth, Clock > Date, System); a
 // window's title goes back. Over any of them, two sheets: the notifications, pulled down from the top edge, and the apps,
@@ -10,9 +12,12 @@
 // Pairing takes the Home screen while it lasts (its code wakes the screen).
 // The screen sleeps after the set time without a touch (not while pairing), or at once under a palm; a tap wakes it
 // (that tap presses nothing).
+// A face is a package, installed from outside and shown at once; none is in the firmware. With none, or when its script
+// fails, the plain time is shown. Removed on the watch, it is gone with its file.
 // loop() waits for nothing: the fade, the panel's waking, a player key's release and the vibration are timed by its turns.
-// In the serial log a letter sent to the watch: 4 / 8 — the pixels at 40 / 80 MHz; t — frames wait for TE or not;
-// f — the built-in faces that were removed are back.
+// In the serial log a letter sent to the watch: 4 / 8 — the pixels at 40 / 80 MHz; t — frames wait for TE or not.
+// A line '@...' is a request of the protocol (docs/protocol.md).
+#define FIRMWARE "step 08"
 #include "diag.h"
 #include "display.h"
 #include "touch.h"
@@ -20,6 +25,8 @@
 #include "clock.h"
 #include "power.h"
 #include "bt.h"
+#include "faces.h"
+#include "link.h"
 
 #define PIN_MOTOR 18
 #define ARM_MS 3000     // a second tap within this does what the first one only armed
@@ -29,7 +36,6 @@
 #define SIDE_SLOP 20    // a drag goes sideways once it moved this far (px), twice as far as up or down
 #define HOLD_MS 600     // the face held this long, the finger still: the choice of a face
 #define FADE_MS 200     // the screen goes dark
-#define FIRMWARE "step 07"
 
 enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM, W_OPEN, W_FACES };  // (the open apps; the choice of a face)
 static View view = HOME;
@@ -45,7 +51,7 @@ static int armed_what;
 struct Sheet { float at, to; };
 static Sheet notes, apps;      // the notifications (from the top), the apps (from the bottom); one is out at a time
 // MAYBE: further from the edge, not known yet whether it is fast; WAIT: no sheet's, it may go sideways yet
-enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE };
+enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL };
 static int drag = DRAG_NONE;
 // The window over the face, sideways: where it is (px, 0: in its place) and where it goes when no finger drags it; at
 // +-LCD_W it is gone (then the view is HOME)
@@ -53,6 +59,7 @@ static float side, side_to;
 static Sheet *drag_sheet;      // whose drag it is
 static bool drag_on;           // it moved past TAP_SLOP: the sheet follows (till then it may be a tap)
 static TouchEv drag_0;         // where and when it began
+static float scroll, scroll_to, scroll_0;  // the choice of a face, up and down: where it is, where it goes; when the drag began
 static bool hold_off;          // it moved: no hold any more, even if it comes back
 
 static uint32_t buzz_ms, buzz_len;  // the vibration: since when (0: off), how long
@@ -167,18 +174,9 @@ static void icon_sun(int x, int y, uint32_t c) {
     stroke(x + cosf(a) * 12, y + sinf(a) * 12, x + cosf(a) * 16, y + sinf(a) * 16, 2, c);
   }
 }
-static void icon_bt(int x, int y, uint32_t c) {
-  stroke(x, y - 14, x, y + 14, 2, c);
-  stroke(x, y - 14, x + 8, y - 7, 2, c), stroke(x + 8, y - 7, x - 8, y + 7, 2, c);
-  stroke(x, y + 14, x + 8, y + 7, 2, c), stroke(x + 8, y + 7, x - 8, y - 7, 2, c);
-}
 static void icon_clock(int x, int y, uint32_t c, uint32_t bg) {
   ring(x, y, 15, 3, c, bg);
   stroke(x, y, x, y - 8, 2, c), stroke(x, y, x + 6, y + 3, 2, c);
-}
-static void icon_battery(int x, int y, int pct, uint32_t c, uint32_t bg) {
-  rrect(x - 15, y - 9, 28, 18, 4, c), rrect(x - 13, y - 7, 24, 14, 3, bg), rrect(x + 13, y - 4, 3, 8, 1, c);
-  if (pct > 0) rrect(x - 11, y - 5, max(2, 20 * pct / 100), 10, 2, pct <= 15 ? BAD : c);
 }
 static void icon_gear(int x, int y, uint32_t c, uint32_t bg) {
   for (int i = 0; i < 8; i++) {
@@ -200,87 +198,29 @@ static void battery_text(char *s, int n) {
   if (bat_pct < 0) snprintf(s, n, "--");
   else snprintf(s, n, "%d%%", bat_pct);
 }
-static uint32_t bt_color() { return st == CONNECTED ? ACC : st == BT_OFF ? OFFC : DIM; }
 
-static void draw_digital() {
+// The plain time: no face is installed, or the shown one failed
+static void draw_plain() {
   char s[24];
-  // The top: Bluetooth and the battery
-  icon_bt(170, 46, bt_color());
-  battery_text(s, sizeof s);
-  icon_battery(214, 46, bat_pct, bat_charging ? OK : DIM, BG);
-  text(f_small, s, 236, 46, bat_charging ? OK : DIM, LEFT);
-  // The time, the date
   time_text(s, sizeof s, f_now);
   text(f_clock, s, LCD_W / 2, 200, INK);
   snprintf(s, sizeof s, "%s %d %s%s", WDAY[f_now.tm_wday], f_now.tm_mday, MONTH[f_now.tm_mon],
            set.h24 ? "" : f_now.tm_hour < 12 ? "  AM" : "  PM");
   text(f_mid, s, LCD_W / 2, 318, DIM);
-  if (set.secs) snprintf(s, sizeof s, "%02d", f_now.tm_sec), text(f_mid, s, LCD_W / 2, 368, ACC);
-  // The phone's player keys, when connected
-  if (st == CONNECTED) {
-    rrect(45, 408, 100, 64, 32, PANE), text(f_mid, "|<", 95, 440, INK);
-    rrect(155, 408, 100, 64, 32, ACC), text(f_mid, "II", 205, 440, 0x000000);
-    rrect(265, 408, 100, 64, 32, PANE), text(f_mid, ">|", 315, 440, INK);
-  }
 }
-// The round one, of any size: its centre, its radius (the face: 186; its preview: 72)
-static void dial(int cx, int cy, int r, bool secs) {
-  auto hand = [&](float turn, float from, float to, float hw, uint32_t c) {  // turn: 0..1 from the top; the rest of r
-    const float a = turn * 2 * (float)PI, s = sinf(a) * r, k = -cosf(a) * r;
-    stroke(cx + s * from, cy + k * from, cx + s * to, cy + k * to, hw * r / 186, c);
-  };
-  for (int i = 0; i < 12; i++) hand(i / 12.f, i % 3 ? 0.93f : 0.85f, 0.98f, i % 3 ? 3 : 5, i % 3 ? DIM : INK);
-  const float m = f_now.tm_min / 60.f, h = (f_now.tm_hour % 12 + m) / 12;
-  hand(h, 0, 0.5f, 8, INK), hand(m, 0, 0.78f, 6, INK);
-  if (secs) hand(f_now.tm_sec / 60.f, -0.15f, 0.85f, 2.5f, ACC);
-  circle(cx, cy, max(3, 11 * r / 186), ACC);
+static void draw_face() {  // (under faces_lock: draw())
+  if (rt_now) shapes_draw(*face_front, rt_now->blob);
+  else if (faces_ready) draw_plain();  // (the first moments: dark, not one time and then another)
 }
-static void draw_dial() {
-  char s[24];
-  battery_text(s, sizeof s);
-  icon_bt(158, 160, bt_color()), icon_battery(202, 160, bat_pct, bat_charging ? OK : DIM, BG);
-  text(f_small, s, 224, 160, bat_charging ? OK : DIM, LEFT);
-  snprintf(s, sizeof s, "%s %d", WDAY[f_now.tm_wday], f_now.tm_mday);
-  text(f_tile, s, LCD_W / 2, 340, DIM);
-  dial(LCD_W / 2, LCD_H / 2, 186, set.secs);
+// What the scripts are given. The seconds stand still while nobody sees them
+static FaceState face_state_now(const tm &t, bool secs_seen) {
+  FaceState s = {};
+  s.year = t.tm_year + 1900, s.hour = t.tm_hour, s.min = t.tm_min, s.wday = t.tm_wday, s.day = t.tm_mday, s.mon = t.tm_mon;
+  s.sec = !set.secs ? 0 : secs_seen ? t.tm_sec : face_want.sec;
+  s.battery = bat_pct, s.charging = bat_charging, s.h24 = set.h24, s.secs = set.secs;
+  s.bt = st == CONNECTED ? BT_S_CONNECTED : st == BT_OFF ? BT_S_OFF : BT_S_ON;
+  return s;
 }
-
-// The faces. One more is one more line here: its name, itself, its preview (about 150 x 150, centred at x, y), whether
-// it has the player's keys (their place is y 408..472). set.face is its place in the list
-struct Face {
-  const char *name;
-  void (*draw)();
-  void (*mini)(int x, int y);
-  bool keys;
-};
-static void mini_digital(int x, int y) {
-  char s[8];
-  time_text(s, sizeof s, f_now);
-  text(f_dial, s, x, y, INK);
-}
-static void mini_dial(int x, int y) { dial(x, y, 72, false); }
-static const Face FACES[] = {
-    {"Digital", draw_digital, mini_digital, true},
-    {"Dial", draw_dial, mini_dial, false},
-};
-#define FACE_N ((int)(sizeof FACES / sizeof FACES[0]))
-static_assert(FACE_N <= 2, "the choice shows 2 faces: more need it to scroll");
-static bool face_in(int i) { return !(set.faces_off >> i & 1); }  // (not removed)
-static int faces_in() {
-  int n = 0;
-  for (int i = 0; i < FACE_N; i++) n += face_in(i);
-  return n;
-}
-static int face_at(int k) {  // the k-th of those the watch has
-  for (int i = 0; i < FACE_N; i++)
-    if (face_in(i) && k-- == 0) return i;
-  return 0;
-}
-static void faces_check() {  // one face at least, and the chosen one is there
-  if (!faces_in()) set.faces_off = 0;
-  if (set.face >= FACE_N || !face_in(set.face)) set.face = face_at(0);
-}
-static void draw_face() { FACES[set.face].draw(); }
 static void draw_pairing() {
   switch (st) {
     case PAIRING: {
@@ -473,38 +413,55 @@ static void draw_open_w() {
 
 #define CARD_Y 140  // a face's card: as wide as a tile
 #define CARD_H 200
+#define CARD_ROW 330  // a row of cards to the next: they go up and down when there are more than 2
 #define CARD_X_Y (CARD_Y + CARD_H + 86)  // under its name: the x that removes it (tapped twice)
-#define ARM_FACE 10                     // (armed(): the face's index added)
-static int card_x(int k, int n) { return n == 1 ? (LCD_W - TILE_W) / 2 : TILE_X[k]; }  // (one alone: in the middle)
-static void draw_faces_w() {
-  header("Faces");
-  const int n = faces_in();
-  for (int k = 0; k < n; k++) {
-    const int i = face_at(k), x = card_x(k, n), cx = x + TILE_W / 2;
-    const bool now = i == set.face;
-    if (now) rrect(x - 5, CARD_Y - 5, TILE_W + 10, CARD_H + 10, 41, ACC);
-    rrect(x, CARD_Y, TILE_W, CARD_H, 36, now ? BG : PANE);
-    FACES[i].mini(cx, CARD_Y + CARD_H / 2);
-    text(f_small, FACES[i].name, cx, CARD_Y + CARD_H + 32, now ? ACC : INK);
-    if (n < 2) continue;  // (the last one stays)
-    const uint32_t c = armed(ARM_FACE + i) ? 0x000000 : INK;
-    circle(cx, CARD_X_Y, 24, armed(ARM_FACE + i) ? BAD : OFFC);
-    stroke(cx - 8, CARD_X_Y - 8, cx + 8, CARD_X_Y + 8, 2, c), stroke(cx + 8, CARD_X_Y - 8, cx - 8, CARD_X_Y + 8, 2, c);
-  }
+#define ARM_FACE 10                     // (armed(): the face's place added)
+static int card_x(int k, int n) { return n == 1 ? (LCD_W - TILE_W) / 2 : TILE_X[k % 2]; }  // (one alone: in the middle)
+static int cards_end() { return max(0, (faces_n - 1) / 2) * CARD_ROW; }                    // (scrolled all the way)
+static void name_fit(char *s, const Font &f, int w) {  // (a package's name may be wider than its place)
+  for (int n = strlen(s); n > 0 && text_w(f, s) > w; s[--n] = 0) {}
 }
+static void draw_faces_w() {  // (under faces_lock: draw())
+  const int n = faces_n, off = (int)scroll;
+  for (int i = 0; i < n; i++) {
+    const int y = CARD_Y + i / 2 * CARD_ROW - off, x = card_x(i, n), cx = x + TILE_W / 2, dy = y - CARD_Y;
+    if (y - 5 >= clip1 || y + CARD_ROW <= clip0) continue;
+    const bool now = !strcmp(faces[i].id, face_cur);
+    if (now) rrect(x - 5, y - 5, TILE_W + 10, CARD_H + 10, 41, ACC);
+    rrect(x, y, TILE_W, CARD_H, 36, now ? BG : PANE);
+    if (const Mini *m = mini_of(faces[i].id)) shapes_draw(*m->list, m->blob, cx, y + CARD_H / 2);
+    char s[NAME_MAX_ + 1];
+    strcpy(s, faces[i].name), name_fit(s, f_small, TILE_W);
+    text(f_small, s, cx, y + CARD_H + 32, now ? ACC : INK);
+    if (n < 2) continue;  // (the last one stays)
+    const int xy = CARD_X_Y + dy;
+    const uint32_t c = armed(ARM_FACE + i) ? 0x000000 : INK;
+    circle(cx, xy, 24, armed(ARM_FACE + i) ? BAD : OFFC);
+    stroke(cx - 8, xy - 8, cx + 8, xy + 8, 2, c), stroke(cx + 8, xy - 8, cx - 8, xy + 8, 2, c);
+  }
+  if (off > 0) rrect(0, 0, LCD_W, 105, 0, BG);
+  header("Faces");
+}
+static uint32_t face_go_ms, face_go_n;  // chosen: when (0: no), and face_shown then — the face is shown once it runs
 static void tap_faces(int x, int y) {
-  const int n = faces_in();
-  for (int k = 0; k < n; k++) {
-    const int i = face_at(k), x0 = card_x(k, n);
-    if (x < x0 || x >= x0 + TILE_W) continue;
-    if (y >= CARD_Y && y < CARD_Y + CARD_H + 50) {
-      if (i != set.face) set.face = i, save();
-      go(HOME);
-    } else if (y >= CARD_X_Y - 32 && y < CARD_X_Y + 36 && n > 1 && arm(ARM_FACE + i)) {
-      set.faces_off |= 1 << i, faces_check(), redraw = true, save();
-      Serial.printf("face: %s removed, now %s\n", FACES[i].name, FACES[set.face].name);
-    }
-    return;
+  FaceInfo f;
+  y += (int)scroll;
+  const int row = max(0, y - CARD_Y) / CARD_ROW;
+  faces_lock();
+  int i = row * 2, n = faces_n;
+  while (i < n && i < row * 2 + 2 && (x < card_x(i, n) || x >= card_x(i, n) + TILE_W)) i++;
+  const bool there = i < n && i < row * 2 + 2;
+  if (there) f = faces[i];
+  const bool now = there && !strcmp(f.id, face_cur) && rt_now;
+  faces_unlock();
+  if (!there) return;
+  y -= row * CARD_ROW;
+  if (y >= CARD_Y && y < CARD_Y + CARD_H + 50) {
+    if (now) return go(HOME);
+    const uint32_t before = face_shown;
+    if (face_ask(OP_USE, f.id)) face_go_ms = millis() | 1, face_go_n = before;
+  } else if (y >= CARD_X_Y - 32 && y < CARD_X_Y + 36 && n > 1 && arm(ARM_FACE + i)) {
+    redraw = true, face_ask(OP_REMOVE, f.id);
   }
 }
 
@@ -544,7 +501,9 @@ static void draw() {
   const Stage was = mark(S_DRAW);
   const uint32_t t0 = micros();
   f_bonds = bonds(), f_left = max(0, (int)(pair_until - millis()) / 1000), f_now = clock_now();
+  faces_lock();  // (the lists stay as they are while they are drawn: a script's next one waits, not loop())
   lcd_frame(paint);
+  faces_unlock();
   if (drag == DRAG_NONE && notes.at == notes.to && apps.at == apps.to && side == side_to)  // (not every frame of a drag)
     Serial.printf("frame: %02d:%02d:%02d, %lu ms (drawing %lu, waiting for the bus %lu, for TE %lu; %lu bands sent)\n",
                   f_now.tm_hour, f_now.tm_min, f_now.tm_sec, (micros() - t0) / 1000, f_paint_us / 1000, f_wait_us / 1000,
@@ -587,7 +546,11 @@ static void tap_home(int x, int y) {
       if (y > 390) answer = x > 205 ? 1 : 0;
       break;
     case CONNECTED:
-      if (y > 400 && FACES[set.face].keys) media_key(x < 150 ? KEY_PREV : x < 260 ? KEY_PLAY : KEY_NEXT);
+      switch (face_key_at(x, y)) {
+        case KEY_S_PLAY: media_key(KEY_PLAY); break;
+        case KEY_S_NEXT: media_key(KEY_NEXT); break;
+        case KEY_S_PREV: media_key(KEY_PREV); break;
+      }
       break;
     default:
       break;
@@ -667,6 +630,15 @@ static void drag_to(const TouchEv &e) {  // the finger is there now
     if (at != side) side = at, redraw = true;
     return;
   }
+  if (drag == DRAG_SCROLL) {
+    const float at = constrain(scroll_0 - dy, 0, cards_end());
+    if (at != scroll) scroll = scroll_to = at, redraw = true;
+    return;
+  }
+  if (drag == DRAG_WAIT && view == W_FACES && cards_end() && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
+    drag = DRAG_SCROLL, drag_on = true, scroll_0 = scroll;
+    return drag_to(e);
+  }
   if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
     if (drag == DRAG_CLOSE) return (void)(drag = DRAG_NONE);  // (a sheet is out)
     if (view == HOME) go(W_OPEN), side_to = -copysignf(LCD_W, dx);  // (side_to: where it goes back to, let go early)
@@ -694,12 +666,16 @@ static void on_touch(const TouchEv &e) {
     else if (apps.to > 0) take(apps, DRAG_CLOSE);
     else if (e.y < PULL_Y) take(notes, DRAG_OPEN);
     else if (bottom < PULL_Y) take(apps, DRAG_OPEN);
+    else if (view == W_FACES && cards_end()) {}  // (it goes up and down there: the sheets only from the edges)
     else if (e.y < PULL_FAST_Y) take(notes, DRAG_MAYBE);
     else if (bottom < PULL_FAST_Y) take(apps, DRAG_MAYBE);
   } else if (e.type == T_UP) {
     if (drag != DRAG_NONE && e.id == drag_0.id) {
       drag_to(e);  // (a swipe may begin and end between two frames)
-      if (drag == DRAG_SIDE) {
+      if (drag == DRAG_SCROLL) {  // (thrown: 0.2 s more of its speed)
+        const float v = (float)(drag_0.y - e.y) / max(1, (int)(e.ms - drag_0.ms));
+        scroll_to = constrain(scroll + v * 200, 0, cards_end()), redraw = true;
+      } else if (drag == DRAG_SIDE) {
         const int dx = e.x - drag_0.x;
         const bool fast = abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms);
         const bool done = fast || abs(dx) > LCD_W * 0.3f, opens = side_to != 0;  // (opens: the open apps, coming)
@@ -708,7 +684,7 @@ static void on_touch(const TouchEv &e) {
         redraw = true;
         Serial.printf("side: %s (moved %d in %lu ms)\n", side_to != 0 ? "to the face" : opens ? "the open apps" : "stays", dx,
                       (unsigned long)(e.ms - drag_0.ms));
-      } else if (dragged(*drag_sheet)) {
+      } else if (drag_sheet && dragged(*drag_sheet)) {
         const int dy = e.y - drag_0.y, d = drag_sheet == &notes ? dy : -dy;
         const bool fast = abs(d) * 2 >= (int)(e.ms - drag_0.ms);  // (500 px/s: a flick, however short)
         const float at = drag_sheet->at;
@@ -728,7 +704,7 @@ static void hold_poll(const TouchEv &p) {
   if (abs(p.x - drag_0.x) > TAP_SLOP || abs(p.y - drag_0.y) > TAP_SLOP) return (void)(hold_off = true);
   if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
   Serial.println("face: held");
-  drag = DRAG_NONE, go(W_FACES), buzz(30);  // (the rest of this touch does nothing)
+  drag = DRAG_NONE, scroll = scroll_to = 0, go(W_FACES), buzz(30);  // (the rest of this touch does nothing)
 }
 
 // ---------- The screen's sleep ----------
@@ -748,7 +724,7 @@ static void screen_poll() {
     lcd_dim(0), lcd_sleep(), screen = ASLEEP;
     face_now();  // (wakes on the clock face)
     Serial.println("screen: asleep");
-  } else if (screen == WAKING && lcd_wake()) {
+  } else if (screen == WAKING && lcd_wake() && (!face_asked || millis() - active_ms > 250)) {  // (the time of now, not of then)
     screen = AWAKE;
     draw(), redraw = false;
     lcd_dim(lcd_level);
@@ -759,9 +735,9 @@ static void screen_poll() {
 static void serial_poll() {  // (to compare on the watch, without another build)
   while (Serial.available()) {
     const int c = Serial.read();
+    if (link_char(c)) continue;
     if (c == '4' || c == '8') lcd_px_slow = c == '4', Serial.printf("display: pixels at %d MHz\n", lcd_px_slow ? 40 : 80);
     else if (c == 't') te_on = !te_on, te_missed = 0, Serial.printf("display: TE %s\n", te_on ? "waited for" : "ignored");
-    else if (c == 'f') set.faces_off = 0, save(), Serial.println("face: all the built-in ones are back");
     else continue;
     memset(sent_hash, 0, sizeof sent_hash), redraw = true;
   }
@@ -780,7 +756,7 @@ static void log_faults() {  // once a second, only when there is something new
 }
 
 void setup() {
-  Serial.setTxBufferSize(4096);  // (256 of its own)
+  Serial.setTxBufferSize(4096), Serial.setRxBufferSize(4096);  // (256 of their own; 8 requests may come at once: 8 x 350)
   Serial.begin(115200);
   // Never wait for the computer: on a cable with nobody reading the port each line held loop() for up to 2 s (the core's
   // HWCDC: 20 tries of 100 ms). What does not fit is lost
@@ -790,7 +766,6 @@ void setup() {
   diag_begin();
   pinMode(PIN_MOTOR, OUTPUT), digitalWrite(PIN_MOTOR, 0);
   settings_load();
-  faces_check();
   Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
                 SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off");
   lcd_level = BRIGHT_V[set.bright];
@@ -798,6 +773,7 @@ void setup() {
   i2c_begin();
   clock_begin();
   power_begin();
+  faces_begin(face_state_now(clock_now(), true));  // (after the time and the battery: the first list has them)
   touch_begin();  // (the I2C bus is its task's from here on)
   bt_begin();
   bt_settle();
@@ -839,10 +815,11 @@ void loop() {
       buzz(60);
       // A remote needs no fast link: every 30..60 ms, and it may sleep through 4 of them while it has nothing to
       // say (a key still goes at once). The phone decides; it is logged
-      server->updateConnParams(conn_handle, 24, 48, 4, 500);
+      link_slow();
     }
     last = st, redraw = true;
   }
+  link_poll(), guard_poll();
   if (pair_window && view == HOME) {  // the countdown
     static int shown = -1;
     const int left = (int)(pair_until - millis()) / 1000;
@@ -854,7 +831,25 @@ void loop() {
   const tm now = clock_now();
   const bool secs_seen = set.secs && view == HOME && notes.at < 1 && apps.at < 1 && !pairing_shown();
   const int t = secs_seen ? now.tm_sec : now.tm_min;
-  if (t != shown_t) shown_t = t, redraw = true;
+  // (a face's next list is asked for, and it is drawn when it is there: face_dirty. The rest has the time in it too)
+  const bool face_alone = view == HOME && side == 0 && notes.at < 1 && apps.at < 1 && rt_now && !pairing_shown();
+  face_update(face_state_now(now, secs_seen && screen != ASLEEP));
+  static bool alone_was;
+  if (t != shown_t || alone_was != face_alone) {
+    if (!face_alone) redraw = true;
+    shown_t = t, alone_was = face_alone;
+  }
+  if (face_dirty) face_dirty = false, redraw = true;
+  static uint32_t rev = UINT32_MAX;  // the choice of a face: the list, the previews (their time too)
+  static int mini_min = -1;
+  if (view == W_FACES && (rev != faces_rev || mini_min != now.tm_min)) {
+    if (rev != faces_rev) armed_ms = 0;
+    rev = faces_rev, mini_min = now.tm_min, scroll_to = min(scroll_to, (float)cards_end()), previews_ask(), redraw = true;
+  }
+  if (face_go_ms) {
+    if (face_shown != face_go_n) face_go_ms = 0, view == W_FACES ? go(HOME) : (void)0;
+    else if ((int32_t)(millis() - face_go_ms) > 3000) face_go_ms = 0;  // (it does not run: the choice stays)
+  }
   static int shown_bat = -2;
   if (bat_pct != shown_bat) {
     shown_bat = bat_pct, redraw = true;
@@ -869,6 +864,12 @@ void loop() {
     if (dragged(*h) || h->at == h->to) continue;
     h->at += (h->to - h->at) * 0.35f;
     if (fabsf(h->to - h->at) < 2) h->at = h->to;
+    moving = redraw = true;
+  }
+
+  if (drag != DRAG_SCROLL && scroll != scroll_to) {
+    scroll += (scroll_to - scroll) * 0.35f;
+    if (fabsf(scroll_to - scroll) < 1) scroll = scroll_to;
     moving = redraw = true;
   }
 

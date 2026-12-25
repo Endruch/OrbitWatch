@@ -119,6 +119,8 @@ class Security : public BLESecurityCallbacks {
   }
 };
 
+static void link_service();  // link.h
+
 static void bt_begin() {
   BLEDevice::init(NAME);
   BLEDevice::setSecurityCallbacks(new Security());
@@ -148,6 +150,7 @@ static void bt_begin() {
   hid->reportMap((uint8_t *)MAP, sizeof MAP);
   hid->startServices();
   hid->setBatteryLevel(100);
+  link_service();
   adv = BLEDevice::getAdvertising();
   adv->setAppearance(0x0180);  // a remote control
   adv->addServiceUUID(hid->hidService()->getUUID());
