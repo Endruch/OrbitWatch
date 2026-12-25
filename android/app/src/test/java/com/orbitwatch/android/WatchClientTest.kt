@@ -1,5 +1,8 @@
 package com.orbitwatch.android
 
+import com.orbitwatch.android.data.ACCENTS
+import com.orbitwatch.android.data.Choice
+import com.orbitwatch.android.data.THEMES
 import com.orbitwatch.android.protocol.CallEntry
 import com.orbitwatch.android.protocol.CallKind
 import com.orbitwatch.android.protocol.DialResult
@@ -8,6 +11,7 @@ import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.WatchClient
 import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
+import com.orbitwatch.android.protocol.WatchTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -213,6 +217,44 @@ class WatchClientTest {
             fail()
         } catch (e: WatchRefused) {
             assertEquals(1, e.status)
+        }
+    }
+
+    @Test
+    fun setsTheme() = checked {
+        val w = watch()
+        val own = w.client.theme()
+        assertEquals("", own.id)
+        assertEquals(THEMES[0].look.forWatch, own.colors)
+        for (t in THEMES) {
+            val theme = WatchTheme(t.id, t.look.forWatch)
+            w.client.setTheme(theme)
+            assertEquals(theme, w.client.theme())
+        }
+        w.client.setTheme(own)
+        assertEquals(own, w.client.theme())
+        try {
+            w.client.setTheme(WatchTheme("short", listOf(1, 2)))
+            fail()
+        } catch (e: WatchRefused) {
+            assertEquals(1, e.status)
+        }
+    }
+
+    @Test
+    fun themesAreReadable() {
+        fun light(c: Int) = listOf(16 to 0.2126, 8 to 0.7152, 0 to 0.0722).sumOf { (shift, k) ->
+            val v = (c shr shift and 0xFF) / 255.0
+            k * if (v <= 0.04045) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        fun contrast(a: Int, b: Int) = (maxOf(light(a), light(b)) + 0.05) / (minOf(light(a), light(b)) + 0.05)
+        for (t in THEMES) for (accent in ACCENTS + null) with(Choice(t.id, accent).look) {
+            for (under in listOf(bg, pane, shade)) {
+                assertTrue("${t.id} text", contrast(ink, under) > 7)
+                assertTrue("${t.id} dim ${contrast(dim, under)}", contrast(dim, under) > 4.5)
+            }
+            assertTrue("${t.id} on accent", contrast(0, this.accent) > 4.5)
+            assertTrue("${t.id} accent on tint ${contrast(this.accent, tint)}", contrast(this.accent, tint) > 3)
         }
     }
 

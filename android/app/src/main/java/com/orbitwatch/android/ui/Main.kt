@@ -41,6 +41,7 @@ import com.orbitwatch.android.R
 const val WATCH = 0
 const val FACES = 1
 const val APPS = 2
+const val THEMES_TAB = 3
 
 @Composable
 fun Main() {
@@ -66,6 +67,7 @@ fun Main() {
                     when (tab) {
                         WATCH -> WatchPage(s, packages, open) { tab = FACES }
                         FACES -> LibraryPage(false, s, packages, open)
+                        THEMES_TAB -> ThemesPage(s, open)
                         else -> LibraryPage(true, s, packages, open)
                     }
                 }
@@ -73,12 +75,14 @@ fun Main() {
                 page == "calls" -> CallsPage(s, back)
                 page == "device" -> DevicePage(s, back)
                 page == "settings" -> SettingsPage(back)
+                page.startsWith("theme:") -> ThemePage(page.substringAfter(':'), s, packages, back)
                 else -> ItemPage(page.substringAfter(':'), page.startsWith("app:"), s, packages, back)
             }
         }
-        if (page == null && s.transfer == null) Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF0B0F13)).navigationBarsPadding()) {
+        if (page == null && s.transfer == null) Row(Modifier.fillMaxWidth().background(Ink.bar).navigationBarsPadding()) {
             Tab(R.string.tab_watch, tab == WATCH, { tab = WATCH }) { on -> watchIcon(on) }
             Tab(R.string.tab_faces, tab == FACES, { tab = FACES }) { on -> facesIcon(on) }
+            Tab(R.string.tab_themes, tab == THEMES_TAB, { tab = THEMES_TAB }) { on -> themesIcon(on) }
             Tab(R.string.tab_apps, tab == APPS, { tab = APPS }) { on -> appsIcon(on) }
         }
     }
@@ -91,7 +95,7 @@ private fun androidx.compose.foundation.layout.RowScope.Tab(label: Int, on: Bool
 ) {
     Canvas(Modifier.size(56.dp, 3.dp)) { if (on) drawRoundRect(Ink.blue, cornerRadius = CornerRadius(size.height)) }
     Canvas(Modifier.padding(top = 4.dp).size(26.dp)) { icon(on) }
-    Text(stringResource(label), Modifier.padding(bottom = 10.dp), style = Words.tab, color = if (on) Ink.link else Ink.dim)
+    Text(stringResource(label), Modifier.padding(bottom = 10.dp), maxLines = 1, style = Words.tab, color = if (on) Ink.link else Ink.dim)
 }
 
 private fun ink(on: Boolean) = if (on) Ink.white else Ink.dim
@@ -106,6 +110,14 @@ private fun DrawScope.facesIcon(on: Boolean) {
     drawCircle(ink(on), size.width / 2 - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
     drawCircle(if (on) Ink.blue else Ink.dim, 3.5.dp.toPx(), Offset(size.width * 0.82f, size.height * 0.2f))
     drawCircle(if (on) Ink.orange else Ink.dim, 3.dp.toPx(), Offset(size.width * 0.36f, size.height * 0.6f))
+}
+
+private fun DrawScope.themesIcon(on: Boolean) {
+    val w = 2.dp.toPx()
+    val r = size.width / 2 - w
+    drawCircle(ink(on), r, style = Stroke(w))
+    drawArc(if (on) Ink.blue else Ink.dim, 90f, 180f, true, Offset(center.x - r + w * 2, center.y - r + w * 2), Size(2 * r - 4 * w, 2 * r - 4 * w))
+    drawCircle(if (on) Ink.orange else Ink.dim, 2.5.dp.toPx(), Offset(center.x + r / 2, center.y))
 }
 
 private fun DrawScope.appsIcon(on: Boolean) {

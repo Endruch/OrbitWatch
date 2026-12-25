@@ -142,6 +142,21 @@ The phone's time on the watch. The code: `link/timesync.h`. Status 2 to op 0x30 
 
 To try it without a phone: `orbit.py --usb time`.
 
+## Themes
+
+The colours of the watch's own screens: the settings, the sheets, the apps' grid, the call log. Faces and apps keep their own. The code:
+`link/theme.h`. Status 2 to op 0x50 means the firmware knows no themes.
+
+| op | Command | From | Data | Answer |
+|---|---|---|---|---|
+| 0x50 | THEME | phone | | version u8 (1), id (string, empty: the watch's own colours), how many colours u8 (8), colours |
+| 0x51 | THEME_SET | phone | id (string), how many colours u8 (8), colours | |
+
+- A colour is 3 bytes: red, green, blue. The order: background, panel, sheet, switched off, text, dim text, accent, accented panel.
+- THEME_SET with an empty id and 0 colours brings back the watch's own. Another number of colours or a wrong id: status 1, nothing changes.
+- The id is as a package's. The watch only keeps it and gives it back, so that the phone knows its theme again.
+- All the colours change in one frame. They are kept over a restart. Green and red (done, danger) are not in a theme.
+
 ## The package (.owp)
 
 `OWP1`, the number of files u16 (1..32), for each: name (string, up to 31, `a-z 0-9 - _ .`), size u32. Then the files themselves in the

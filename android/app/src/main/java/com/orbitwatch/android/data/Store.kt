@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.orbitwatch.android.protocol.Hello
 import com.orbitwatch.android.protocol.Installed
+import com.orbitwatch.android.protocol.WatchTheme
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -30,6 +31,48 @@ class Store(context: Context) {
             null
         }
         set(v) = p.edit { putString("snapshot", v?.let { write(it).toString() }) }
+
+    var phoneTheme: Choice
+        get() = choice(p.getString("theme", null)) ?: Choice(THEMES[0].id)
+        set(v) = p.edit { putString("theme", write(v).toString()) }
+
+    var themeEdits: Map<String, Choice>
+        get() = THEMES.mapNotNull { t -> choice(p.getString("theme_${t.id}", null))?.let { t.id to it } }.toMap()
+        set(v) = p.edit { THEMES.forEach { t -> putString("theme_${t.id}", v[t.id]?.let { write(it).toString() }) } }
+
+    var before: Before?
+        get() = try {
+            p.getString("theme_before", null)?.let { text ->
+                val o = JSONObject(text)
+                val colors = o.optJSONArray("colors")
+                Before(
+                    if (o.has("phone")) choice(o.getString("phone")) else null,
+                    colors?.let { c -> WatchTheme(o.getString("watch"), List(c.length()) { c.getInt(it) }) },
+                    o.optString("face").ifEmpty { null },
+                )
+            }
+        } catch (_: JSONException) {
+            null
+        }
+        set(v) = p.edit {
+            putString("theme_before", v?.let { b ->
+                JSONObject().apply {
+                    b.phone?.let { put("phone", write(it).toString()) }
+                    b.watch?.let { put("watch", it.id).put("colors", JSONArray(it.colors)) }
+                    b.face?.let { put("face", it) }
+                }.toString()
+            })
+        }
+
+    private fun write(c: Choice) = JSONObject().put("id", c.id).putOpt("accent", c.accent).putOpt("second", c.second)
+
+    private fun choice(s: String?): Choice? = try {
+        s?.let { JSONObject(it) }?.let { o ->
+            Choice(o.getString("id"), if (o.has("accent")) o.getInt("accent") else null, if (o.has("second")) o.getInt("second") else null)
+        }?.takeIf { c -> THEMES.any { it.id == c.id } }
+    } catch (_: JSONException) {
+        null
+    }
 
     private fun write(s: Snapshot) = JSONObject().apply {
         put("at", s.at)
