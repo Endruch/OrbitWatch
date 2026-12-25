@@ -187,27 +187,31 @@ static void fill(uint32_t c) {  // the whole band
 static void hline(uint16_t *row, int x0, int x1, uint16_t v) {  // x0 <= x < x1
   for (int i = max(0, x0); i < min(LCD_W, x1); i++) row[i] = v;
 }
-// A rounded rectangle (r: the corners), anti-aliased. Each row: its straight middle is one fill (fully covered, or
-// one coverage for the top and bottom edge rows); only the corners are worked out pixel by pixel
+// A rounded rectangle (r: the corners), anti-aliased. Each row: where the corners' circle covers fully is worked out
+// once (a root a row), that span is one fill; only the few pixels on its rim are covered pixel by pixel
 static void rrect(int x, int y, int w, int h, int r, uint32_t c) {
   const uint16_t v = rgb(c);
   r = min(r, min(w, h) / 2);
-  const float in2 = r > 1 ? (r - 0.5f) * (r - 0.5f) : 0;  // closer than this (squared): fully covered
+  const float cl = x + r, cr = x + w - r, ro = r + 0.5f, ri = r - 0.5f;  // the corners' centres (x); outer, inner
   for (int j = max(clip0, y); j < min(clip1, y + h); j++) {
-    const float fy = j + 0.5f, cy = fy < y + r ? y + r : fy > y + h - r ? y + h - r : fy, dy = fy - cy;
+    const float fy = j + 0.5f, dy = fy < y + r ? y + r - fy : fy > y + h - r ? fy - (y + h - r) : 0;
     uint16_t *row = ROW(j);
-    const float mid = r + 0.5f - fabsf(dy);  // the middle's coverage
-    if (mid >= 1) hline(row, x + r, x + w - r, v);
-    else if (mid > 0)
-      for (int i = max(0, x + r); i < min(LCD_W, x + w - r); i++) row[i] = blend(row[i], v, (int)(mid * 16));
-    for (int side = 0; side < 2; side++) {  // the two corners (or the sides, in the middle rows)
-      const int a = side ? x + w - r : x, b = side ? x + w : x + r;
-      const float cx = side ? x + w - r : x + r;
-      for (int i = max(0, a); i < min(LCD_W, b); i++) {
-        const float dx = i + 0.5f - cx, d2 = dx * dx + dy * dy;
-        if (d2 <= in2) row[i] = v;
-        else cover(row + i, v, r + 0.5f - sqrtf(d2));
+    if (dy == 0) {  // between the corners: the whole width
+      hline(row, x, x + w, v);
+      continue;
+    }
+    const float eo = sqrtf(fmaxf(0, ro * ro - dy * dy)), ei = dy < ri ? sqrtf(ri * ri - dy * dy) : -1;
+    const int lo = max(0, (int)floorf(cl - eo)), hi = min(LCD_W, (int)ceilf(cr + eo));
+    // fully covered: the pixels whose centre is within ei of a centre (none when ei < 0)
+    const int f0 = ei < 0 ? hi : max(lo, (int)ceilf(cl - ei - 0.5f)), f1 = ei < 0 ? hi : min(hi, (int)floorf(cr + ei - 0.5f) + 1);
+    for (int i = lo; i < hi; i++) {
+      if (i == f0 && f0 < f1) {
+        hline(row, f0, f1, v);
+        i = f1 - 1;
+        continue;
       }
+      const float fx = i + 0.5f, dx = fx < cl ? cl - fx : fx > cr ? fx - cr : 0;
+      cover(row + i, v, ro - sqrtf(dx * dx + dy * dy));
     }
   }
 }
