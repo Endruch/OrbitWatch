@@ -5,7 +5,8 @@
 //   button.h  — the side button; i2c.h — the bus, its one owner the task in touch.h; diag.h — loop()'s gaps, freezes
 // The screens: the clock face (Home) and the windows (Settings and its Display, Bluetooth, Clock > Date, System); a
 // window's title goes back. Over any of them, two sheets: the notifications, pulled down from the top edge, and the apps,
-// pulled up from the bottom one. The side button: to the face; on the face — the screen off; off — on again.
+// pulled up from the bottom one. Sideways:
+// a window goes away, the face is there; on the face the open apps come. The side button: to the face; on the face — the screen off; off — on again.
 // Pairing takes the Home screen while it lasts (its code wakes the screen).
 // The screen sleeps after the set time without a touch (not while pairing), or at once under a palm; a tap wakes it
 // (that tap presses nothing).
@@ -25,10 +26,11 @@
 #define EDGE_Y 60       // a tap above this on the face opens the notifications
 #define PULL_Y 100      // a drag that begins this near an edge pulls its sheet (the first report may come late, further in)
 #define PULL_FAST_Y (LCD_H / 3)  // ... or this near, if it goes fast
+#define SIDE_SLOP 20    // a drag goes sideways once it moved this far (px), twice as far as up or down
 #define FADE_MS 200     // the screen goes dark
 #define FIRMWARE "step 06"
 
-enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM };
+enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_SYSTEM, W_OPEN };  // (W_OPEN: the open apps)
 static View view = HOME;
 static bool redraw = true;
 enum { AWAKE, FADING, ASLEEP, WAKING };
@@ -41,8 +43,12 @@ static int armed_what;
 // The sheets over the view: how far each is out (0 closed .. LCD_H open) and where it goes when no finger drags it
 struct Sheet { float at, to; };
 static Sheet notes, apps;      // the notifications (from the top), the apps (from the bottom); one is out at a time
-enum { DRAG_NONE, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE };  // MAYBE: further from the edge, not known yet whether it is fast
+// MAYBE: further from the edge, not known yet whether it is fast; WAIT: no sheet's, it may go sideways yet
+enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE };
 static int drag = DRAG_NONE;
+// The window over the face, sideways: where it is (px, 0: in its place) and where it goes when no finger drags it; at
+// +-LCD_W it is gone (then the view is HOME)
+static float side, side_to;
 static Sheet *drag_sheet;      // whose drag it is
 static bool drag_on;           // it moved past TAP_SLOP: the sheet follows (till then it may be a tap)
 static TouchEv drag_0;         // where and when it began
@@ -57,8 +63,28 @@ static void save() {  // (the flash: the log says if it takes long)
   settings_save();
   mark(was);
 }
-static void go(View v) { view = v, armed_ms = 0, redraw = true; }
-static bool dragged(const Sheet &h) { return drag != DRAG_NONE && drag_on && drag_sheet == &h; }
+// The open apps: those whose windows were shown since the start, the latest first, each with the window it was left at.
+// Which app a window is of: app_of(); its name and icon: APPS[]
+#define OPEN_MAX 4  // (rows on the screen; one more and the oldest is closed)
+struct OpenApp { int8_t app; View at; };
+static OpenApp opened[OPEN_MAX];
+static int open_n;
+static int app_of(View v) { return v >= W_SETTINGS && v <= W_SYSTEM ? 0 : -1; }  // (0: Settings)
+static void open_close(int i) {  // the i-th is closed
+  for (open_n--; i < open_n; i++) opened[i] = opened[i + 1];
+  redraw = true;
+}
+static void open_note(View v) {
+  const int a = app_of(v);
+  if (a < 0) return;
+  int i = 0;
+  while (i < open_n && opened[i].app != a) i++;
+  if (i == open_n && open_n < OPEN_MAX) open_n++;
+  for (i = min(i, OPEN_MAX - 1); i > 0; i--) opened[i] = opened[i - 1];
+  opened[0] = {(int8_t)a, v};
+}
+static void go(View v) { open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true; }
+static bool dragged(const Sheet &h) { return (drag == DRAG_OPEN || drag == DRAG_CLOSE) && drag_on && drag_sheet == &h; }
 static bool out(const Sheet &h) { return h.at > 0.5f || h.to > 0; }  // (seen, or about to be)
 static bool open_all(const Sheet &h) { return h.at > LCD_H - 1; }
 static void sheet_set(Sheet &h, float to, bool at_once = false) {
@@ -66,7 +92,7 @@ static void sheet_set(Sheet &h, float to, bool at_once = false) {
   if (at_once) h.at = to;
   redraw = true;
 }
-static void drag_cancel() { drag = DRAG_NONE, redraw = true; }  // (the sheet goes back to where it was: its `to`)
+static void drag_cancel() { drag = DRAG_NONE, redraw = true; }  // (it goes back to where it was: its `to`)
 static void face_now() { drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), go(HOME); }
 static bool armed(int what) { return armed_ms && armed_what == what; }
 static bool arm(int what) {  // true on the second tap
@@ -366,9 +392,30 @@ static void draw_system_w() {
   button(445, armed(3) ? "Tap again" : "Restart", armed(3) ? BAD : PANE, armed(3) ? 0x000000 : BAD);
 }
 
-static void paint_view() {
+static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "System", ""};  // (by View)
+#define OPEN_Y(i) (152 + (i) * 90)
+#define OPEN_X (X0 + RW - 70)  // right of it a row's x: closes the app
+static void draw_open_w() {
+  header("Open apps");
+  if (!open_n) text(f_mid, "No open apps", LCD_W / 2, LCD_H / 2, DIM);
+  for (int i = 0; i < open_n; i++) {
+    const int y = OPEN_Y(i), x = X0 + RW - 40;
+    const App &a = APPS[opened[i].app];
+    const char *at = VIEW_S[opened[i].at];
+    rrect(X0, y - 40, RW, 80, 34, PANE);
+    a.icon(X0 + 40, y, INK, PANE);
+    text(f_tile, a.name, X0 + 74, *at ? y - 14 : y, INK, LEFT);
+    if (*at) text(f_small, at, X0 + 74, y + 17, DIM, LEFT);
+    circle(x, y, 22, OFFC);
+    stroke(x - 7, y - 7, x + 7, y + 7, 2, INK), stroke(x + 7, y - 7, x - 7, y + 7, 2, INK);
+  }
+}
+
+static void draw_home() { pairing_shown() ? draw_pairing() : draw_face(); }
+static void draw_view() {
   switch (view) {
-    case HOME: pairing_shown() ? draw_pairing() : draw_face(); break;
+    case HOME: draw_home(); break;
+    case W_OPEN: draw_open_w(); break;
     case W_SETTINGS: draw_settings_w(); break;
     case W_DISPLAY: draw_display_w(); break;
     case W_BT: draw_bt_w(); break;
@@ -377,12 +424,20 @@ static void paint_view() {
     case W_SYSTEM: draw_system_w(); break;
   }
 }
+static void paint_view() {
+  fill(BG);
+  if (side == 0) return draw_view();
+  draw_home();  // (a window on its way sideways: the face under it)
+  draw_dx = (int)side;
+  rrect(0, 0, LCD_W, LCD_H, 44, BG), draw_view();
+  draw_dx = 0;
+}
 static void paint() {  // one band (display.h: lcd_frame) — draws only
   // (what a sheet covers wholly in this band is not drawn under it: 44 — its round corners)
   const bool by_notes = open_all(notes) || clip1 <= notes.at - 44;
   const bool by_apps = open_all(apps) || clip0 >= LCD_H - apps.at + 44;
   if (!by_notes) {
-    if (!by_apps) fill(BG), paint_view();
+    if (!by_apps) paint_view();
     if (apps.at > 0.5f) draw_apps();
   }
   if (notes.at > 0.5f) draw_notes();
@@ -392,7 +447,7 @@ static void draw() {
   const uint32_t t0 = micros();
   f_bonds = bonds(), f_left = max(0, (int)(pair_until - millis()) / 1000), f_now = clock_now();
   lcd_frame(paint);
-  if (drag == DRAG_NONE && notes.at == notes.to && apps.at == apps.to)  // (not every frame of a drag)
+  if (drag == DRAG_NONE && notes.at == notes.to && apps.at == apps.to && side == side_to)  // (not every frame of a drag)
     Serial.printf("frame: %02d:%02d:%02d, %lu ms (drawing %lu, waiting for the bus %lu, for TE %lu; %lu bands sent)\n",
                   f_now.tm_hour, f_now.tm_min, f_now.tm_sec, (micros() - t0) / 1000, f_paint_us / 1000, f_wait_us / 1000,
                   f_te_us / 1000, f_sent);
@@ -444,13 +499,19 @@ static void on_tap(int x, int y) {
   Serial.printf("tap %d,%d\n", x, y);
   if (out(notes)) return tap_notes(x, y);
   if (out(apps)) return tap_apps(x, y);
+  if (side != 0) return;  // (on its way)
   if (view != HOME && y < 105) {  // a window's title: back
+    if (view == W_OPEN) return go(HOME);
     if (view == W_SETTINGS) return sheet_set(apps, LCD_H, true), go(HOME);
     return go(view == W_DATE ? W_CLOCK : W_SETTINGS);
   }
   switch (view) {
     case HOME:
       tap_home(x, y);
+      break;
+    case W_OPEN:
+      for (int i = 0; i < open_n; i++)
+        if (abs(y - OPEN_Y(i)) <= 40) return x > OPEN_X ? open_close(i) : go(opened[i].at);
       break;
     case W_SETTINGS:
       for (int k = 0; k < 4; k++)
@@ -494,21 +555,30 @@ static void on_tap(int x, int y) {
   }
 }
 
-// ---------- Drags: the sheets ----------
+// ---------- Drags: the sheets, sideways ----------
 // Whose a touch is, is settled where it begins, the same on every screen: near the top edge — the notifications', near
 // the bottom — the apps', a little further in — theirs too, if it goes fast and straight. A tap (TAP_SLOP) or a drag
-// mostly sideways (a slider's) is never a sheet's. An open sheet only closes, by a drag back from
-// anywhere: what was under it is always seen between the two. A palm lets go of the sheet.
+// mostly sideways is never a sheet's. An open sheet only closes, by a drag back from
+// anywhere: what was under it is always seen between the two. A palm lets go of it.
+// Sideways, either way, with no sheet out: a window goes off the face; on the face the open apps come over it.
 static void drag_to(const TouchEv &e) {  // the finger is there now
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
+  if (drag == DRAG_SIDE) {
+    const float at = constrain(view == W_OPEN && side_to != 0 ? dx - copysignf(LCD_W, dx) : dx, -LCD_W, LCD_W);
+    if (at != side) side = at, redraw = true;
+    return;
+  }
+  if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
+    if (drag == DRAG_CLOSE) return (void)(drag = DRAG_NONE);  // (a sheet is out)
+    if (view == HOME) go(W_OPEN), side_to = -copysignf(LCD_W, dx);  // (side_to: where it goes back to, let go early)
+    drag = DRAG_SIDE, drag_on = true;
+    return drag_to(e);
+  }
   const bool top = drag_sheet == &notes;
   const int d = top ? dy : -dy;  // (the way it opens: +)
   if (drag == DRAG_MAYBE && d >= 24 && d > 2 * abs(dx) && d * 4 >= ms) drag = DRAG_OPEN;  // (250 px/s)
   if (drag != DRAG_OPEN && drag != DRAG_CLOSE) return;
-  if (!drag_on) {
-    if (abs(dx) > 2 * TAP_SLOP && abs(dx) > abs(dy)) return (void)(drag = DRAG_NONE);
-    if ((drag == DRAG_OPEN ? d : -d) <= TAP_SLOP) return;
-  }
+  if (!drag_on && ((drag == DRAG_OPEN ? d : -d) <= TAP_SLOP || abs(dx) > abs(dy))) return;
   drag_on = true;
   const float at = constrain(drag == DRAG_OPEN ? (top ? e.y : LCD_H - e.y) + 30 : LCD_H + d, 0, LCD_H);
   if (at != drag_sheet->at) drag_sheet->at = at, redraw = true;
@@ -516,7 +586,9 @@ static void drag_to(const TouchEv &e) {  // the finger is there now
 static void on_touch(const TouchEv &e) {
   if (e.type == T_DOWN) {
     drag = DRAG_NONE, drag_0 = e, drag_on = false;
+    if (side != side_to) side_to != 0 ? go(HOME) : go(view);  // (still on its way: there at once)
     if (pairing_here()) return;
+    drag = DRAG_WAIT;
     const int bottom = LCD_H - 1 - e.y;
     auto take = [](Sheet &h, int how) { drag_sheet = &h, drag = how; };
     if (notes.to > 0) take(notes, DRAG_CLOSE);
@@ -528,7 +600,16 @@ static void on_touch(const TouchEv &e) {
   } else if (e.type == T_UP) {
     if (drag != DRAG_NONE && e.id == drag_0.id) {
       drag_to(e);  // (a swipe may begin and end between two frames)
-      if (dragged(*drag_sheet)) {
+      if (drag == DRAG_SIDE) {
+        const int dx = e.x - drag_0.x;
+        const bool fast = abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms);
+        const bool done = fast || abs(dx) > LCD_W * 0.3f, opens = side_to != 0;  // (opens: the open apps, coming)
+        if (opens == done) side_to = 0;
+        else if (!opens) side_to = copysignf(LCD_W, dx);
+        redraw = true;
+        Serial.printf("side: %s (moved %d in %lu ms)\n", side_to != 0 ? "to the face" : opens ? "the open apps" : "stays", dx,
+                      (unsigned long)(e.ms - drag_0.ms));
+      } else if (dragged(*drag_sheet)) {
         const int dy = e.y - drag_0.y, d = drag_sheet == &notes ? dy : -dy;
         const bool fast = abs(d) * 2 >= (int)(e.ms - drag_0.ms);  // (500 px/s: a flick, however short)
         const float at = drag_sheet->at;
@@ -691,6 +772,13 @@ void loop() {
     if (dragged(*h) || h->at == h->to) continue;
     h->at += (h->to - h->at) * 0.35f;
     if (fabsf(h->to - h->at) < 2) h->at = h->to;
+    moving = redraw = true;
+  }
+
+  if (drag != DRAG_SIDE && side != side_to) {  // the window, sideways
+    side += (side_to - side) * 0.35f;
+    if (fabsf(side_to - side) < 2) side = side_to;
+    if (side == side_to && side != 0) go(HOME);
     moving = redraw = true;
   }
 

@@ -211,6 +211,7 @@ static void lcd_frame(void (*paint)()) {
 }
 
 // ---------- Drawing (into the band: everything clipped to clip0..clip1) ----------
+static int draw_dx;  // everything below is drawn this much to the right (a screen sliding sideways); 0 but for that
 #define ROW(j) (fb + ((j) - clip0) * LCD_W)
 static inline uint16_t blend(uint16_t bg, uint16_t fg, int a) {  // swapped RGB565, a 0..16
   bg = (bg >> 8) | (bg << 8), fg = (fg >> 8) | (fg << 8);
@@ -246,7 +247,7 @@ static void hline(uint16_t *row, int x0, int x1, uint16_t v) {  // x0 <= x < x1
 // once (a root a row), that span is one fill; only the few pixels on its rim are covered pixel by pixel
 static void rrect(int x, int y, int w, int h, int r, uint32_t c) {
   const uint16_t v = rgb(c);
-  r = min(r, min(w, h) / 2);
+  x += draw_dx, r = min(r, min(w, h) / 2);
   const float cl = x + r, cr = x + w - r, ro = r + 0.5f, ri = r - 0.5f;  // the corners' centres (x); outer, inner
   for (int j = max(clip0, y); j < min(clip1, y + h); j++) {
     const float fy = j + 0.5f, dy = fy < y + r ? y + r - fy : fy > y + h - r ? fy - (y + h - r) : 0;
@@ -288,6 +289,7 @@ static void text(const Font &f, const char *s, int x, int y, uint32_t c, int ali
   const int j0 = max(0, clip0 - top), j1 = min((int)f.h, clip1 - top);
   if (j0 >= j1) return;  // (not in this band)
   const uint16_t v = rgb(c);
+  x += draw_dx;
   int px = align == LEFT ? x : x - text_w(f, s) / (align == CENTER ? 2 : 1);
   for (; *s; s++) {
     const uint8_t ch = *s;
@@ -312,6 +314,7 @@ static void text(const Font &f, const char *s, int x, int y, uint32_t c, int ali
 }
 // A thick line with round ends (hw: half its width). By the distance's square: only the rim's pixels need a root
 static void stroke(float x0, float y0, float x1, float y1, float hw, uint32_t c) {
+  x0 += draw_dx, x1 += draw_dx;
   const uint16_t v = rgb(c);
   const int xa = max(0, (int)(fminf(x0, x1) - hw - 1)), xb = min(LCD_W - 1, (int)(fmaxf(x0, x1) + hw + 1));
   const int ya = max(clip0, (int)(fminf(y0, y1) - hw - 1)), yb = min(clip1 - 1, (int)(fmaxf(y0, y1) + hw + 1));
