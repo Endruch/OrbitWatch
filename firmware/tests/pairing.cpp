@@ -12,7 +12,7 @@ static void link_service() { in_time = !air.started; }
 static int checks, fails;
 #define CK(c) do { checks++; if (!(c)) fails++, printf("FAIL line %d: %s (state %d, adv %d)\n", __LINE__, #c, (int)st, air.adv); } while (0)
 static ble_gap_conn_desc d{1, {}, {}};
-static void up() { air.adv = false, air.link = true, server->cb->onConnect(server, &d); }
+static void up() { d.sec_state = {}, air.adv = false, air.link = true, server->cb->onConnect(server, &d); }
 static void down() { air.link = false, server->cb->onDisconnect(server, &d); }
 static void auth(bool ok) { d.sec_state = {ok, ok, ok}, air.bonds += ok, BLEDevice::sec->onAuthenticationComplete(&d); }
 static void run(int ms) { while (ms > 0) bt_poll(), bt_battery(bat_pct, bat_charging), delay(10), ms -= 10; }
@@ -38,8 +38,22 @@ int main() {
   run(3100);
   CK(st == WAITING && air.adv);
 
+  d.sec_state = {}, air.adv = false, air.link = true, auth(true), run(20);
+  int drops = air.drops, asked = air.asked;
+  server->cb->onConnect(server, &d), run(20);
+  CK(st == CONNECTED && air.asked == asked);
+  run(60000);
+  CK(st == CONNECTED && air.drops == drops);
+  down(), run(20);
+  CK(st == WAITING && air.adv);
+  up(), run(20);
+  CK(st == CONNECTING && air.asked == asked + 1);
+  run(15500);
+  CK(air.drops == drops + 1);
+  down(), run(20);
+
   fresh();
-  int drops = air.drops;
+  drops = air.drops;
   up(), run(14000);
   CK(air.drops == drops);
   run(1500);

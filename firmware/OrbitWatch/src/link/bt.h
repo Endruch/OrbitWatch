@@ -60,13 +60,15 @@ static void bt_drop() {
   if (connected && conn_handle != 0xFFFF) server->disconnect(conn_handle);
 }
 
+static bool link_safe(const ble_gap_conn_desc *d) { return d->sec_state.encrypted && d->sec_state.authenticated; }
+
 class Link : public BLEServerCallbacks {
   void onConnect(BLEServer *, ble_gap_conn_desc *d) override {
-    connected = true, secured = false, conn_handle = d->conn_handle, connected_at = millis();
+    connected = true, secured = link_safe(d), conn_handle = d->conn_handle, connected_at = millis();
     snprintf(peer, sizeof peer, "%02X:%02X:%02X:%02X:%02X:%02X", d->peer_id_addr.val[5], d->peer_id_addr.val[4],
              d->peer_id_addr.val[3], d->peer_id_addr.val[2], d->peer_id_addr.val[1], d->peer_id_addr.val[0]);
-    Serial.printf("bt: connected %s\n", peer);
-    if (!pair_window) BLESecurity::startSecurity(d->conn_handle);
+    Serial.printf("bt: connected %s%s\n", peer, secured ? ", secured already" : "");
+    if (!pair_window && !secured) BLESecurity::startSecurity(d->conn_handle);
     changed = true;
   }
   void onDisconnect(BLEServer *, ble_gap_conn_desc *) override {
@@ -99,7 +101,7 @@ class Security : public BLESecurityCallbacks {
     return yes;
   }
   void onAuthenticationComplete(ble_gap_conn_desc *d) override {
-    secured = d->sec_state.encrypted && d->sec_state.authenticated;
+    secured = link_safe(d);
     Serial.printf("bt: security %s (bonded %d, %d bonds)\n", secured ? "on" : "FAILED", d->sec_state.bonded, bonds());
     if (!secured && !pair_window) st = FAILED, fail_until = millis() + 3000;
     if (!secured) server->disconnect(d->conn_handle);
