@@ -11,7 +11,8 @@
 // The screen sleeps after the set time without a touch (not while pairing), or at once under a palm; a tap wakes it
 // (that tap presses nothing).
 // loop() waits for nothing: the fade, the panel's waking, a player key's release and the vibration are timed by its turns.
-// In the serial log a letter sent to the watch: 4 / 8 — the pixels at 40 / 80 MHz; t — frames wait for TE or not.
+// In the serial log a letter sent to the watch: 4 / 8 — the pixels at 40 / 80 MHz; t — frames wait for TE or not;
+// f — the built-in faces that were removed are back.
 #include "diag.h"
 #include "display.h"
 #include "touch.h"
@@ -270,10 +271,9 @@ static int faces_in() {
   for (int i = 0; i < FACE_N; i++) n += face_in(i);
   return n;
 }
-static int face_at(int k) {  // the k-th in the choice: first those the watch has, then the removed ones
-  for (int in = 1; in >= 0; in--)
-    for (int i = 0; i < FACE_N; i++)
-      if (face_in(i) == in && k-- == 0) return i;
+static int face_at(int k) {  // the k-th of those the watch has
+  for (int i = 0; i < FACE_N; i++)
+    if (face_in(i) && k-- == 0) return i;
   return 0;
 }
 static void faces_check() {  // one face at least, and the chosen one is there
@@ -475,18 +475,18 @@ static void draw_open_w() {
 #define CARD_H 200
 #define CARD_X_Y (CARD_Y + CARD_H + 86)  // under its name: the x that removes it (tapped twice)
 #define ARM_FACE 10                     // (armed(): the face's index added)
+static int card_x(int k, int n) { return n == 1 ? (LCD_W - TILE_W) / 2 : TILE_X[k]; }  // (one alone: in the middle)
 static void draw_faces_w() {
   header("Faces");
   const int n = faces_in();
-  for (int k = 0; k < FACE_N; k++) {
-    const int i = face_at(k), x = TILE_X[k], cx = x + TILE_W / 2, cy = CARD_Y + CARD_H / 2;
-    const bool in = k < n, now = i == set.face;
+  for (int k = 0; k < n; k++) {
+    const int i = face_at(k), x = card_x(k, n), cx = x + TILE_W / 2;
+    const bool now = i == set.face;
     if (now) rrect(x - 5, CARD_Y - 5, TILE_W + 10, CARD_H + 10, 41, ACC);
     rrect(x, CARD_Y, TILE_W, CARD_H, 36, now ? BG : PANE);
-    if (in) FACES[i].mini(cx, cy);
-    else stroke(cx - 22, cy, cx + 22, cy, 3, DIM), stroke(cx, cy - 22, cx, cy + 22, 3, DIM);  // (removed: + brings it back)
-    text(f_small, FACES[i].name, cx, CARD_Y + CARD_H + 32, now ? ACC : in ? INK : DIM);
-    if (!in || n < 2) continue;  // (the last one stays)
+    FACES[i].mini(cx, CARD_Y + CARD_H / 2);
+    text(f_small, FACES[i].name, cx, CARD_Y + CARD_H + 32, now ? ACC : INK);
+    if (n < 2) continue;  // (the last one stays)
     const uint32_t c = armed(ARM_FACE + i) ? 0x000000 : INK;
     circle(cx, CARD_X_Y, 24, armed(ARM_FACE + i) ? BAD : OFFC);
     stroke(cx - 8, CARD_X_Y - 8, cx + 8, CARD_X_Y + 8, 2, c), stroke(cx + 8, CARD_X_Y - 8, cx - 8, CARD_X_Y + 8, 2, c);
@@ -494,14 +494,13 @@ static void draw_faces_w() {
 }
 static void tap_faces(int x, int y) {
   const int n = faces_in();
-  for (int k = 0; k < FACE_N; k++) {
-    const int i = face_at(k);
-    if (x < TILE_X[k] || x >= TILE_X[k] + TILE_W) continue;
+  for (int k = 0; k < n; k++) {
+    const int i = face_at(k), x0 = card_x(k, n);
+    if (x < x0 || x >= x0 + TILE_W) continue;
     if (y >= CARD_Y && y < CARD_Y + CARD_H + 50) {
-      if (k >= n) set.faces_off &= ~(1 << i), armed_ms = 0, redraw = true, save();
-      else if (i != set.face) set.face = i, save(), go(HOME);
-      else go(HOME);
-    } else if (y >= CARD_X_Y - 32 && y < CARD_X_Y + 36 && k < n && n > 1 && arm(ARM_FACE + i)) {
+      if (i != set.face) set.face = i, save();
+      go(HOME);
+    } else if (y >= CARD_X_Y - 32 && y < CARD_X_Y + 36 && n > 1 && arm(ARM_FACE + i)) {
       set.faces_off |= 1 << i, faces_check(), redraw = true, save();
       Serial.printf("face: %s removed, now %s\n", FACES[i].name, FACES[set.face].name);
     }
@@ -762,6 +761,7 @@ static void serial_poll() {  // (to compare on the watch, without another build)
     const int c = Serial.read();
     if (c == '4' || c == '8') lcd_px_slow = c == '4', Serial.printf("display: pixels at %d MHz\n", lcd_px_slow ? 40 : 80);
     else if (c == 't') te_on = !te_on, te_missed = 0, Serial.printf("display: TE %s\n", te_on ? "waited for" : "ignored");
+    else if (c == 'f') set.faces_off = 0, save(), Serial.println("face: all the built-in ones are back");
     else continue;
     memset(sent_hash, 0, sizeof sent_hash), redraw = true;
   }
