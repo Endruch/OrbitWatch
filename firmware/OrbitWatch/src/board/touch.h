@@ -42,7 +42,7 @@ static void bus_loop(void *) {
   bool down = false, cut = false, palm = false, ready = tp_setup();
   uint8_t id = 0;
   int x = 0, y = 0, x0 = 0, y0 = 0, most = 0, force = 0, heavy = 0, gestures = 0;
-  uint32_t t0 = 0, palm_ms = 0, read_ms = 0, power_ms = millis(), quiet_ms = millis();
+  uint32_t t0 = 0, palm_ms = 0, read_ms = 0, quiet_ms = millis();
   {
     uint8_t m[4] = {};
     const bool ok = i2c_read(i2c_tp, 0x86, m, 4);
@@ -68,10 +68,10 @@ static void bus_loop(void *) {
   };
   for (;;) {
     uint32_t why = 0;
-    xTaskNotifyWait(0, UINT32_MAX, &why, pdMS_TO_TICKS(down ? 25 : 1000));
+    xTaskNotifyWait(0, UINT32_MAX, &why, pdMS_TO_TICKS(down ? 25 : POWER_MS));
     bus_beat_ms = millis();
     if (why & BUS_RTC) rtc_write_due();
-    if (!down && millis() - power_ms > 30000) power_ms = millis(), power_read();
+    if (!down) power_poll();
     if (!(why & BUS_TOUCH) && !down) continue;
 
     uint8_t b[6];
