@@ -290,7 +290,7 @@ static void draw_settings_w() {
   tile(3, "System", b, false);
 }
 
-// The notifications: none yet (step 09)
+// The notifications: none yet (step 11)
 static void draw_notes() {
   const int h = (int)notes.at, dy = h - LCD_H;  // (its content slides down with it)
   if (open_all(notes)) fill(SHADE_BG);
