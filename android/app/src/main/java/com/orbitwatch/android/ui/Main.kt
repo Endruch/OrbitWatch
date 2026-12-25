@@ -73,7 +73,8 @@ fun Main() {
                 page == "pair" -> PairPage(back)
                 page == "calls" -> CallsPage(s, back)
                 page == "device" -> DevicePage(s, back)
-                page == "settings" -> SettingsPage(back)
+                page == "settings" -> SettingsPage(back) { open("language") }
+                page == "language" -> LanguagePage(back)
                 page.startsWith("edit:") -> packages.firstOrNull { !it.app && it.id == page.substringAfter(':') }?.let { EditorPage(it, s, back) } ?: LaunchedEffect(page) { back() }
                 else -> ItemPage(page.substringAfter(':'), page.startsWith("app:"), s, packages, open, back)
             }

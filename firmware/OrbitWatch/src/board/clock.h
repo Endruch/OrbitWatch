@@ -79,6 +79,3 @@ static void clock_begin() {
   const timeval tv = {mktime(&t), 0};
   settimeofday(&tv, nullptr);
 }
-
-static const char *const WDAY[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-static const char *const MONTH[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};

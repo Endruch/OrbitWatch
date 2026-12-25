@@ -11,6 +11,7 @@
   orbit.py calls tools/calls.json   as the phone: this call log to the watch, then each dial request is answered
                                     (--answer accepted / off / permission / unknown / busy / error / silent)
 
+  orbit.py lang <watch.txt>         as the phone: the watch's menus in this language (android/app/src/main/res/raw*/watch.txt)
   orbit.py time                     as the phone: this Mac's time to the watch (Settings > Clock > Phone sync on)
 
 By the USB: --usb [port] (without a port: the one /dev/cu.usbmodem* there is). By Bluetooth: --ble (the Mac is paired
@@ -23,6 +24,7 @@ STATUS = ["ok", "bad request", "no such command", "the storage is not ready", "n
           "too many of them"]
 CALLS_INFO, CALLS_BEGIN, CALLS_PUT, CALLS_END, DIAL, DIAL_RESULT = 0x20, 0x21, 0x22, 0x23, 0x28, 0x29
 TIME = 0x30
+LANG_BEGIN, LANG_PUT, LANG_END = 0x60, 0x61, 0x62
 CALL_KINDS = {"in": 1, "out": 2, "missed": 3, "rejected": 4}
 DIAL_ANSWERS = ["accepted", "off", "permission", "unknown", "busy", "error", "silent"]
 BAD_OFFSET, NO_UPLOAD, INCOMPLETE, NOT_FOUND = 7, 6, 8, 11
@@ -345,6 +347,16 @@ class Watch:
                 if not left:
                     raise
 
+    def lang_send(self, b):
+        tag, crc = b.split(b"\n")[0].strip().removeprefix(b"lang="), zlib.crc32(b)
+        at = struct.unpack("<H", self.call(LANG_BEGIN, struct.pack("<HIB", len(b), crc, len(tag)) + tag)[1])[0]
+        if at == len(b):
+            return "the watch has this language already"
+        while at < len(b):
+            at = struct.unpack("<H", self.call(LANG_PUT, struct.pack("<H", at) + b[at:at + 200], fine=(0, BAD_OFFSET))[1])[0]
+        self.call(LANG_END, struct.pack("<I", crc), timeout=4)
+        return f"{tag.decode()}: {len(b)} bytes sent"
+
     def dial_wait(self, timeout):
         until = time.time() + timeout
         while not self.dials and (left := until - time.time()) > 0:
@@ -414,12 +426,12 @@ def main():
     p.add_argument("--usb", nargs="?", const="", metavar="port")
     p.add_argument("--ble", action="store_true")
     p.add_argument("--log", action="store_true", help="the watch's log too (by the USB)")
-    p.add_argument("do", choices=["list", "install", "remove", "use", "format", "pack", "calls", "time"])
+    p.add_argument("do", choices=["list", "install", "remove", "use", "format", "pack", "calls", "time", "lang"])
     p.add_argument("what", nargs="?")
     p.add_argument("-o", dest="out")
     p.add_argument("--answer", choices=DIAL_ANSWERS, default="accepted", help="calls: what a dial request gets")
     args = p.parse_args()
-    if args.do in ("install", "remove", "use", "pack", "calls") and not args.what:
+    if args.do in ("install", "remove", "use", "pack", "calls", "lang") and not args.what:
         p.error(f"{args.do}: what?")
     if args.do == "pack":
         id_, blob, _ = pack(args.what)
@@ -445,6 +457,8 @@ def main():
         elif args.do == "time":
             if not w.time_send():
                 raise WatchError("its time is set by hand (Settings > Clock)")
+        elif args.do == "lang":
+            print(w.lang_send(open(args.what, "rb").read()))
         elif args.do == "format":
             w.call(FORMAT, b"ERASE", timeout=30, tries=1)
         else:

@@ -24,6 +24,9 @@ object Op {
     const val TIME_ASK = 0x31
     const val STYLE = 0x40
     const val STYLE_GET = 0x41
+    const val LANG_BEGIN = 0x60
+    const val LANG_PUT = 0x61
+    const val LANG_END = 0x62
     const val ANSWER = 0x80
 }
 
@@ -113,6 +116,12 @@ data class CallEntry(val kind: CallKind, val localSeconds: Long, val number: Str
             out.write(b)
         }
         return out.toByteArray()
+    }
+}
+
+class Words(val tag: String, val bytes: ByteArray) {
+    companion object {
+        fun of(bytes: ByteArray) = Words(String(bytes).lineSequence().first().substringAfter("lang=").trim(), bytes)
     }
 }
 

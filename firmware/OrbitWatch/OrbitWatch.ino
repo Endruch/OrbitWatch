@@ -92,6 +92,7 @@ static void time_watch(const tm &now) {
 }
 static void sync_watch() {
   if (time_changed) time_changed = false, redraw = true;
+  if (lang_poll()) redraw = true;
 }
 static void charge_watch() {
   static bool usb = bat_usb;
@@ -129,15 +130,15 @@ void setup() {
   diag_begin();
   haptics_begin();
   settings_load();
-  Serial.printf("settings: brightness %s, screen off after %s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", BRIGHT_S[set.bright],
-                SLEEP_S[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", HAP_S[set.haptic]);
+  Serial.printf("settings: brightness %s, screen off after %u s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", en(BRIGHT_W[set.bright]),
+                SLEEP_V[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", en(HAP_W[set.haptic]));
   lcd_level = BRIGHT_V[set.bright];
   Serial.println(lcd_begin() ? "display: ok" : "display: FAILED");
   i2c_begin();
   clock_begin();
   power_begin();
   haptics_power();
-  calls_begin();
+  calls_begin(), lang_begin();
   faces_begin(face_state_now(clock_now(), true));
   touch_begin();
   bt_begin();

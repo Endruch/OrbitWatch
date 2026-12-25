@@ -13,6 +13,7 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.CRC32
 import kotlin.random.Random
 
 interface FrameLink {
@@ -240,6 +241,24 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
     suspend fun dialResult(id: Long, result: DialResult) {
         val body = ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN).putInt(id.toInt()).put(result.ordinal.toByte()).array()
         ask(Op.DIAL_RESULT, body, 1000, 4, setOf(Status.OK, Status.NOT_FOUND))
+    }
+
+    suspend fun sendWords(words: Words): Boolean {
+        val b = words.bytes
+        val crc = CRC32().apply { update(b) }.value.toInt()
+        val sum = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(crc).array()
+        val tag = words.tag.toByteArray(Charsets.US_ASCII)
+        val begin = ByteBuffer.allocate(7 + tag.size).order(ByteOrder.LITTLE_ENDIAN).putShort(b.size.toShort()).putInt(crc).put(tag.size.toByte()).put(tag).array()
+        val room = minOf(link.frame, FRAME_MOST) - 4
+        var at = Reader(call(Op.LANG_BEGIN, begin).second).u16()
+        if (at == b.size) return false
+        while (at < b.size) {
+            val n = minOf(room, b.size - at)
+            val part = ByteBuffer.allocate(2 + n).order(ByteOrder.LITTLE_ENDIAN).putShort(at.toShort()).put(b, at, n).array()
+            at = Reader(call(Op.LANG_PUT, part, fine = setOf(Status.OK, Status.BAD_OFFSET)).second).u16()
+        }
+        call(Op.LANG_END, sum, timeout = 4000)
+        return true
     }
 
     suspend fun sendTime(localMillis: () -> Long): Boolean {

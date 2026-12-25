@@ -10,7 +10,7 @@ static void draw_notes() {
   time_text(s, sizeof s, f_now);
   battery_text(b, sizeof b);
   text(f_mid, s, X0 + 40, 70 + dy, INK, LEFT), text(f_small, b, X0 + RW - 40, 70 + dy, bat_charging ? OK : DIM, RIGHT);
-  text(f_mid, "No notifications", LCD_W / 2, LCD_H / 2 + dy, DIM);
+  text_in(f_mid, tr(L_no_notifications), LCD_W / 2, LCD_H / 2 + dy, RW, DIM);
   rrect(LCD_W / 2 - 30, h - 26, 60, 6, 3, OFFC);
 }
 static void tap_notes(int, int y) {
@@ -18,12 +18,12 @@ static void tap_notes(int, int y) {
 }
 
 struct App {
-  const char *name;
+  Word name;
   void (*icon)(int x, int y, uint32_t c, uint32_t bg);
   View view;
 };
 static const App APPS[] = {
-    {"Settings", icon_gear, W_SETTINGS},
+    {L_settings, icon_gear, W_SETTINGS},
 };
 #define APP_N ((int)(sizeof APPS / sizeof APPS[0]))
 #define APP_H 110
@@ -53,8 +53,8 @@ static void draw_apps() {
     rrect(x, y, TILE_W, APP_H, 30, PANE);
     if (k < 0) APPS[i].icon(x + 38, y + 36, INK, PANE);
     else prog_icon(progs[k].id, progs[k].name, x + 38, y + 36);
-    char s[NAME_MAX_ + 1];
-    snprintf(s, sizeof s, "%s", k < 0 ? APPS[i].name : progs[k].name);
+    char s[64];
+    snprintf(s, sizeof s, "%s", k < 0 ? tr(APPS[i].name) : progs[k].name);
     const Font &f = text_w(f_tile, s) > APP_NAME_W ? f_small : f_tile;
     name_fit(s, f, APP_NAME_W);
     text(f, s, x + 20, y + 82, INK, LEFT);
@@ -63,7 +63,7 @@ static void draw_apps() {
     cross(x + TILE_W - 34, y + 34, 22, 7, sure ? BAD : OFFC, sure ? 0x000000 : INK);
   }
   if (grid > 0) rrect(0, top, LCD_W, 105, 0, SHADE_BG);
-  header("Apps", top);
+  header(tr(L_apps), top);
 }
 static void app_go(const char *id) {
   snprintf(app_id, sizeof app_id, "%s", id);
@@ -90,21 +90,21 @@ static void tap_apps(int x, int y) {
 #define OPEN_Y(i) (152 + (i) * 90)
 #define OPEN_X (X0 + RW - 70)
 static void draw_open_w() {
-  header("Open apps");
-  if (!open_n) text(f_mid, "No open apps", LCD_W / 2, LCD_H / 2, DIM);
+  header(tr(L_open_apps));
+  if (!open_n) text_in(f_mid, tr(L_no_open_apps), LCD_W / 2, LCD_H / 2, RW, DIM);
   for (int i = 0; i < open_n; i++) {
     const int y = OPEN_Y(i), x = X0 + RW - 40;
     const bool own = opened[i].app != APP_INSTALLED;
     const int k = own ? -1 : prog_find(opened[i].id);
-    char name[NAME_MAX_ + 1];
-    snprintf(name, sizeof name, "%s", own ? APPS[opened[i].app].name : k < 0 ? "" : progs[k].name);
+    char name[64];
+    snprintf(name, sizeof name, "%s", own ? tr(APPS[opened[i].app].name) : k < 0 ? "" : progs[k].name);
     name_fit(name, f_tile, OPEN_X - X0 - 80);
-    const char *at = VIEW_S[opened[i].at];
+    const char *at = view_word(opened[i].at);
     rrect(X0, y - 40, RW, 80, 34, PANE);
     if (own) APPS[opened[i].app].icon(X0 + 40, y, INK, PANE);
     else prog_icon(opened[i].id, name, X0 + 40, y);
     text(f_tile, name, X0 + 74, *at ? y - 14 : y, INK, LEFT);
-    if (*at) text(f_small, at, X0 + 74, y + 17, DIM, LEFT);
+    if (*at) text_in(f_small, at, X0 + 74, y + 17, OPEN_X - X0 - 80, DIM, LEFT);
     cross(x, y, 22, 7, OFFC, INK);
   }
 }

@@ -5,12 +5,12 @@
 #define EDGE_Y 60
 
 static void draw_plain(int ox, int oy) {
-  char s[24];
+  char s[64];
   time_text(s, sizeof s, f_now);
   text(f_clock, s, LCD_W / 2 + ox, 200 + oy, INK);
-  snprintf(s, sizeof s, "%s %d %s%s", WDAY[f_now.tm_wday], f_now.tm_mday, MONTH[f_now.tm_mon],
+  snprintf(s, sizeof s, "%s %d %s%s", tr_wday(f_now.tm_wday), f_now.tm_mday, tr_month(f_now.tm_mon),
            set.h24 ? "" : f_now.tm_hour < 12 ? "  AM" : "  PM");
-  text(f_mid, s, LCD_W / 2 + ox, 318 + oy, DIM);
+  text_in(f_mid, s, LCD_W / 2 + ox, 318 + oy, RW, DIM);
 }
 static void draw_face() {
   static const int8_t SX[8] = {0, 5, 7, 5, 0, -5, -7, -5}, SY[8] = {-7, -5, 0, 5, 7, 5, 0, -5};
@@ -34,26 +34,26 @@ static void draw_pairing() {
       char s[16];
       snprintf(s, sizeof s, "%d", f_left);
       text(f_mid, s, 205, 175, ACC);
-      text(f_mid, "Pairing", 205, 290, INK);
-      button(440, "Cancel", PANE, INK);
+      text_in(f_mid, tr(L_pairing), 205, 290, RW, INK);
+      button(440, tr(L_cancel), PANE, INK);
       break;
     }
     case CONFIRM: {
-      text(f_mid, "Pair with phone?", 205, 120, INK);
+      text_in(f_mid, tr(L_pair_question), 205, 120, RW, INK);
       char s[8];
       snprintf(s, sizeof s, "%06lu", (unsigned long)code);
       rrect(25, 200, 360, 120, 28, PANE);
       text(f_big, s, 205, 262, INK);
       rrect(25, 400, 170, 76, 38, 0x3A1513);
-      text(f_mid, "No", 110, 438, BAD);
+      text_in(f_mid, tr(L_no), 110, 438, 140, BAD);
       rrect(215, 400, 170, 76, 38, OK);
-      text(f_mid, "Yes", 300, 438, 0x000000);
+      text_in(f_mid, tr(L_yes), 300, 438, 140, 0x000000);
       break;
     }
     default:
       circle(205, 175, 70, BAD);
       stroke(180, 150, 230, 200, 6, 0x000000), stroke(230, 150, 180, 200, 6, 0x000000);
-      text(f_mid, "Not paired", 205, 290, INK);
+      text_in(f_mid, tr(L_not_paired), 205, 290, RW, INK);
       break;
   }
 }

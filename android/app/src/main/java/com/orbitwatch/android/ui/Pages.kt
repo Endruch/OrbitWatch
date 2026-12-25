@@ -2,12 +2,14 @@ package com.orbitwatch.android.ui
 
 import android.Manifest.permission
 import android.annotation.SuppressLint
+import android.app.LocaleConfig
 import android.app.LocaleManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
+import android.os.LocaleList
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
@@ -48,6 +50,7 @@ import com.orbitwatch.android.Transfer
 import com.orbitwatch.android.Trouble
 import com.orbitwatch.android.WatchState
 import com.orbitwatch.android.protocol.Status
+import java.util.Locale
 
 fun has(c: Context, what: String) = c.checkSelfPermission(what) == PERMISSION_GRANTED
 
@@ -184,16 +187,35 @@ fun DevicePage(s: WatchState, back: () -> Unit) {
     }
 }
 
+private fun nameOf(l: Locale) = l.getDisplayName(l).replaceFirstChar { it.titlecase(l) }
+
+private fun chosenLanguage(c: Context): Locale? = c.getSystemService(LocaleManager::class.java).applicationLocales.get(0)
+
+@Composable
+fun LanguagePage(back: () -> Unit) {
+    val c = LocalContext.current
+    val now = LocalConfiguration.current.let { remember(it) { chosenLanguage(c) } }
+    val all = remember { LocaleConfig(c).supportedLocales?.let { l -> List(l.size()) { l[it] } }.orEmpty().sortedBy { nameOf(it) } }
+    fun choose(l: Locale?) {
+        c.getSystemService(LocaleManager::class.java).applicationLocales = if (l == null) LocaleList.getEmptyLocaleList() else LocaleList(l)
+    }
+    Page(stringResource(R.string.language), back) {
+        Scrolling {
+            Choice(stringResource(R.string.language_system), now == null) { choose(null) }
+            all.forEach { l -> Choice(nameOf(l), now?.language == l.language) { choose(l) } }
+        }
+    }
+}
+
 @SuppressLint("BatteryLife")
 @Composable
-fun SettingsPage(back: () -> Unit) {
+fun SettingsPage(back: () -> Unit, language: () -> Unit) {
     val c = LocalContext.current
     var seen by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { seen++ }
     val free = remember(seen) { c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName) }
     val notes = remember(seen) { has(c, permission.POST_NOTIFICATIONS) }
-    val locale = LocalConfiguration.current.locales[0]
-    val chosen = remember(seen, locale) { c.getSystemService(LocaleManager::class.java).applicationLocales.get(0) ?: locale }
+    val chosen = LocalConfiguration.current.let { remember(seen, it) { chosenLanguage(c) } }
     val own = Uri.fromParts("package", c.packageName, null)
     fun go(vararg i: Intent) {
         for (one in i) try {
@@ -203,9 +225,7 @@ fun SettingsPage(back: () -> Unit) {
     }
     Page(stringResource(R.string.app_settings), back) {
         Scrolling {
-            Entry(stringResource(R.string.language), chosen.getDisplayLanguage(chosen).replaceFirstChar { it.titlecase(chosen) }) {
-                go(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, own), Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, own))
-            }
+            Entry(stringResource(R.string.language), chosen?.let { nameOf(it) } ?: stringResource(R.string.language_system), onClick = language)
             Entry(stringResource(R.string.background), stringResource(if (free) R.string.background_allowed else R.string.background_limited)) {
                 go(
                     if (free) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, own),
