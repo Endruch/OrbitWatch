@@ -20,20 +20,21 @@ CPP="clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. -I$O -I$O/sketch"
 $CPP store.cpp $O/lua/*.o -o $O/store & a=$!
 $CPP ui.cpp $O/lua/*.o -o $O/ui & b=$!
 $CPP haptics.cpp $O/lua/*.o -o $O/haptics & d=$!
+clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -Ible -I. pairing.cpp -o $O/pairing & e=$!
 $CPP watch.cpp $O/lua/*.o -o $O/watch & c=$!
 for f in $W/src/lua/*.c; do  # (as the watch's: small, no sanitizers — for the stack)
   o=$O/lua2/$(basename "$f" .c).o; mkdir -p $O/lua2
   [ "$o" -nt "$f" ] && [ "$o" -nt $W/src/lua/luaconf.h ] || clang -Os -w -c "$f" -o "$o"
 done
 clang++ -std=gnu++20 -Os -w -DORBIT_HOST -Iinc -I. -I$O/sketch stack.cpp $O/lua2/*.o -o $O/deepest || exit 1
-wait $a && wait $b && wait $c && wait $d || exit 1
+wait $a && wait $b && wait $c && wait $d && wait $e || exit 1
 r=0
 $O/deepest | tail -1; $O/deepest >/dev/null || r=1
 $O/store $O/pk & a=$!
 $O/ui $O/pk $O & b=$!
 python3 test_link.py & c=$!
 $O/haptics $O/pk $O & d=$!
-wait $a || r=1; wait $b || r=1; wait $c || r=1; wait $d || r=1
+wait $a || r=1; wait $b || r=1; wait $c || r=1; wait $d || r=1; $O/pairing || r=1
 python3 - $O <<'P'
 import glob, sys
 from PIL import Image

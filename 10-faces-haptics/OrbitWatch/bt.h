@@ -48,7 +48,7 @@ static int bonds() {
 enum { ADV_OFF, ADV_SLOW, ADV_FAST };
 static void advertise(int how) {
   static int now = ADV_OFF;
-  if (how == now) return;
+  if (how == now && (how == ADV_OFF || ble_gap_adv_active())) return;
   if (now != ADV_OFF) adv->stop();
   if (how == ADV_FAST) adv->setMinInterval(32), adv->setMaxInterval(48);    // 20..30 ms
   if (how == ADV_SLOW) adv->setMinInterval(240), adv->setMaxInterval(320);  // 150..200 ms
@@ -113,8 +113,9 @@ class Security : public BLESecurityCallbacks {
   void onAuthenticationComplete(ble_gap_conn_desc *d) override {
     secured = d->sec_state.encrypted && d->sec_state.authenticated;
     Serial.printf("bt: security %s (bonded %d, %d bonds)\n", secured ? "on" : "FAILED", d->sec_state.bonded, bonds());
-    pair_window = false;
-    if (!secured) st = FAILED, fail_until = millis() + 3000, server->disconnect(d->conn_handle);
+    if (!secured && !pair_window) st = FAILED, fail_until = millis() + 3000;
+    if (!secured) server->disconnect(d->conn_handle);
+    else pair_window = false;
     changed = true;
   }
 };
@@ -186,7 +187,7 @@ static void bt_poll() {
     changed = true;
   }
   // Someone connected but did not secure the link (no keys, outside the pairing window): let the phone back in
-  if (connected && !secured && !pair_window && st != CONFIRM && millis() - connected_at > STRANGER_S * 1000u) {
+  if (connected && !secured && st != CONFIRM && millis() - connected_at > STRANGER_S * 1000u) {
     Serial.println("bt: not secured in time — dropped");
     bt_drop(), connected_at = millis();
   }

@@ -173,8 +173,8 @@ class Ble:
 
     async def open(self, name):
         from bleak import BleakClient, BleakScanner
-        dev = await BleakScanner.find_device_by_filter(lambda d, a: name in (d.name, a.local_name), timeout=8)
-        dev = dev or await self.system_link(name)
+        dev = await self.system_link(name)
+        dev = dev or await BleakScanner.find_device_by_filter(lambda d, a: name in (d.name, a.local_name), timeout=8)
         if not dev:
             raise LinkLost("the watch is not seen")
         self.c = BleakClient(dev, disconnected_callback=lambda _: setattr(self, "lost", True), services=[SERVICE])
