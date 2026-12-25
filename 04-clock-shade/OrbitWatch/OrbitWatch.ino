@@ -299,8 +299,9 @@ static void paint() {  // one band (display.h: lcd_frame) — draws only
   fill(BG);
   switch (view) {
     case HOME:
+      // (a band the shade covers wholly: no face under it — the open shade alone, its drags ~twice as fast)
       if (pairing_shown()) draw_pairing();
-      else draw_face();
+      else if (clip1 > shade - 44) draw_face();
       if (shade > 0.5f) draw_shade();
       break;
     case W_DISPLAY: draw_display_w(); break;
@@ -499,7 +500,8 @@ void loop() {
   // The clock: a new minute (a new second, when shown); the battery
   static int shown_t = -1;
   const tm now = clock_now();
-  const int t = set.secs ? now.tm_sec : now.tm_min;
+  const bool secs_seen = set.secs && view == HOME && shade < 1 && !pairing_shown();
+  const int t = secs_seen ? now.tm_sec : now.tm_min;
   if (t != shown_t) shown_t = t, redraw = true;
   static int shown_bat = -2;
   power_poll();
