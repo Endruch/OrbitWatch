@@ -1,0 +1,122 @@
+#pragma once
+#include "screens.h"
+
+#define PULL_Y 100
+#define PULL_FAST_Y (LCD_H / 3)
+#define SIDE_SLOP 20
+#define HOLD_MS 600
+
+static void on_tap(int x, int y) {
+  Serial.printf("tap %d,%d\n", x, y);
+  if (out(notes)) return tap_notes(x, y);
+  if (out(apps)) return tap_apps(x, y);
+  if (side != 0) return;
+  if (view != HOME && y < 105) {
+    if (view == W_SETTINGS) sheet_set(apps, LCD_H, true);
+    return go(SCREENS[view].back);
+  }
+  SCREENS[view].tap(x, y);
+}
+static void drag_to(const TouchEv &e) {
+  const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
+  if (drag == DRAG_SIDE) {
+    const float at = constrain(side_to + dx, -LCD_W, LCD_W);
+    if (at != side) side = at, redraw = true;
+    return;
+  }
+  if (drag == DRAG_SCROLL) {
+    const float at = constrain(scroll_0 - dy, 0, cards_end());
+    if (at != scroll) scroll = scroll_to = at, redraw = true;
+    return;
+  }
+  if (drag == DRAG_WAIT && view == W_FACES && cards_end() && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
+    drag = DRAG_SCROLL, drag_on = true, scroll_0 = scroll;
+    return drag_to(e);
+  }
+  if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
+    if (drag == DRAG_CLOSE) return (void)(drag = DRAG_NONE);
+    if (view == HOME) go(W_OPEN), side_to = -copysignf(LCD_W, dx);
+    drag = DRAG_SIDE, drag_on = true;
+    return drag_to(e);
+  }
+  const bool top = drag_sheet == &notes;
+  const int d = top ? dy : -dy;
+  if (drag == DRAG_MAYBE && d >= 24 && d > 2 * abs(dx) && d * 4 >= ms) drag = DRAG_OPEN;
+  if (drag != DRAG_OPEN && drag != DRAG_CLOSE) return;
+  if (!drag_on && ((drag == DRAG_OPEN ? d : -d) <= TAP_SLOP || abs(dx) > abs(dy))) return;
+  drag_on = true;
+  const float at = constrain(drag == DRAG_OPEN ? (top ? e.y : LCD_H - e.y) + 30 : LCD_H + d, 0, LCD_H);
+  if (at != drag_sheet->at) drag_sheet->at = at, redraw = true;
+}
+static void on_touch(const TouchEv &e) {
+  if (e.type == T_DOWN) {
+    drag = DRAG_NONE, drag_0 = e, drag_on = hold_off = false;
+    if (side != side_to) side_to != 0 ? go(HOME) : go(view);
+    if (pairing_here()) return;
+    drag = DRAG_WAIT;
+    const int bottom = LCD_H - 1 - e.y;
+    auto take = [](Sheet &h, int how) { drag_sheet = &h, drag = how; };
+    if (notes.to > 0) take(notes, DRAG_CLOSE);
+    else if (apps.to > 0) take(apps, DRAG_CLOSE);
+    else if (e.y < PULL_Y) take(notes, DRAG_OPEN);
+    else if (bottom < PULL_Y) take(apps, DRAG_OPEN);
+    else if (view == W_FACES && cards_end()) {}
+    else if (e.y < PULL_FAST_Y) take(notes, DRAG_MAYBE);
+    else if (bottom < PULL_FAST_Y) take(apps, DRAG_MAYBE);
+  } else if (e.type == T_UP) {
+    if (drag != DRAG_NONE && e.id == drag_0.id) {
+      drag_to(e);
+      if (drag == DRAG_SCROLL) {
+        const float v = (float)(drag_0.y - e.y) / max(1, (int)(e.ms - drag_0.ms));
+        scroll_to = constrain(scroll + v * 200, 0, cards_end()), redraw = true;
+      } else if (drag == DRAG_SIDE) {
+        const int dx = e.x - drag_0.x;
+        const bool fast = abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms);
+        const bool done = fast || abs(dx) > LCD_W * 0.3f, opens = side_to != 0;
+        if (opens ? done && dx * side_to < 0 : !done) side_to = 0;
+        else if (!opens) side_to = copysignf(LCD_W, dx);
+        redraw = true;
+        Serial.printf("side: %s (moved %d in %lu ms)\n", side_to != 0 ? "to the face" : opens ? "the open apps" : "stays", dx,
+                      (unsigned long)(e.ms - drag_0.ms));
+      } else if (drag_sheet && dragged(*drag_sheet)) {
+        const int dy = e.y - drag_0.y, d = drag_sheet == &notes ? dy : -dy;
+        const bool fast = abs(d) * 2 >= (int)(e.ms - drag_0.ms);
+        const float at = drag_sheet->at;
+        const bool opens = drag == DRAG_OPEN ? at > LCD_H * 0.3f || (fast && d >= 40) : at >= LCD_H * 0.75f && !(fast && d <= -40);
+        sheet_set(*drag_sheet, opens ? LCD_H : 0);
+        Serial.printf("sheet: %s %s (from y %d, moved %d in %lu ms)\n", drag_sheet == &notes ? "notifications" : "apps",
+                      opens ? "open" : "closed", drag_0.y, dy, (unsigned long)(e.ms - drag_0.ms));
+      }
+    }
+    drag = DRAG_NONE;
+  }
+}
+static void hold_poll(const TouchEv &p) {
+  if (drag == DRAG_NONE || drag_on || view != HOME || out(notes) || out(apps) || screen != AWAKE) return;
+  if (abs(p.x - drag_0.x) > TAP_SLOP || abs(p.y - drag_0.y) > TAP_SLOP) return (void)(hold_off = true);
+  if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
+  Serial.println("face: held");
+  drag = DRAG_NONE, scroll = scroll_to = 0, go(W_FACES), haptics_touch(set.haptic);
+}
+
+static bool motion_poll() {
+  bool moving = false;
+  for (Sheet *h : {&notes, &apps}) {
+    if (dragged(*h) || h->at == h->to) continue;
+    h->at += (h->to - h->at) * 0.35f;
+    if (fabsf(h->to - h->at) < 2) h->at = h->to;
+    moving = redraw = true;
+  }
+  if (drag != DRAG_SCROLL && scroll != scroll_to) {
+    scroll += (scroll_to - scroll) * 0.35f;
+    if (fabsf(scroll_to - scroll) < 1) scroll = scroll_to;
+    moving = redraw = true;
+  }
+  if (drag != DRAG_SIDE && side != side_to) {
+    side += (side_to - side) * 0.35f;
+    if (fabsf(side_to - side) < 2) side = side_to;
+    if (side == side_to && side != 0) go(HOME);
+    moving = redraw = true;
+  }
+  return moving;
+}

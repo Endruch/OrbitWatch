@@ -1,0 +1,36 @@
+#pragma once
+#include <Preferences.h>
+
+static const uint8_t BRIGHT_V[4] = {50, 110, 200, 255};
+static const char *const BRIGHT_S[4] = {"Low", "Mid", "High", "Max"};
+static const uint16_t SLEEP_V[6] = {10, 15, 30, 60, 300, 0};
+static const char *const SLEEP_S[6] = {"10 s", "15 s", "30 s", "1 m", "5 m", "Never"};
+
+struct Settings {
+  uint8_t bright = 2;
+  uint8_t sleep = 1;
+  bool palm = true;
+  bool bt = true;
+  bool h24 = true;
+  bool secs = false;
+  uint8_t haptic = 2;
+};
+static Settings set;
+static Preferences prefs;
+
+static void settings_load() {
+  prefs.begin("orbit", false);
+  set.bright = min<int>(prefs.getUChar("bright", set.bright), 3);
+  set.sleep = min<int>(prefs.getUChar("sleep", set.sleep), 5);
+  set.palm = prefs.getBool("palm", set.palm);
+  set.bt = prefs.getBool("bt", set.bt);
+  set.h24 = prefs.getBool("h24", set.h24);
+  set.secs = prefs.getBool("secs", set.secs);
+  set.haptic = min<int>(prefs.getUChar("haptic", set.haptic), 3);
+}
+static void settings_save() {
+  prefs.putUChar("bright", set.bright), prefs.putUChar("sleep", set.sleep);
+  prefs.putBool("palm", set.palm), prefs.putBool("bt", set.bt);
+  prefs.putBool("h24", set.h24), prefs.putBool("secs", set.secs);
+  prefs.putUChar("haptic", set.haptic);
+}

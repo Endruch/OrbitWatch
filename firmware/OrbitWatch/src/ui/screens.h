@@ -1,0 +1,56 @@
+#pragma once
+#include "../board/display.h"
+#include "face_picker.h"
+#include "home.h"
+#include "shell.h"
+#include "windows.h"
+
+struct Screen {
+  void (*draw)();
+  void (*tap)(int x, int y);
+  View back;
+};
+static const Screen SCREENS[] = {
+    {draw_home, tap_home, HOME},
+    {draw_settings_w, tap_settings, HOME},
+    {draw_display_w, tap_display, W_SETTINGS},
+    {draw_bt_w, tap_bt, W_SETTINGS},
+    {draw_clock_w, tap_clock, W_SETTINGS},
+    {draw_date_w, tap_date, W_CLOCK},
+    {draw_haptics_w, tap_haptics, W_SETTINGS},
+    {draw_system_w, tap_system, W_SETTINGS},
+    {draw_open_w, tap_open, HOME},
+    {draw_faces_w, tap_faces, HOME},
+};
+static_assert(sizeof SCREENS / sizeof SCREENS[0] == VIEW_N, "one screen for each view");
+
+static void paint_view() {
+  fill(BG);
+  if (side == 0) return SCREENS[view].draw();
+  draw_home();
+  draw_dx = (int)side;
+  rrect(0, 0, LCD_W, LCD_H, 44, BG), SCREENS[view].draw();
+  draw_dx = 0;
+}
+static void paint() {
+  const bool by_notes = open_all(notes) || clip1 <= notes.at - 44;
+  const bool by_apps = open_all(apps) || clip0 >= LCD_H - apps.at + 44;
+  if (!by_notes) {
+    if (!by_apps) paint_view();
+    if (apps.at > 0.5f) draw_apps();
+  }
+  if (notes.at > 0.5f) draw_notes();
+}
+static void draw() {
+  const Stage was = mark(S_DRAW);
+  const uint32_t t0 = micros();
+  f_bonds = bonds(), f_left = max(0, (int)(pair_until - millis()) / 1000), f_now = clock_now();
+  faces_lock();
+  lcd_frame(paint);
+  faces_unlock();
+  if (drag == DRAG_NONE && notes.at == notes.to && apps.at == apps.to && side == side_to)
+    Serial.printf("frame: %02d:%02d:%02d, %lu ms (drawing %lu, waiting for the bus %lu, for TE %lu; %lu bands sent)\n",
+                  f_now.tm_hour, f_now.tm_min, f_now.tm_sec, (micros() - t0) / 1000, f_paint_us / 1000, f_wait_us / 1000,
+                  f_te_us / 1000, f_sent);
+  mark(was);
+}

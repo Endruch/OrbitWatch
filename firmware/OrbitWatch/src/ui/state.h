@@ -1,0 +1,94 @@
+#pragma once
+#include "../settings.h"
+#include "../board/diag.h"
+#include "../board/haptics.h"
+#include "../board/touch.h"
+#include "../gfx/draw.h"
+#include "../link/bt.h"
+
+#define ARM_MS 3000
+
+enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_DATE, W_HAPTICS, W_SYSTEM, W_OPEN, W_FACES, VIEW_N };
+static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Date", "Haptics", "System", "", ""};
+
+static View view = HOME;
+static bool redraw = true;
+enum { AWAKE, FADING, ASLEEP, WAKING };
+static int screen = AWAKE;
+static uint32_t fade_ms;
+static uint32_t active_ms;
+static uint32_t armed_ms;
+static int armed_what;
+
+struct Sheet { float at, to; };
+static Sheet notes, apps;
+enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL };
+static int drag = DRAG_NONE;
+static float side, side_to;
+static Sheet *drag_sheet;
+static bool drag_on;
+static TouchEv drag_0;
+static float scroll, scroll_to, scroll_0;
+static bool hold_off;
+
+static int f_bonds, f_left;
+static tm f_now;
+
+static bool tapping;
+static void pressed() {
+  if (tapping) tapping = false, haptics_touch(set.haptic);
+}
+static void save() {
+  pressed();
+  const Stage was = mark(S_FLASH);
+  settings_save();
+  mark(was);
+}
+
+static void store_quiet() {
+  for (int i = 0; hap_n && i < 100; i += 5) delay(5);
+}
+
+#define OPEN_ROWS 4
+struct OpenApp { int8_t app; View at; };
+static OpenApp opened[OPEN_ROWS];
+static int open_n;
+static int app_of(View v) { return v >= W_SETTINGS && v <= W_SYSTEM ? 0 : -1; }
+static void open_close(int i) {
+  pressed();
+  for (open_n--; i < open_n; i++) opened[i] = opened[i + 1];
+  redraw = true;
+}
+static void open_note(View v) {
+  const int a = app_of(v);
+  if (a < 0) return;
+  int i = 0;
+  while (i < open_n && opened[i].app != a) i++;
+  if (i == open_n && open_n < OPEN_ROWS) open_n++;
+  for (i = min(i, OPEN_ROWS - 1); i > 0; i--) opened[i] = opened[i - 1];
+  opened[0] = {(int8_t)a, v};
+}
+static void go(View v) { pressed(), open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true; }
+static bool dragged(const Sheet &h) { return (drag == DRAG_OPEN || drag == DRAG_CLOSE) && drag_on && drag_sheet == &h; }
+static bool out(const Sheet &h) { return h.at > 0.5f || h.to > 0; }
+static bool open_all(const Sheet &h) { return h.at > LCD_H - 1; }
+static void sheet_set(Sheet &h, float to, bool at_once = false) {
+  pressed();
+  h.to = to;
+  if (at_once) h.at = to;
+  redraw = true;
+}
+static void drag_cancel() { drag = DRAG_NONE, redraw = true; }
+static void face_now() { drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), go(HOME); }
+static bool armed(int what) { return armed_ms && armed_what == what; }
+static bool arm(int what) {
+  pressed();
+  if (armed(what)) return armed_ms = 0, true;
+  armed_ms = millis() | 1, armed_what = what, redraw = true;
+  return false;
+}
+static bool pairing_shown() { return st == PAIRING || st == CONFIRM || st == FAILED; }
+static bool pairing_here() { return view == HOME && pairing_shown(); }
+static void armed_poll() {
+  if (armed_ms && (int32_t)(millis() - armed_ms) > ARM_MS) armed_ms = 0, redraw = true;
+}
