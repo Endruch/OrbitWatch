@@ -57,6 +57,27 @@ static void log_(uint8_t ch, uint32_t rev, int n, int same = 1) {
   for (int i = 0; i < n; i++) CK(ask(ch, OP_CALLS_PUT, put_(i, entry(1 + i % 4, time(nullptr) - i * 4000, "+1555" + std::to_string(1000 + i / same), i % 3 ? "\u0418\u043C\u044F " + std::to_string(i) : ""))) == 0);
   CK(ask(ch, OP_CALLS_END, u32(rev)) == 0);
 }
+static void sample() {
+  static const struct { int ago, kind; const char *num, *name; } C[] = {
+      {4, CALL_MISSED, "+70000000001", "\u0410\u043D\u043D\u0430 \u041F\u0435\u0442\u0440\u043E\u0432\u0430"},
+      {9, CALL_MISSED, "+70000000001", "\u0410\u043D\u043D\u0430 \u041F\u0435\u0442\u0440\u043E\u0432\u0430"},
+      {31, CALL_MISSED, "+70000000001", "\u0410\u043D\u043D\u0430 \u041F\u0435\u0442\u0440\u043E\u0432\u0430"},
+      {55, CALL_OUT, "+15550100", "John Smith"},
+      {140, CALL_IN, "+70000000002", "\u041C\u0430\u043C\u0430"},
+      {300, CALL_REJECTED, "+70000000003", ""},
+      {1500, CALL_IN, "+70000000004", "\u041A\u043E\u043D\u0441\u0442\u0430\u043D\u0442\u0438\u043D \u041A\u043E\u043D\u0441\u0442\u0430\u043D\u0442\u0438\u043D\u043E\u043F\u043E\u043B\u044C\u0441\u043A\u0438\u0439, \u0440\u0435\u043C\u043E\u043D\u0442 \u0447\u0430\u0441\u043E\u0432"},
+      {1700, CALL_OUT, "+15550101", "Zoë Müller"},
+      {3100, CALL_IN, "", ""},
+      {4600, CALL_OUT, "+70000000005", "\u0401\u043B\u043A\u0430"},
+      {4603, CALL_OUT, "+70000000005", "\u0401\u043B\u043A\u0430"},
+      {20000, CALL_MISSED, "+15550102", "Service Center 24/7"},
+      {40000, CALL_IN, "112", ""},
+  };
+  const int n = sizeof C / sizeof C[0];
+  CK(ask(CH_BLE, OP_CALLS_BEGIN, u32(1, {(uint8_t)n})) == 0);
+  for (int i = 0; i < n; i++) CK(ask(CH_BLE, OP_CALLS_PUT, put_(i, entry(C[i].kind, time(nullptr) - C[i].ago * 60, C[i].num, C[i].name))) == 0);
+  CK(ask(CH_BLE, OP_CALLS_END, u32(1)) == 0);
+}
 static uint32_t asked() { return sent.size() == 1 && sent[0][0] == OP_DIAL ? get32(&sent[0][2]) : 0; }
 static void row(int i) { tap(205, CALL_Y + i * CALL_STEP); }
 
@@ -113,18 +134,26 @@ int main(int c, char **v) {
   out_dir = v[1]; host_dir();
   setup(), faces_ready = true, store_start(""), set.sleep = 5, bat_pct = 87, run(300);
   utf8();
-  CK(FACE && set.calls && set.dial && calls_now->n == 13 && calls_now->rows_n == 10);
+  CK(FACE && set.calls && set.dial && !calls_now->rev && !calls_now->n);
+  air_up = false, run(50), drag_(60, 250, 330, 250, 200); CK(view == W_CALLS && calls_seen() == CALLS_NO_PHONE && !scroll_end()); shot("calls_no_phone"); row(0); CK(view == W_CALLS);
+  air_up = true, run(50); CK(view == W_CALLS && calls_seen() == CALLS_UNSENT); shot("calls_unsent"); row(0); CK(view == W_CALLS); face_now();
+  sample(), run(50);
+  CK(calls_seen() == CALLS_LIST && calls_now->n == 13 && calls_now->rows_n == 10);
   CK(calls_now->rows[0].n == 3 && calls_now->rows[6].n == 1 && calls_now->rows[7].n == 2);
 
-  drag_(330, 250, 60, 250, 200); CK(view == W_CALLS && side == 0 && open_n == 0); shot("calls");
-  drag_(60, 250, 330, 250, 200); CK(FACE);
-  drag_(60, 250, 330, 250, 200); CK(view == W_OPEN); drag_(330, 250, 60, 250, 200); CK(FACE);
-  drag_(330, 250, 60, 250, 200); CK(view == W_CALLS); drag_(330, 250, 60, 250, 200); CK(FACE);
+  drag_(60, 250, 330, 250, 200); CK(view == W_CALLS && side == 0 && open_n == 0); shot("calls");
+  drag_(330, 250, 60, 250, 200); CK(FACE);
+  drag_(330, 250, 60, 250, 200); CK(view == W_OPEN); drag_(60, 250, 330, 250, 200); CK(FACE);
+  drag_(60, 250, 330, 250, 200); CK(view == W_CALLS); drag_(60, 250, 330, 250, 200); CK(FACE);
   drag_(250, 250, 205, 250, 900); CK(FACE);
-  id++; pt(330, 250), tp_send(T_DOWN, id, 330, 250, T), run(20), pt(200, 250), run(60); CK(view == W_CALLS && side == LCD_W - 130); shot("calls_side"); tp_send(T_UP, id, 200, 250, T), run(600); CK(view == W_CALLS && side == 0);
+  id++; pt(60, 250), tp_send(T_DOWN, id, 60, 250, T), run(20), pt(265, 250), run(60); CK(view == W_CALLS && side == 205 - LCD_W); shot("calls_side"); tp_send(T_UP, id, 265, 250, T), run(600); CK(view == W_CALLS && side == 0);
+  scroll = scroll_to = 300; air_up = false, run(50); CK(view == W_CALLS && calls_seen() == CALLS_NO_PHONE && scroll == 0 && !scroll_end() && calls_now->n == 13); shot("calls_dropped"); row(1); CK(view == W_CALLS);
+  air_up = true, run(50); CK(calls_seen() == CALLS_LIST && scroll_end() > 0);
+  sent.clear(), row(1); CK(view == W_CALL && call_may()); air_up = false, run(700); CK(view == W_CALL && !call_may() && !strcmp(dial_word(), "Phone not connected")); shot("call_no_phone"); outside("call_no_phone");
+  tap(205, CALL_YES_Y); CK(sent.empty() && dial.state == DIAL_IDLE); air_up = true, run(50); CK(call_may() && !*dial_word()); tap(205, CALL_NO_Y); CK(view == W_CALLS);
   tap(60, 72); CK(FACE);
 
-  drag_(330, 250, 60, 250, 200);
+  drag_(60, 250, 330, 250, 200);
   drag_(205, 380, 205, 180, 200); CK(view == W_CALLS && scroll > 200 && notes.at == 0 && apps.at == 0); shot("calls_mid");
   drag_(205, 160, 205, 390, 150); CK(scroll == 0 && view == W_CALLS && notes.at == 0);
   drag_(205, 350, 205, 120, 150); drag_(205, 390, 205, 120, 150); drag_(205, 390, 205, 120, 150); CK(scroll == calls_end_y() && view == W_CALLS && apps.at == 0); shot("calls_end"); outside("calls_end");
@@ -138,8 +167,8 @@ int main(int c, char **v) {
   tap(205, CALL_NO_Y); CK(view == W_CALLS && sent.empty() && dial.state == DIAL_IDLE);
   tap(205, 332, 40), tap(205, 332, 40), tap(205, 332, 40); CK(view == W_CALL && sent.empty() && dial.state == DIAL_IDLE); run(700);
   tap(20, CALL_YES_Y), tap(205, 250), tap(205, 150), drag_(100, CALL_YES_Y, 180, CALL_YES_Y + 60, 200); CK(sent.empty() && dial.state == DIAL_IDLE);
-  drag_(330, 250, 60, 250, 200); CK(FACE && sent.empty());
-  drag_(330, 250, 60, 250, 200), row(1); tap(205, CALL_YES_Y); CK(dial.state == DIAL_FAILED && dial.why == DIAL_NO_LINK && sent.empty()); shot("call_failed"); outside("call_failed");
+  drag_(60, 250, 330, 250, 200); CK(FACE && sent.empty());
+  drag_(60, 250, 330, 250, 200), row(1); air_takes = false; tap(205, CALL_YES_Y); air_takes = true; CK(dial.state == DIAL_FAILED && dial.why == DIAL_NO_LINK && sent.empty()); shot("call_failed"); outside("call_failed");
   tap(60, 72); CK(view == W_CALLS);
   scroll = scroll_to = 3 * CALL_STEP; tap(205, CALL_Y); CK(view == W_CALL && !*call_pick.name); shot("call_number"); tap(60, 72); CK(view == W_CALLS && scroll == 3 * CALL_STEP);
   tap(205, CALL_Y + CALL_STEP); CK(view == W_CALL); shot("call_long"); outside("call_long"); tap(60, 72);
@@ -148,14 +177,14 @@ int main(int c, char **v) {
 
   face_now(), go(W_SETTINGS), run(20); shot("settings_calls"); outside("settings"); tap(110, 440); CK(view == W_HAPTICS); go(W_SETTINGS); tap(300, 440); CK(view == W_CALLS_SET); shot("calls_set"); outside("calls_set");
   tap(205, 215); CK(set.calls && !set.dial && !Preferences::kept["dial"] && Preferences::kept["calls"]); face_now();
-  drag_(330, 250, 60, 250, 200); row(1); CK(view == W_CALLS && sent.empty());
+  drag_(60, 250, 330, 250, 200); row(1); CK(view == W_CALLS && sent.empty());
   CK(!dial_ask("+15550100") && dial.why == DIAL_REFUSED && sent.empty());
   face_now(), go(W_CALLS_SET), run(20), tap(205, 140); CK(!set.calls && !Preferences::kept["calls"]); set = {}, settings_load(); CK(!set.calls && !set.dial); set.sleep = 5; face_now();
-  drag_(330, 250, 60, 250, 200); CK(view == W_OPEN); drag_(330, 250, 60, 250, 200); CK(FACE);
-  drag_(60, 250, 330, 250, 200); CK(view == W_OPEN); face_now(); set.calls = set.dial = true;
+  drag_(60, 250, 330, 250, 200); CK(view == W_OPEN); drag_(60, 250, 330, 250, 200); CK(FACE);
+  drag_(330, 250, 60, 250, 200); CK(view == W_OPEN); face_now(); set.calls = set.dial = true;
 
   frames();
-  drag_(330, 250, 60, 250, 200); CK(view == W_CALLS && scroll_end() == 0); shot("calls_none");
+  drag_(60, 250, 330, 250, 200); CK(view == W_CALLS && scroll_end() == 0); shot("calls_none");
   tap(205, 152); CK(view == W_CALLS);
   log_(CH_BLE, 21, 50); run(50); CK(calls_now->rows_n == 50);
   for (int i = 0; i < 40; i++) drag_(205, 390, 205, 120, 120); CK(scroll == calls_end_y()); shot("calls_fifty");
@@ -181,7 +210,7 @@ int main(int c, char **v) {
   run(5200); CK(dial.state == DIAL_FAILED && dial.why == DIAL_SILENT && sent.size() == 1); run(20000); CK(sent.size() == 1); shot("call_silent");
   CK(ask(CH_BLE, OP_DIAL_RESULT, u32(b, {0})) == 0 && dial.state == DIAL_TAKEN); run(3500);
 
-  sent.clear(), row(1), tap(205, CALL_YES_Y); CK(dial.state == DIAL_WAIT); air_up = false; run(50); CK(dial.state == DIAL_FAILED && dial.why == DIAL_LOST); air_up = true; run(10000); CK(sent.size() == 1 && dial.state == DIAL_FAILED);
+  sent.clear(), row(1), tap(205, CALL_YES_Y); CK(dial.state == DIAL_WAIT); air_up = false; run(50); CK(dial.state == DIAL_FAILED && dial.why == DIAL_LOST && !call_may()); shot("call_lost"); air_up = true; run(10000); CK(sent.size() == 1 && dial.state == DIAL_FAILED);
   tap(205, CALL_YES_Y); CK(sent.size() == 2 && dial.state == DIAL_WAIT && get32(&sent[1][2]) != get32(&sent[0][2]));
   for (int why : {1, 2, 3, 4, 5, 77}) { if (dial.state != DIAL_WAIT) sent.clear(), tap(205, CALL_YES_Y); CK(ask(CH_BLE, OP_DIAL_RESULT, u32(dial.id, {(uint8_t)why})) == 0 && dial.state == DIAL_FAILED && dial.why == min(why, 5)); CK(text_w(f_small, dial_word()) <= RW); }
   sent.clear(), air_takes = false; tap(205, CALL_YES_Y); CK(dial.state == DIAL_FAILED && dial.why == DIAL_NO_LINK && sent.empty()); air_takes = true;
@@ -189,8 +218,9 @@ int main(int c, char **v) {
 
   sent.clear(), row(2); CK(view == W_CALL); log_(CH_BLE, 30, 1); tap(205, CALL_YES_Y); CK(dial.why == DIAL_REFUSED && sent.empty()); tap(60, 72);
   row(0), tap(205, CALL_YES_Y); a = dial.id; bt_forget(), run(50); CK(calls_now->n == 0 && dial.state == DIAL_FAILED && ask(CH_USB, OP_DIAL_RESULT, u32(a, {0})) == ST_NOT_FOUND);
-  face_now(); log_(CH_USB, 31, 2); sent.clear(); air_up = false; run(50); drag_(330, 250, 60, 250, 200), row(1), tap(205, CALL_YES_Y); CK(sent.size() == 1 && dial.ch == CH_USB && dial.state == DIAL_WAIT);
+  face_now(); log_(CH_USB, 31, 2); sent.clear(); air_up = false; run(50); drag_(60, 250, 330, 250, 200), row(1), tap(205, CALL_YES_Y); CK(sent.size() == 1 && dial.ch == CH_USB && dial.state == DIAL_WAIT);
 
+  for (const char *t : {"No calls", "No call log", "Phone not connected"}) CK(text_w(f_tile, t) <= RW);
   for (const char *t : {"Call log", "Calling"}) CK(text_w(f_mid, t) <= RW - 22 - 78 - 10);
   for (const char *t : {"Haptics", "Calls"}) CK(text_w(f_tile, t) <= TILE_W - 52);
   CK(text_w(f_small, "Log only") <= TILE_W - 52);

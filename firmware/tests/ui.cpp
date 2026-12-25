@@ -59,7 +59,7 @@ static void apps_check(const std::string &pk) {
   CK(app_wake_at == 0); tap(205, 300); CK(app_wake_at == 0); tap(300, 438); CK(app_wake_at != 0 && hap_asked == 30);
   run(61000); CK(view == W_APP); shot("stopwatch");
   app_flush(); CK(saved("stopwatch", s) && s[0] == '1');
-  drag_(60, 250, 350, 250, 200); CK(FACE && rt_app); drag_(60, 250, 350, 250, 200); CK(view == W_OPEN); shot("open_apps");
+  drag_(60, 250, 350, 250, 200); CK(FACE && rt_app); drag_(350, 250, 60, 250, 200); CK(view == W_OPEN); shot("open_apps");
   tap(150, 152); CK(view == W_APP && app_wake_at != 0);
   put(pk + "/stopwatch.owp"), run(200); CK(view == W_APP && app_loaded("stopwatch") && app_wake_at != 0 && progs_n == 1);
   tap(300, 438); CK(app_wake_at == 0); tap(110, 438); app_flush(); CK(saved("stopwatch", s) && !s.compare(0, 4, "0 0 "));

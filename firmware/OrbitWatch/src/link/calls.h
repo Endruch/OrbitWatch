@@ -41,6 +41,12 @@ static Dial dial;
 static bool link_send(uint8_t ch, const uint8_t *b, size_t n);
 static bool link_up(uint8_t ch);
 
+enum CallsSeen : uint8_t { CALLS_LIST, CALLS_UNSENT, CALLS_NO_PHONE };
+static CallsSeen calls_seen() {
+  if (calls_now->rev && link_up(calls_now->ch)) return CALLS_LIST;
+  return link_up(CH_BLE) ? CALLS_UNSENT : CALLS_NO_PHONE;
+}
+
 static bool calls_op(uint8_t op) { return op >= OP_CALLS_INFO && op <= OP_CALLS_LAST; }
 
 static void calls_begin() {
@@ -198,7 +204,3 @@ static void phone_forgotten() {
   dial.id = 0;
   faces_unlock();
 }
-
-#ifdef CALLS_DEMO
-#include "calls_demo.h"
-#endif
