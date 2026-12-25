@@ -19,13 +19,23 @@
 static const int TILE_X[2] = {X0, X0 + TILE_W + 16}, TILE_Y[2] = {112, 258};
 
 static void name_fit(char *s, const Font &f, int w) { text_cut(s, strlen(s) + 1, f, w); }
+static void text_in(const Font &f, const char *s, int x, int y, int room, uint32_t c, int align = CENTER) {
+  static const Font *const SMALLER[] = {&f_mid, &f_tile, &f_small};
+  int i = &f == &f_mid ? 0 : &f == &f_tile ? 1 : 2;
+  while (i < 2 && text_w(*SMALLER[i], s) > room) i++;
+  if (text_w(*SMALLER[i], s) <= room) return text(*SMALLER[i], s, x, y, c, align);
+  char cut[96];
+  strlcpy(cut, s, sizeof cut), cut[utf8_fit(cut, sizeof cut - 1)] = 0;
+  text_cut(cut, sizeof cut, *SMALLER[i], room, "…");
+  text(*SMALLER[i], cut, x, y, c, align);
+}
 static void cross(int x, int y, int r, int half, uint32_t bg, uint32_t c) {
   circle(x, y, r, bg);
   stroke(x - half, y - half, x + half, y + half, 2, c), stroke(x + half, y - half, x - half, y + half, 2, c);
 }
 static void button(int y, const char *s, uint32_t c, uint32_t ink = 0x000000) {
   rrect(45, y - 36, 320, 72, 36, c);
-  text(f_mid, s, LCD_W / 2, y, ink);
+  text_in(f_mid, s, LCD_W / 2, y, 280, ink);
 }
 static void chevron(int x, int y, bool left, uint32_t c) {
   const int d = left ? 1 : -1;
@@ -33,24 +43,24 @@ static void chevron(int x, int y, bool left, uint32_t c) {
 }
 static void header(const char *s, int dy = 0) {
   chevron(62, 72 + dy, true, INK);
-  text(f_mid, s, LCD_W / 2, 72 + dy, INK);
+  text_in(f_mid, s, LCD_W / 2, 72 + dy, 240, INK);
 }
 static void toggle(int xr, int y, bool on) {
   rrect(xr - 64, y - 18, 64, 36, 18, on ? ACC : OFFC);
   circle(on ? xr - 18 : xr - 46, y, 14, INK);
 }
-static void row(int y, const char *label, const char *value = nullptr, bool more = false) {
+static void row(int y, const char *label, const char *value = nullptr, bool more = false, int kept = 0) {
   rrect(X0, y - 34, RW, 68, 34, PANE);
-  text(f_mid, label, X0 + 22, y, INK, LEFT);
   int xr = X0 + RW - 28;
   if (more) chevron(xr - 4, y, false, DIM), xr -= 26;
-  if (value) text(f_small, value, xr, y, DIM, RIGHT);
+  if (value) text_in(f_small, value, xr, y, RW / 2, DIM, RIGHT), kept = X0 + RW - xr + min(text_w(f_small, value), RW / 2) + 14;
+  text_in(f_mid, label, X0 + 22, y, RW - 22 - kept, INK, LEFT);
 }
-static void row_toggle(int y, const char *label, bool on) { row(y, label), toggle(X0 + RW - 14, y, on); }
+static void row_toggle(int y, const char *label, bool on) { row(y, label, nullptr, false, 92), toggle(X0 + RW - 14, y, on); }
 static void stepper(int y, const char *label, const char *value) {
-  row(y, label);
+  row(y, label, nullptr, false, X0 + RW - 190);
   circle(222, y, 24, OFFC), text(f_mid, "-", 222, y - 2, INK);
-  text(f_mid, value, 292, y, INK);
+  text_in(f_mid, value, 290, y, 84, INK);
   circle(358, y, 24, OFFC), text(f_mid, "+", 358, y, INK);
 }
 static void chips(int y, int n, const char *const *s, int sel) {
@@ -58,8 +68,13 @@ static void chips(int y, int n, const char *const *s, int sel) {
   for (int i = 0; i < n; i++) {
     const int x = X0 + i * (w + 8);
     rrect(x, y - 28, w, 56, 28, i == sel ? ACC : PANE);
-    text(f_small, s[i], x + w / 2, y, i == sel ? 0x000000 : INK);
+    text_in(f_small, s[i], x + w / 2, y, w - 8, i == sel ? 0x000000 : INK);
   }
+}
+static void chips(int y, int n, const Word *w, int sel) {
+  const char *s[4];
+  for (int i = 0; i < n; i++) s[i] = tr(w[i]);
+  chips(y, n, s, sel);
 }
 static int chip_at(int x, int n) { return constrain((x - X0) * n / RW, 0, n - 1); }
 

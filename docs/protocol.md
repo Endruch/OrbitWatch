@@ -142,6 +142,28 @@ The phone's time on the watch. The code: `link/timesync.h`. Status 2 to op 0x30 
 
 To try it without a phone: `orbit.py --usb time`.
 
+## Language
+
+The words of the watch's menus. The code: `link/langsync.h`, the words and their keys: `lang.h`. Status 2 to op 0x60 means the firmware
+speaks English only. The firmware itself holds English alone; any other language comes from the phone as a file.
+
+| op | Command | From | Data | Answer |
+|---|---|---|---|---|
+| 0x60 | LANG_BEGIN | phone | size u16 (up to 8192), CRC-32 of the file u32, tag (string, up to 15: `en`, `pt-BR`) | the byte to send from u16 |
+| 0x61 | LANG_PUT | phone | offset u16, bytes | the byte the watch waits for u16 (with status 7 too) |
+| 0x62 | LANG_END | phone | CRC-32 u32 | with status 8: how much was taken u16 |
+
+The answer to LANG_BEGIN equals the size: the watch has this very file, there is nothing to send. After LANG_END the menus change at once;
+the file is kept in the flash and is there after a restart. Send it after each connection and when the phone's language changes.
+
+The file is UTF-8, a word a line, `key=text`; lines with `#` and unknown keys are skipped. A missing key, or a text with a
+character the watch's fonts do not have (they have Latin-1 and Cyrillic), stays English. A text that is too long is drawn smaller, then cut.
+
+A new language: `android/app/src/main/res/raw-<language>/watch.txt` from `raw/watch.txt`, its first line `lang=<language>`, and
+`values-<language>/strings.xml` for the app itself. The firmware does not change.
+
+To try it without a phone: `orbit.py --usb lang android/app/src/main/res/raw/watch.txt`.
+
 ## The package (.owp)
 
 `OWP1`, the number of files u16 (1..32), for each: name (string, up to 31, `a-z 0-9 - _ .`), size u32. Then the files themselves in the

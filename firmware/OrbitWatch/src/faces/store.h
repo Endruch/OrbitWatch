@@ -45,6 +45,7 @@ static AppData *app_data(const char *id);
 static bool app_open(const char *id, char *err, size_t cap);
 static void app_unload();
 static void app_flush();
+static void lang_load();
 static void app_call(const char *id);
 static void face_take(bool show);
 static void face_unload();
@@ -192,7 +193,7 @@ static void store_start(const char *crashed) {
   }
   if (d) closedir(d);
   store_mem_free(head);
-  up_resume();
+  up_resume(), lang_load();
   store_ok = true;
   char cur[ID_MAX + 1] = {}, err[80];
   const size_t n = file_get(path("cur"), cur, ID_MAX);

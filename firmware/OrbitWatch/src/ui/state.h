@@ -10,7 +10,10 @@
 #define ARM_MS 3000
 
 enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_TIME, W_DATE, W_HAPTICS, W_CALLS_SET, W_SYSTEM, W_CALLS, W_CALL, W_OPEN, W_FACES, W_APP, VIEW_N };
-static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "Time", "Date", "Haptics", "Calls", "System", "", "", "", "", ""};
+static const char *view_word(View v) {
+  static const Word W[] = {L_display, L_bluetooth, L_clock, L_time, L_date, L_haptics, L_calls, L_system};
+  return v >= W_DISPLAY && v <= W_SYSTEM ? tr(W[v - W_DISPLAY]) : "";
+}
 
 static View view = HOME;
 static bool redraw = true;
