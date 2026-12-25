@@ -1,10 +1,10 @@
 #pragma once
 #include <Preferences.h>
+#include "lang.h"
 
 static const uint8_t BRIGHT_V[4] = {50, 110, 200, 255};
-static const char *const BRIGHT_S[4] = {"Low", "Mid", "High", "Max"};
+static const Word BRIGHT_W[4] = {L_low, L_mid, L_high, L_max};
 static const uint16_t SLEEP_V[6] = {10, 15, 30, 60, 300, 0};
-static const char *const SLEEP_S[6] = {"10 s", "15 s", "30 s", "1 m", "5 m", "Never"};
 
 struct Settings {
   uint8_t bright = 2;

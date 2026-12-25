@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -78,8 +79,10 @@ private fun status(s: WatchState, c: Choice): String {
 @Composable
 private fun WatchMenu(screen: WatchScreen, look: Look, s: WatchState, width: Dp, chosen: Boolean = false) {
     var picture by remember { mutableStateOf<Bitmap?>(null) }
-    val hours24 = DateFormat.is24HourFormat(LocalContext.current)
-    LaunchedEffect(screen, look.forWatch, s.battery, s.ready, hours24) { picture = Screens.picture(screen, look.forWatch, s.battery, hours24, s.ready) }
+    val context = LocalContext.current
+    val hours24 = DateFormat.is24HourFormat(context)
+    val words = remember(LocalConfiguration.current) { context.resources.openRawResource(R.raw.watch).use { it.readBytes() } }
+    LaunchedEffect(screen, look.forWatch, s.battery, s.ready, hours24, words) { picture = Screens.picture(screen, words, look.forWatch, s.battery, hours24, s.ready) }
     WatchFrame(width, chosen) {
         picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Medium) }
     }

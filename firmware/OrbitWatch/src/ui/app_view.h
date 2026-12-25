@@ -5,7 +5,7 @@
 static void draw_app_w() {
   const int k = prog_find(app_id);
   if (rt_app && !strcmp(rt_app->man.id, app_id)) shapes_draw(*app_front, rt_app->blob), rrect(0, 0, LCD_W, 105, 0, BG);
-  else if (k >= 0 && *progs[k].err) text(f_mid, "Stopped", LCD_W / 2, LCD_H / 2, BAD);
+  else if (k >= 0 && *progs[k].err) text_in(f_mid, tr(L_stopped), LCD_W / 2, LCD_H / 2, RW, BAD);
   char s[NAME_MAX_ + 1];
   snprintf(s, sizeof s, "%s", k < 0 ? "" : progs[k].name), name_fit(s, f_mid, 240);
   header(s);

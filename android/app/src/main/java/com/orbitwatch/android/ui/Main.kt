@@ -74,8 +74,9 @@ fun Main() {
                 page == "pair" -> PairPage(back)
                 page == "calls" -> CallsPage(s, back)
                 page == "device" -> DevicePage(s, back)
-                page == "settings" -> SettingsPage(back)
                 page.startsWith("theme:") -> ThemePage(page.substringAfter(':'), s, packages, back)
+                page == "settings" -> SettingsPage(back) { open("language") }
+                page == "language" -> LanguagePage(back)
                 else -> ItemPage(page.substringAfter(':'), page.startsWith("app:"), s, packages, back)
             }
         }

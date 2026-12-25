@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -95,6 +98,18 @@ fun Entry(label: String, value: String = "", icon: (@Composable () -> Unit)? = n
         Text(label, style = Words.row)
         Text(value, Modifier.weight(1f), style = Words.small, textAlign = TextAlign.End)
         if (onClick != null) Chevron()
+    }
+    Line()
+}
+
+@Composable
+fun Choice(label: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton, onClick = onClick).heightIn(min = 60.dp).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), style = Words.row)
+        RadioButton(on, null, colors = RadioButtonDefaults.colors(selectedColor = Ink.blue, unselectedColor = Ink.dim))
     }
     Line()
 }

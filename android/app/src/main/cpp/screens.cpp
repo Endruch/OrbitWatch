@@ -14,8 +14,12 @@ int spi_device_queue_trans(int, spi_transaction_t *, uint32_t) { return 0; }
 
 static uint16_t frame[LCD_W * LCD_H];
 
-extern "C" JNIEXPORT void JNICALL Java_com_orbitwatch_android_engine_Screens_draw(JNIEnv *env, jobject, jint screen, jintArray colors, jint battery,
+extern "C" JNIEXPORT void JNICALL Java_com_orbitwatch_android_engine_Screens_draw(JNIEnv *env, jobject, jint screen, jbyteArray words, jintArray colors, jint battery,
                                                                                   jboolean hours24, jboolean link, jintArray out) {
+  static Lang lang;
+  const jsize size = min(env->GetArrayLength(words), LANG_MOST);
+  env->GetByteArrayRegion(words, 0, size, (jbyte *)lang.text);
+  lang.size = size, lang_parse(lang), lang_now = &lang;
   jint c[THEME_COLORS];
   env->GetIntArrayRegion(colors, 0, THEME_COLORS, c);
   for (int i = 0; i < THEME_COLORS; i++) pal[i] = c[i] & 0xFFFFFF;

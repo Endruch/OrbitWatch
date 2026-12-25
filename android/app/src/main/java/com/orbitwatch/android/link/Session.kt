@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.orbitwatch.android.Hub
 import com.orbitwatch.android.Link
+import com.orbitwatch.android.R
 import com.orbitwatch.android.Phase
 import com.orbitwatch.android.Transfer
 import com.orbitwatch.android.Trouble
@@ -15,6 +16,7 @@ import com.orbitwatch.android.protocol.WatchClient
 import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
 import com.orbitwatch.android.protocol.WatchTheme
+import com.orbitwatch.android.protocol.Words
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -45,6 +47,7 @@ class Session private constructor(private val context: Context, private val scop
     private val work = Mutex()
     private val callsWanted = Channel<Unit>(Channel.CONFLATED)
     private val timeWanted = Channel<Unit>(Channel.CONFLATED)
+    private val wordsWanted = Channel<Unit>(Channel.CONFLATED)
     private var sending: Job? = null
 
     private suspend fun go() {
@@ -58,6 +61,8 @@ class Session private constructor(private val context: Context, private val scop
         scope.launch { for (u in timeWanted) quietly("time") { sendTime() } }
         scope.launch { zoneChanges() }
         timeWanted.trySend(Unit)
+        scope.launch { for (u in wordsWanted) quietly("language") { work.withLock { sendWords() } } }
+        wordsWanted.trySend(Unit)
         refresh()
         quietly("theme") { readTheme() }
         Hub.update { it.copy(link = Link.READY) }
@@ -99,6 +104,15 @@ class Session private constructor(private val context: Context, private val scop
     private suspend fun sendTime() {
         val taken = client.sendTime { System.currentTimeMillis().let { it + TimeZone.getDefault().getOffset(it) } }
         Hub.update { it.copy(timeTaken = taken) }
+    }
+
+    private suspend fun sendWords() {
+        val words = Words.of(context.applicationContext.resources.openRawResource(R.raw.watch).use { it.readBytes() })
+        try {
+            if (client.sendWords(words)) Log.i(GattLink.TAG, "language: ${words.tag} sent")
+        } catch (e: WatchRefused) {
+            if (e.status != Status.BAD_OP) throw e
+        }
     }
 
     private suspend fun sendCalls() {
@@ -145,12 +159,17 @@ class Session private constructor(private val context: Context, private val scop
         timeWanted.trySend(Unit)
     }
 
+    fun languageChanged() {
+        wordsWanted.trySend(Unit)
+    }
+
     suspend fun syncAll() {
         work.withLock {
             sendTime()
             refresh()
             readTheme()
         }
+        wordsWanted.trySend(Unit)
         callsWanted.trySend(Unit)
     }
 

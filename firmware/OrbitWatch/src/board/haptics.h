@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <driver/gpio.h>
 #include <esp_timer.h>
+#include "../lang.h"
 #include "i2c.h"
 
 #define PIN_MOTOR 18
@@ -10,7 +11,7 @@
 #define HAP_MV 3300
 
 enum { HAP_OFF, HAP_LOW, HAP_MID, HAP_HIGH, HAP_LEVELS };
-static const char *const HAP_S[HAP_LEVELS] = {"Off", "Low", "Mid", "High"};
+static const Word HAP_W[HAP_LEVELS] = {L_off, L_low, L_mid, L_high};
 static const uint16_t HAP_TOUCH_MS[HAP_LEVELS] = {0, 24, 30, 50};
 static const uint16_t HAP_NOTIFY[] = {60, 120, 160};
 static const uint16_t HAP_CALL[] = {400, 250, 400, 250, 400};

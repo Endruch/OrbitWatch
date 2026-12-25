@@ -35,24 +35,24 @@ static void call_when(char *s, size_t n, uint32_t at) {
   now.tm_hour = now.tm_min = now.tm_sec = 0;
   const int32_t before = (int32_t)((uint32_t)mktime(&now) - at);
   if (before <= 0) time_text(s, n, t), set.h24 ? (void)0 : (void)strlcat(s, t.tm_hour < 12 ? " AM" : " PM", n);
-  else if (before <= 86400) snprintf(s, n, "Yesterday");
-  else if (before <= 6 * 86400) snprintf(s, n, "%s", WDAY[t.tm_wday]);
-  else snprintf(s, n, "%d %s", t.tm_mday, MONTH[t.tm_mon]);
+  else if (before <= 86400) snprintf(s, n, "%s", tr(L_yesterday));
+  else if (before <= 6 * 86400) snprintf(s, n, "%s", tr_wday(t.tm_wday));
+  else snprintf(s, n, "%d %s", t.tm_mday, tr_month(t.tm_mon));
 }
-static const char *call_title(const Call &c) { return text_w(f_tile, c.name) ? c.name : *c.num ? c.num : "Private number"; }
+static const char *call_title(const Call &c) { return text_w(f_tile, c.name) ? c.name : *c.num ? c.num : tr(L_private_number); }
 
 static void draw_calls_w() {
   const int off = (int)scroll;
-  static const char *const NONE[] = {"No calls", "No call log", "Phone not connected"};
+  const char *const NONE[] = {tr(L_no_calls), tr(L_no_call_log), tr(L_no_phone)};
   const int rows = calls_rows();
-  if (!rows) text(f_tile, NONE[calls_seen()], LCD_W / 2, LCD_H / 2, DIM);
+  if (!rows) text_in(f_tile, NONE[calls_seen()], LCD_W / 2, LCD_H / 2, RW, DIM);
   for (int i = 0; i < rows; i++) {
     const int y = CALL_Y + i * CALL_STEP - off, x = X0 + 24;
     if (y - 40 >= clip1 || y + 40 <= clip0) continue;
     const CallRow &r = calls_now->rows[i];
     const Call &c = calls_now->c[r.first];
     rrect(X0, y - 40, RW, 80, 34, PANE);
-    char s[CALL_NAME + 1], many[8] = "", when[16];
+    char s[CALL_NAME + 1], many[8] = "", when[32];
     if (r.n > 1) snprintf(many, sizeof many, " (%d)", r.n);
     strcpy(s, call_title(c)), text_cut(s, sizeof s, f_tile, RW - 48 - text_w(f_tile, many), "…");
     text(f_tile, s, x, y - 14, c.kind == CALL_MISSED ? BAD : INK, LEFT);
@@ -61,7 +61,7 @@ static void draw_calls_w() {
     call_when(when, sizeof when, c.at), text(f_small, when, x + 30, y + 17, DIM, LEFT);
   }
   if (off > 0) rrect(0, 0, LCD_W, 105, 0, BG);
-  header("Calls");
+  header(tr(L_calls));
 }
 static void tap_calls(int x, int y) {
   if (!set.dial || x < X0 || x >= X0 + RW) return;
@@ -75,33 +75,33 @@ static void tap_calls(int x, int y) {
 }
 
 static const char *dial_word() {
-  if (dial.state == DIAL_IDLE && calls_seen() == CALLS_NO_PHONE) return "Phone not connected";
-  if (dial.state == DIAL_WAIT) return "Asking the phone";
-  if (dial.state == DIAL_TAKEN) return "Phone is calling";
+  if (dial.state == DIAL_IDLE && calls_seen() == CALLS_NO_PHONE) return tr(L_no_phone);
+  if (dial.state == DIAL_WAIT) return tr(L_dial_asking);
+  if (dial.state == DIAL_TAKEN) return tr(L_dial_taken);
   if (dial.state != DIAL_FAILED) return "";
   switch (dial.why) {
-    case DIAL_OFF_THERE: return "Off on the phone";
-    case DIAL_NO_RIGHT: return "Phone has no permission";
-    case DIAL_NOT_THERE: return "Not in the phone's log";
-    case DIAL_BUSY: return "Phone is busy";
-    case DIAL_NO_LINK: return "Phone not connected";
-    case DIAL_LOST: return "Phone disconnected";
-    case DIAL_SILENT: return "No reply from the phone";
-    case DIAL_REFUSED: return "Not in the log";
-    default: return "Phone could not call";
+    case DIAL_OFF_THERE: return tr(L_dial_off);
+    case DIAL_NO_RIGHT: return tr(L_dial_no_right);
+    case DIAL_NOT_THERE: return tr(L_dial_not_there);
+    case DIAL_BUSY: return tr(L_dial_busy);
+    case DIAL_NO_LINK: return tr(L_no_phone);
+    case DIAL_LOST: return tr(L_dial_lost);
+    case DIAL_SILENT: return tr(L_dial_silent);
+    case DIAL_REFUSED: return tr(L_dial_refused);
+    default: return tr(L_dial_error);
   }
 }
 static bool call_may() { return (dial.state == DIAL_IDLE || dial.state == DIAL_FAILED) && calls_seen() == CALLS_LIST; }
 static void draw_call_w() {
-  header("Call");
+  header(tr(L_call));
   const char *title = call_title(call_pick);
   char s[CALL_NAME + 1];
   strcpy(s, title), text_cut(s, sizeof s, f_mid, RW, "…");
   text(f_mid, s, LCD_W / 2, 150, INK);
   if (title != call_pick.num) strcpy(s, call_pick.num), text_cut(s, sizeof s, f_small, RW, "…"), text(f_small, s, LCD_W / 2, 197, DIM);
-  text(f_small, dial_word(), LCD_W / 2, 250, dial.state == DIAL_FAILED ? BAD : dial.state == DIAL_TAKEN ? OK : dial.state == DIAL_WAIT ? DIM : BAD);
-  if (call_may()) button(CALL_YES_Y, "Call", OK);
-  button(CALL_NO_Y, call_may() ? "Cancel" : "Close", PANE, INK);
+  text_in(f_small, dial_word(), LCD_W / 2, 250, RW, dial.state == DIAL_FAILED ? BAD : dial.state == DIAL_TAKEN ? OK : dial.state == DIAL_WAIT ? DIM : BAD);
+  if (call_may()) button(CALL_YES_Y, tr(L_call), OK);
+  button(CALL_NO_Y, call_may() ? tr(L_cancel) : tr(L_close), PANE, INK);
 }
 static void tap_call(int x, int y) {
   if (x < 45 || x >= 365) return;
@@ -122,11 +122,11 @@ static void calls_watch() {
   if (view == W_CALL && dial.state == DIAL_TAKEN && drag == DRAG_NONE && side == 0 && (int32_t)(millis() - dial.ms) > CALL_DONE_MS) go(W_CALLS);
 }
 
-static const char *calls_word() { return !set.calls ? "Off" : set.dial ? "On" : "Log only"; }
+static const char *calls_word() { return !set.calls ? tr(L_off) : set.dial ? tr(L_on) : tr(L_log_only); }
 static void draw_calls_set_w() {
-  header("Calls");
-  row_toggle(140, "Call log", set.calls);
-  row_toggle(215, "Calling", set.dial);
+  header(tr(L_calls));
+  row_toggle(140, tr(L_call_log), set.calls);
+  row_toggle(215, tr(L_calling), set.dial);
 }
 static void tap_calls_set(int, int y) {
   if (y > 105 && y < 178) set.calls = !set.calls;

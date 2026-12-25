@@ -16,11 +16,11 @@ object Screens {
         System.loadLibrary("screens")
     }
 
-    private external fun draw(screen: Int, colors: IntArray, battery: Int, hours24: Boolean, link: Boolean, out: IntArray)
+    private external fun draw(screen: Int, words: ByteArray, colors: IntArray, battery: Int, hours24: Boolean, link: Boolean, out: IntArray)
 
-    suspend fun picture(screen: WatchScreen, colors: List<Int>, battery: Int?, hours24: Boolean, link: Boolean): Bitmap = turn.withLock {
+    suspend fun picture(screen: WatchScreen, words: ByteArray, colors: List<Int>, battery: Int?, hours24: Boolean, link: Boolean): Bitmap = turn.withLock {
         withContext(Dispatchers.Default) {
-            draw(screen.ordinal, colors.toIntArray(), battery ?: -1, hours24, link, pixels)
+            draw(screen.ordinal, words, colors.toIntArray(), battery ?: -1, hours24, link, pixels)
             Bitmap.createBitmap(pixels, Engine.WIDTH, Engine.HEIGHT, Bitmap.Config.ARGB_8888)
         }
     }

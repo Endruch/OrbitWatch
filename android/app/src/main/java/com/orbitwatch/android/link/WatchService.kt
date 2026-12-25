@@ -15,6 +15,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -121,6 +122,11 @@ class WatchService : Service() {
         observe()
         if (i?.action == RESTART || link?.isActive != true) connect(i?.action == RESTART)
         return START_STICKY
+    }
+
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        if (link != null) getSystemService(NotificationManager::class.java).notify(NOTE, note())
     }
 
     override fun onDestroy() {

@@ -78,6 +78,7 @@
     <string name="forget_question">Forget the watch?</string>
     <string name="forget_text">Syncing stops. Faces and apps stay on the watch. To unpair fully, also remove OrbitWatch in the Bluetooth settings of the phone and forget the phone on the watch.</string>
     <string name="language">Language</string>
+    <string name="language_system">Same as Android</string>
     <string name="background">Work in background</string>
     <string name="background_allowed">Not restricted</string>
     <string name="background_limited">Restricted</string>

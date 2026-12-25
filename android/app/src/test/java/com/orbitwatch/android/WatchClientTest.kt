@@ -12,6 +12,7 @@ import com.orbitwatch.android.protocol.WatchClient
 import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
 import com.orbitwatch.android.protocol.WatchTheme
+import com.orbitwatch.android.protocol.Words
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -264,5 +265,26 @@ class WatchClientTest {
         assertEquals(0, b[5].toInt())
         assertEquals("AB", String(b, 7, b.size - 7))
         assertFalse(b.isEmpty())
+    }
+
+    @Test
+    fun language() = runBlocking {
+        val english = Words.of(repo.resolve("android/app/src/main/res/raw/watch.txt").readBytes())
+        val other = Words.of("lang=xx\nsettings=\u0415\u0449\u0451\n".toByteArray())
+        assertEquals("en", english.tag)
+        withTimeout(60_000) {
+            val w = watch()
+            assertTrue(w.client.sendWords(english))
+            assertFalse(w.client.sendWords(english))
+            assertTrue(w.client.sendWords(other))
+            assertFalse(w.client.sendWords(other))
+            assertFalse(watch().client.sendWords(other))
+            assertTrue(watch(lose = 6).client.sendWords(english))
+            try {
+                w.client.sendWords(Words.of("lang=zz\nnothing=1\n".toByteArray()))
+                fail()
+            } catch (_: WatchRefused) {
+            }
+        }
     }
 }

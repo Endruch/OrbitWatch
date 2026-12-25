@@ -29,7 +29,7 @@ static void draw_faces_w() {
     stroke(cx - 8, xy - 8, cx + 8, xy + 8, 2, c), stroke(cx + 8, xy - 8, cx - 8, xy + 8, 2, c);
   }
   if (off > 0) rrect(0, 0, LCD_W, 105, 0, BG);
-  header("Faces");
+  header(tr(L_faces));
 }
 static uint32_t face_go_ms, face_go_n;
 static void tap_faces(int x, int y) {
