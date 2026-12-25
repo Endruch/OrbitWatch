@@ -75,6 +75,8 @@ int main(int c, char **v) {
     id++, pt(205, 250), tp_now.force = big ? 0x10 : 0x15, tp_now.points = 1 + big;
     tp_send(T_DOWN, id, 205, 250, T), run(900), tp_send(T_UP, id, 205, 250, T), run(100); CK(FACE);
   }
+  for (auto [x, y] : {std::pair{79, 250}, {330, 250}, {205, 109}, {205, 392}, {20, 20}}) { drag_(x, y, x, y, 900); CK(FACE); }
+  for (auto [x, y] : {std::pair{80, 110}, {329, 391}}) { drag_(x, y, x, y, 900); CK(view == W_FACES); go(HOME), run(50); }
   drag_(205, 250, 205, 250, 900); CK(view == W_FACES); run(50); shot("faces");
   tap(110, 240); CK(FACE && !strcmp(face_cur, "dial")); shot("dial");
   st = CONNECTED, run(50), tap(205, 440); CK(keys == 0); face_ask(OP_USE, "digital"), run(50);

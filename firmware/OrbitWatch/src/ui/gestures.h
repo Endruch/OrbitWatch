@@ -5,6 +5,8 @@
 #define PULL_FAST_Y (LCD_H / 3)
 #define SIDE_SLOP 20
 #define HOLD_MS 600
+#define HOLD_EDGE_X 80
+#define HOLD_EDGE_Y 110
 
 static void on_tap(int x, int y) {
   Serial.printf("tap %d,%d\n", x, y);
@@ -94,9 +96,10 @@ static void on_touch(const TouchEv &e) {
 static void hold_poll(const TouchEv &p) {
   if (drag == DRAG_NONE || drag_on || view != HOME || out(notes) || out(apps) || screen != AWAKE) return;
   if (abs(p.x - drag_0.x) > TAP_SLOP || abs(p.y - drag_0.y) > TAP_SLOP) return (void)(hold_off = true);
+  if (drag_0.x < HOLD_EDGE_X || drag_0.x >= LCD_W - HOLD_EDGE_X || drag_0.y < HOLD_EDGE_Y || drag_0.y >= LCD_H - HOLD_EDGE_Y) return;
   if (p.force > FINGER_FORCE || p.points > 1) return (void)(hold_off = true);
   if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
-  Serial.printf("face: held, force %d\n", p.force);
+  Serial.printf("face: held at %d,%d, force %d\n", p.x, p.y, p.force);
   drag = DRAG_NONE, scroll = scroll_to = 0, go(W_FACES), haptics_touch(set.haptic);
 }
 
