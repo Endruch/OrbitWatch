@@ -11,6 +11,8 @@
   orbit.py calls tools/calls.json   as the phone: this call log to the watch, then each dial request is answered
                                     (--answer accepted / off / permission / unknown / busy / error / silent)
 
+  orbit.py time                     as the phone: this Mac's time to the watch (Settings > Clock > Phone sync on)
+
 By the USB: --usb [port] (without a port: the one /dev/cu.usbmodem* there is). By Bluetooth: --ble (the Mac is paired
 with the watch; needs bleak: tools/setup.sh, then tools/venv/bin/python tools/orbit.py --ble list)."""
 import argparse, base64, glob, hashlib, json, os, random, select, struct, sys, termios, time, zlib
@@ -20,6 +22,7 @@ STATUS = ["ok", "bad request", "no such command", "the storage is not ready", "n
           "bad offset", "not all of it came", "the sum is wrong", "bad package", "not found", "the flash failed",
           "too many of them"]
 CALLS_INFO, CALLS_BEGIN, CALLS_PUT, CALLS_END, DIAL, DIAL_RESULT = 0x20, 0x21, 0x22, 0x23, 0x28, 0x29
+TIME = 0x30
 CALL_KINDS = {"in": 1, "out": 2, "missed": 3, "rejected": 4}
 DIAL_ANSWERS = ["accepted", "off", "permission", "unknown", "busy", "error", "silent"]
 BAD_OFFSET, NO_UPLOAD, INCOMPLETE, NOT_FOUND = 7, 6, 8, 11
@@ -332,6 +335,16 @@ class Watch:
         self.call(CALLS_END, struct.pack("<I", rev))
         return len(packed) - first
 
+    def time_send(self):
+        for left in range(3, -1, -1):
+            now = time.time()
+            local = now + time.localtime(now).tm_gmtoff
+            try:
+                return bool(self.call(TIME, struct.pack("<IH", int(local), int(local % 1 * 1000)), tries=1)[1][0])
+            except LinkLost:
+                if not left:
+                    raise
+
     def dial_wait(self, timeout):
         until = time.time() + timeout
         while not self.dials and (left := until - time.time()) > 0:
@@ -401,7 +414,7 @@ def main():
     p.add_argument("--usb", nargs="?", const="", metavar="port")
     p.add_argument("--ble", action="store_true")
     p.add_argument("--log", action="store_true", help="the watch's log too (by the USB)")
-    p.add_argument("do", choices=["list", "install", "remove", "use", "format", "pack", "calls"])
+    p.add_argument("do", choices=["list", "install", "remove", "use", "format", "pack", "calls", "time"])
     p.add_argument("what", nargs="?")
     p.add_argument("-o", dest="out")
     p.add_argument("--answer", choices=DIAL_ANSWERS, default="accepted", help="calls: what a dial request gets")
@@ -429,6 +442,9 @@ def main():
                 calls(args, w)
             except KeyboardInterrupt:
                 return w.link.close()
+        elif args.do == "time":
+            if not w.time_send():
+                raise WatchError("its time is set by hand (Settings > Clock)")
         elif args.do == "format":
             w.call(FORMAT, b"ERASE", timeout=30, tries=1)
         else:

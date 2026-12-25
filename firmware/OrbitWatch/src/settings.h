@@ -16,6 +16,7 @@ struct Settings {
   uint8_t haptic = 2;
   bool calls = true;
   bool dial = true;
+  bool sync = true;
 };
 static Settings set;
 static Preferences prefs;
@@ -30,6 +31,7 @@ static void settings_load() {
   set.secs = prefs.getBool("secs", set.secs);
   set.haptic = min<int>(prefs.getUChar("haptic", set.haptic), 3);
   set.calls = prefs.getBool("calls", set.calls), set.dial = prefs.getBool("dial", set.dial);
+  set.sync = prefs.getBool("sync", set.sync);
 }
 static void settings_save() {
   prefs.putUChar("bright", set.bright), prefs.putUChar("sleep", set.sleep);
@@ -37,4 +39,5 @@ static void settings_save() {
   prefs.putBool("h24", set.h24), prefs.putBool("secs", set.secs);
   prefs.putUChar("haptic", set.haptic);
   prefs.putBool("calls", set.calls), prefs.putBool("dial", set.dial);
+  prefs.putBool("sync", set.sync);
 }

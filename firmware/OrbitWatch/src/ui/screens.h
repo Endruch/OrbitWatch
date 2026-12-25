@@ -18,6 +18,7 @@ static const Screen SCREENS[] = {
     {draw_display_w, tap_display, W_SETTINGS},
     {draw_bt_w, tap_bt, W_SETTINGS},
     {draw_clock_w, tap_clock, W_SETTINGS},
+    {draw_time_w, tap_time, W_CLOCK},
     {draw_date_w, tap_date, W_CLOCK},
     {draw_haptics_w, tap_haptics, W_SETTINGS},
     {draw_calls_set_w, tap_calls_set, W_SETTINGS},

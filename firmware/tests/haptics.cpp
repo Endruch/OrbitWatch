@@ -44,8 +44,8 @@ int main(int c, char **v) { out_dir = v[2]; host_dir(); const std::string pk = v
  T1(110,251,0); T1(205,160,0); T1(110,440,1); CK(view==W_HAPTICS); shot("haptics"); T1(205,300,0);
  { int ms[]={0,24,30,50}; for(int k:{0,1,3,2,2}){z(); tap(X0+45+k*90,170); CK(set.haptic==k); P(k?1:0,ms[k]);} }
  T1(60,72,1); CK(view==W_SETTINGS);
- for(View v:{W_DISPLAY,W_BT,W_CLOCK,W_DATE,W_CALLS_SET,W_SYSTEM}){ int hit=0; for(int y=112;y<500;y+=12){ face_now();go(v);run(20);armed_ms=0;st=WAITING;set.bt=true; z(); tap(350,y); hit+=edges-e0; CK(edges-e0<=1); restarts=0;} printf("view %d: %d of 33 heights answer\n",v,hit);}
- st=WAITING; face_now(); go(W_CLOCK); run(20); T1(100,140,0); T1(358,140,1); T1(222,140,1);
+ for(View v:{W_DISPLAY,W_BT,W_CLOCK,W_TIME,W_DATE,W_CALLS_SET,W_SYSTEM}){ int hit=0; for(int y=112;y<500;y+=12){ face_now();go(v);run(20);armed_ms=0;st=WAITING;set.bt=true; z(); tap(350,y); hit+=edges-e0; CK(edges-e0<=1); restarts=0;} printf("view %d: %d of 33 heights answer\n",v,hit);}
+ st=WAITING; face_now(); go(W_TIME); run(20); T1(100,140,0); T1(358,140,1); T1(222,140,1);
  face_now(); go(W_SYSTEM); run(20); T1(205,445,1); z(); tap(205,445); CK(restarts==1&&!M); P(1,30);
  go(W_OPEN); run(20); T1(342,152,1); T1(150,440,0); face_now(); run(20);
  z(); drag_(205,250,205,250,700,false); CK(view==W_FACES); P(1,30); tp_send(T_UP,id,205,250,T); run(500); P(1,30); T1(300,CARD_X_Y,1); T1(110,240,1); CK(FACE&&!strcmp(face_cur,"dial")); T1(205,440,0);

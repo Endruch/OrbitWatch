@@ -124,6 +124,24 @@ the paired device.
 
 To try it without a phone: `orbit.py --usb calls tools/calls.json --answer busy` sends a log and answers in the phone's place.
 
+## Time
+
+The phone's time on the watch. The code: `link/timesync.h`. Status 2 to op 0x30 means the firmware takes no time.
+
+| op | Command | From | Data | Answer |
+|---|---|---|---|---|
+| 0x30 | TIME | phone | seconds u32, milliseconds u16 | 1: taken; 0: the time is set by hand on the watch, nothing changed |
+| 0x31 | TIME_ASK | **watch** | none | none: the phone sends the command 0x30 |
+
+- Seconds since 1970 **in the phone's local time** (UTC plus the zone's offset now), as in the calls. From 2025 to 2099, else status 1.
+- Send TIME after each connection, when the phone's time or zone changes (Android: `ACTION_TIME_CHANGED`, `ACTION_TIMEZONE_CHANGED`,
+  the change to and from summer time), and on TIME_ASK. No answer in 1.5 s: a new frame with the time of that moment, a new seq.
+- TIME_ASK is a request as DIAL is: no 0x80 bit, seq 0. The watch sends it 3 s after a secured link, when Phone sync is turned on,
+  and every 6 hours.
+- At the same moments the watch reads the phone's own Current Time (0x2A2B, service 0x1805), if the phone has it. No app is needed then.
+
+To try it without a phone: `orbit.py --usb time`.
+
 ## Пакет (.owp)
 
 `OWP1`, число файлов u16 (1..32), для каждого: имя (строка, до 31, `a-z 0-9 - _ .`), размер u32. Затем сами файлы в том же

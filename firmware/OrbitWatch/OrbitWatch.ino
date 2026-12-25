@@ -7,6 +7,7 @@
 #include "src/board/touch.h"
 #include "src/faces/faces.h"
 #include "src/link/bt.h"
+#include "src/link/cts.h"
 #include "src/link/link.h"
 #include "src/settings.h"
 #include "src/ui/gestures.h"
@@ -85,6 +86,9 @@ static void time_watch(const tm &now) {
   }
   if (face_dirty) face_dirty = false, redraw = true;
 }
+static void sync_watch() {
+  if (time_changed) time_changed = false, redraw = true;
+}
 static void battery_watch() {
   bt_battery(bat_pct, bat_charging);
   static int shown_bat = -2;
@@ -127,10 +131,10 @@ void loop() {
   mark(S_KEYS);
   media_poll(), haptics_poll();
   mark(S_BT);
-  bt_poll(), link_watch(), link_poll(), guard_poll(), countdown_watch();
+  bt_poll(), link_watch(), link_poll(), time_poll(), guard_poll(), countdown_watch();
   mark(S_CLOCK);
   const tm now = clock_now();
-  time_watch(now), picker_watch(now), app_watch(now), calls_watch(), battery_watch(), armed_poll();
+  time_watch(now), picker_watch(now), app_watch(now), calls_watch(), sync_watch(), battery_watch(), armed_poll();
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();

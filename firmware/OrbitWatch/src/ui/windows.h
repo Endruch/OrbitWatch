@@ -1,5 +1,6 @@
 #pragma once
 #include "../board/display.h"
+#include "../link/timesync.h"
 #include "calls.h"
 #include "widgets.h"
 
@@ -114,20 +115,40 @@ static int step_dir(int x) { return x < 190 ? 0 : x < 292 ? -1 : 1; }
 
 static void draw_clock_w() {
   header("Clock");
-  char s[16];
-  snprintf(s, sizeof s, "%02d", f_now.tm_hour), stepper(140, "Hour", s);
-  snprintf(s, sizeof s, "%02d", f_now.tm_min), stepper(215, "Minute", s);
-  row_toggle(290, "24 hours", set.h24);
-  row_toggle(365, "Seconds", set.secs);
+  char s[24], c[8];
+  row_toggle(140, "Phone sync", set.sync);
+  row_toggle(215, "24 hours", set.h24);
+  row_toggle(290, "Seconds", set.secs);
+  if (set.sync) {
+    const time_t at = time_synced;
+    tm t;
+    gmtime_r(&at, &t), time_text(c, sizeof c, t);
+    if (at) snprintf(s, sizeof s, "%d %s %s", t.tm_mday, MONTH[t.tm_mon], c);
+    return row(365, "Synced", at ? s : "Not yet");
+  }
+  time_text(c, sizeof c, f_now);
+  row(365, "Time", c, true);
   snprintf(s, sizeof s, "%d %s %d", f_now.tm_mday, MONTH[f_now.tm_mon], f_now.tm_year + 1900);
   row(440, "Date", s, true);
 }
-static void tap_clock(int x, int y) {
+static void tap_clock(int, int y) {
+  if (y > 105 && y < 178) set.sync = !set.sync, save(), redraw = true;
+  else if (y > 180 && y < 253) set.h24 = !set.h24, save(), redraw = true;
+  else if (y > 255 && y < 328) set.secs = !set.secs, save(), redraw = true;
+  else if (set.sync) return;
+  else if (y > 330 && y < 403) go(W_TIME);
+  else if (y > 405 && y < 475) go(W_DATE);
+}
+
+static void draw_time_w() {
+  header("Time");
+  char s[8];
+  snprintf(s, sizeof s, "%02d", f_now.tm_hour), stepper(140, "Hour", s);
+  snprintf(s, sizeof s, "%02d", f_now.tm_min), stepper(215, "Minute", s);
+}
+static void tap_time(int x, int y) {
   if (y > 105 && y < 178 && step_dir(x)) time_step(0, step_dir(x));
   else if (y > 180 && y < 253 && step_dir(x)) time_step(1, step_dir(x));
-  else if (y > 255 && y < 328) set.h24 = !set.h24, save(), redraw = true;
-  else if (y > 330 && y < 403) set.secs = !set.secs, save(), redraw = true;
-  else if (y > 405 && y < 475) go(W_DATE);
 }
 
 static void draw_date_w() {

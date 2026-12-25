@@ -132,7 +132,7 @@ static void frames() {
 
 int main(int c, char **v) {
   out_dir = v[1]; host_dir();
-  setup(), faces_ready = true, store_start(""), set.sleep = 5, bat_pct = 87, run(300);
+  setup(), faces_ready = true, store_start(""), set.sleep = 5, set.sync = false, bat_pct = 87, run(300);
   utf8();
   CK(FACE && set.calls && set.dial && !calls_now->rev && !calls_now->n);
   air_up = false, run(50), drag_(60, 250, 330, 250, 200); CK(view == W_CALLS && calls_seen() == CALLS_NO_PHONE && !scroll_end()); shot("calls_no_phone"); row(0); CK(view == W_CALLS);

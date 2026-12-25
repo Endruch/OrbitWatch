@@ -19,19 +19,27 @@ static void rtc_write_due() {
   RtcRegs t;
   if (xQueueReceive(rtc_q, &t, 0) == pdTRUE) rtc_write(t);
 }
-static void clock_set(const tm &t) {
-  tm c = t;
-  c.tm_isdst = 0;
-  const time_t s = mktime(&c);
-  timeval tv = {s, 0};
+static void clock_put(time_t s, uint32_t us) {
+  timeval was;
+  gettimeofday(&was, nullptr);
+  const timeval tv = {s, (suseconds_t)us};
   settimeofday(&tv, nullptr);
-  gmtime_r(&s, &c);
+  tm c;
+  const time_t near_s = s + (us >= 500000);
+  gmtime_r(&near_s, &c);
   const RtcRegs r = {tobcd(c.tm_sec), tobcd(c.tm_min), tobcd(c.tm_hour), tobcd(c.tm_mday), (uint8_t)c.tm_wday,
                         tobcd(c.tm_mon + 1), tobcd(c.tm_year % 100)};
   if (bus_task) xQueueOverwrite(rtc_q, &r), xTaskNotify(bus_task, BUS_RTC, eSetBits);
   else rtc_write(r);
-  Serial.printf("clock: set %04d-%02d-%02d %02d:%02d:%02d\n", c.tm_year + 1900, c.tm_mon + 1, c.tm_mday, c.tm_hour,
-                c.tm_min, c.tm_sec);
+  gmtime_r(&s, &c);
+  const long long off_ms = ((long long)was.tv_sec - s) * 1000 + ((long long)was.tv_usec - us) / 1000;
+  Serial.printf("clock: set %04d-%02d-%02d %02d:%02d:%02d, it was %+lld ms off\n", c.tm_year + 1900, c.tm_mon + 1, c.tm_mday,
+                c.tm_hour, c.tm_min, c.tm_sec, off_ms);
+}
+static void clock_set(const tm &t) {
+  tm c = t;
+  c.tm_isdst = 0;
+  clock_put(mktime(&c), 0);
 }
 static tm clock_now() {
   const time_t s = time(nullptr);
@@ -44,7 +52,9 @@ static void clock_begin() {
   setenv("TZ", "UTC0", 1), tzset();
   rtc_q = xQueueCreate(1, sizeof(RtcRegs));
   uint8_t r[7];
-  if (i2c_read(i2c_rtc, 0x04, r, 7) && !(r[0] & 0x80)) {
+  bool read = false;
+  for (int i = 0; i < 3 && !read; i++) read = i2c_read(i2c_rtc, 0x04, r, 7);
+  if (read && !(r[0] & 0x80)) {
     tm t = {};
     t.tm_sec = bcd(r[0] & 0x7F), t.tm_min = bcd(r[1] & 0x7F), t.tm_hour = bcd(r[2] & 0x3F);
     t.tm_mday = bcd(r[3] & 0x3F), t.tm_mon = bcd(r[5] & 0x1F) - 1, t.tm_year = 100 + bcd(r[6]);
@@ -61,8 +71,13 @@ static void clock_begin() {
   sscanf(__DATE__, "%3s %d %d", m, &t.tm_mday, &t.tm_year);
   sscanf(__TIME__, "%d:%d:%d", &t.tm_hour, &t.tm_min, &t.tm_sec);
   t.tm_year -= 1900, t.tm_mon = (strstr(MON, m) - MON) / 3;
-  Serial.println("clock: the chip had no time — set to when the firmware was built");
-  clock_set(t);
+  if (read) {
+    Serial.println("clock: the chip stopped without power — set to when the firmware was built");
+    return clock_set(t);
+  }
+  Serial.println("clock: the chip did not answer — shown from when the firmware was built, the chip left as it is");
+  const timeval tv = {mktime(&t), 0};
+  settimeofday(&tv, nullptr);
 }
 
 static const char *const WDAY[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};

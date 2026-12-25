@@ -42,6 +42,7 @@ def main():
         n = w.install("big", big); ck(65000 > n > 0, f"went on from where it broke: {n} of {len(big)}")
         ck([x["id"] for x in w.faces()] == ["big", "dial", "digital"], "over a bad link"); f.end()
         f = Fake(d); w = f.watch(); w.install(*orbit.pack(f"{root}/apps/stopwatch")); l = w.faces(); ck([x["id"] for x in l if x["app"]] == ["stopwatch"] and l[0]["now"] and w.hello()["apps"] == 1, "an app")
+        ck(w.time_send(), "the time")
         w.ident(orbit.USE, "stopwatch"); w.ident(orbit.REMOVE, "stopwatch"); ck(len(w.faces()) == 3, "an app removed")
         w.ident(orbit.REMOVE, "big"); ck(len(w.faces()) == 2 and not os.path.exists(d + "/p/big.owp"), "remove"); f.end()
     finally: shutil.rmtree(d)
