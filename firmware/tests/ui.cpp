@@ -156,7 +156,7 @@ int main(int c, char **v) {
   drag_(205, 250, 205, 250, 900); drag_(205, 150, 205, 350, 200); drag_(60, 250, 350, 250, 200); CK(FACE);
   { Runtime *r = rt_now; r->ops_max = 0; (void)r; }
   put(pk + "/broken.owp"); CK(!strcmp(face_cur, "broken") && rt_now);
-  { tm t = clock_now(); t.tm_min = 30, clock_set(t); } T += 61000; { FaceState s = face_state(); s.min = 31, face_update(s); } run(50); CK(!rt_now && FACE); shot("broken");
+  { tm t = clock_now(); t.tm_min = 30, clock_set(t); } T += 61000; { FaceState s = face_state(); s.min = (s.min + 1) % 60, face_update(s); } run(50); CK(!rt_now && FACE); shot("broken");
   tap(205, 440); while (faces_n) { char i[ID_MAX + 1]; strcpy(i, faces[0].id); face_ask(OP_REMOVE, i); run(20); } CK(!rt_now && FACE);
   drag_(205, 250, 205, 250, 900); CK(view == W_FACES); shot("none"); tap(205, 240); CK(view == W_FACES); tap(60, 72); CK(FACE);
   apps_check(pk);
