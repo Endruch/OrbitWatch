@@ -1,73 +1,73 @@
-# Протокол циферблатов и приложений
+# The protocol of faces and apps
 
-Как телефон (или Мак: `tools/orbit.py`) ставит, убирает и выбирает циферблаты и приложения. Один и тот же для любого канала. Код на
-часах, в `firmware/OrbitWatch/src`: `faces/store.h` (команды), `link/link.h` (каналы), `faces/pack.h` (пакет). Все числа
-little-endian.
+How the phone (or a Mac: `tools/orbit.py`) installs, removes and selects faces and apps. It is the same over any channel. The code on
+the watch is in `firmware/OrbitWatch/src`: `faces/store.h` (commands), `link/link.h` (channels), `faces/pack.h` (the package). All numbers
+are little-endian.
 
-## Каналы
+## Channels
 
-**Bluetooth.** Сервис `0b170001-6f72-4269-8074-776174636831`, рядом с пультом (HID).
+**Bluetooth.** The service `0b170001-6f72-4269-8074-776174636831`, next to the remote (HID).
 
-| Характеристика | UUID | |
+| Characteristic | UUID | |
 |---|---|---|
-| ASK | `0b170002-…` | запись (Write и Write Without Response), только по шифрованной связи с сопряжённым устройством |
-| ANSWER | `0b170003-…` | уведомления (Notify) |
+| ASK | `0b170002-…` | write (Write and Write Without Response), only over an encrypted link with a paired device |
+| ANSWER | `0b170003-…` | notifications (Notify) |
 
-Один кадр: одна запись, один ответ: одно уведомление. Порядок на Android: сопряжение (коды сверяются на часах и на
-телефоне), `connectGatt`, `requestMtu(256)`, подписка на ANSWER, HELLO. Кадр не длиннее `min(253, MTU − 3)`; при MTU меньше
-185 ответ LIST может не поместиться. Часы не объявляют этот сервис в рекламе: искать среди сопряжённых устройств. На время
-загрузки часы сами просят быструю связь (15 мс), потом возвращают медленную.
+One frame is one write, one answer is one notification. The order on Android: pairing (the codes are compared on the watch and on
+the phone), `connectGatt`, `requestMtu(256)`, subscribing to ANSWER, HELLO. A frame is no longer than `min(253, MTU − 3)`; with an MTU
+under 185 the LIST answer may not fit. The watch does not advertise this service: look for it among the paired devices. For the time of
+an upload the watch itself asks for a fast link (15 ms), then goes back to the slow one.
 
-**USB, для отладки.** Кадр: строка `@` + base64(кадр + CRC-16) + `\n`. CRC-16/CCITT-FALSE (полином 0x1021, начало 0xFFFF),
-младший байт первым. Остальные строки порта: журнал часов.
+**USB, for debugging.** A frame is the line `@` + base64(frame + CRC-16) + `\n`. CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF),
+low byte first. The other lines of the port are the watch's log.
 
-## Кадры
+## Frames
 
-Запрос: `op u8`, `seq u8`, данные. Ответ: `op | 0x80`, тот же `seq`, `status u8`, данные. При ошибке данные: `длина u8` + текст
-(кроме отмеченных ниже). Строки везде: `длина u8` + байты ASCII.
+A request: `op u8`, `seq u8`, data. An answer: `op | 0x80`, the same `seq`, `status u8`, data. On an error the data is `length u8` + text
+(except where noted below). Strings everywhere are `length u8` + ASCII bytes.
 
-Нет ответа за 1,5 с (FINISH, USE, REMOVE: до 12 с): повторить **тот же кадр с тем же seq**. Повтор в течение 10 с часы
-не выполняют второй раз, а присылают прежний ответ. Начальный seq случайный.
+No answer in 1.5 s (FINISH, USE, REMOVE: up to 12 s): repeat **the same frame with the same seq**. A repeat within 10 s is not
+carried out again, the watch sends the previous answer. The first seq is random.
 
-| op | Команда | Данные | Ответ |
+| op | Command | Data | Answer |
 |---|---|---|---|
-| 1 | HELLO | | протокол u8 (1), движок u8, флаги u8, кадр u16, окно u8, всего u32, свободно u32, предел пакета u32, циферблатов u8, предел u8, прошивка (строка), приложений u8, предел u8 (двух последних нет: прошивка приложений не знает) |
-| 2 | LIST | номер u8 с 0 | сколько всего u8, ревизия u8, флаги u8 (1: показан, 2: не работает, 4: приложение), версия u32, размер u32, id, имя, ошибка (строки). За последним: статус 11 |
-| 3 | BEGIN | тип u8 (0: циферблат, 1: приложение), размер u32, SHA-256 (32), id (строка) | с какого байта слать u32 |
-| 4 | DATA | смещение u32, байты | какого байта часы ждут u32 (и при статусе 7) |
-| 5 | FINISH | | u32 0. При статусе 8: сколько принято u32 |
+| 1 | HELLO | | protocol u8 (1), engine u8, flags u8, frame u16, window u8, total u32, free u32, package limit u32, faces u8, limit u8, firmware (string), apps u8, limit u8 (without the last two the firmware knows no apps) |
+| 2 | LIST | index u8 from 0 | how many in all u8, revision u8, flags u8 (1: shown, 2: does not work, 4: app), version u32, size u32, id, name, error (strings). Past the last one: status 11 |
+| 3 | BEGIN | type u8 (0: face, 1: app), size u32, SHA-256 (32), id (string) | the byte to send from u32 |
+| 4 | DATA | offset u32, bytes | the byte the watch waits for u32 (with status 7 too) |
+| 5 | FINISH | | u32 0. With status 8: how much was taken u32 |
 | 6 | ABORT | | |
-| 7 | REMOVE | id (строка) | |
-| 8 | USE | id (строка) | |
-| 9 | FORMAT | `ERASE` | только когда HELLO вернул флаг 2 |
+| 7 | REMOVE | id (string) | |
+| 8 | USE | id (string) | |
+| 9 | FORMAT | `ERASE` | only when HELLO returned flag 2 |
 
-Флаги HELLO: 1 хранилище готово; 2 в разделе чужие данные, нужен FORMAT (он их сотрёт); 4 часы трижды подряд упали и сами
-циферблат не запускают.
+The flags of HELLO: 1 the storage is ready; 2 the partition holds foreign data, FORMAT is needed (it erases them); 4 the watch crashed
+three times in a row and does not start the face by itself.
 
-Статусы: 0 хорошо; 1 плохой запрос; 2 нет такой команды; 3 хранилище не готово; 4 нет места; 5 слишком большой; 6 ничего не
-принимается; 7 не то смещение; 8 пришло не всё; 9 не та сумма; 10 плохой пакет (текст: что именно); 11 нет такого; 12 ошибка
-флеша; 13 циферблатов или приложений уже предел.
+Statuses: 0 fine; 1 bad request; 2 no such command; 3 the storage is not ready; 4 no space; 5 too big; 6 nothing is being
+received; 7 wrong offset; 8 not everything arrived; 9 wrong checksum; 10 bad package (the text says what); 11 no such item; 12 flash
+error; 13 the limit of faces or apps is reached.
 
-В LIST сначала циферблаты, потом приложения. id общие: циферблат и приложение с одним id вместе не ставятся.
+In LIST faces come first, then apps. The ids are shared: a face and an app with the same id cannot be installed together.
 
-Если ревизия в LIST сменилась посреди чтения, список прочитать заново.
+If the revision in LIST changes in the middle of reading, read the list again.
 
-## Установка
+## Installing
 
-1. BEGIN. Ответ 0: сначала; больше 0: этот же пакет (id, размер, сумма) уже принят до этого места, продолжать отсюда, в том
-   числе после перезагрузки часов. BEGIN другого пакета забывает недокачанный.
-2. DATA подряд, не дожидаясь каждого ответа: без подтверждения не больше `окно` кадров (8). Ответ: всё до этого байта
-   принято. Статус 7: кадр потерялся, слать снова с названного байта (таких ответов придёт несколько подряд, вернуться
-   нужно один раз). Тишина 1,5 с: слать снова с последнего подтверждённого.
-3. FINISH. Часы проверяют сумму по флешу, состав, манифест, картинки и пробно запускают скрипт. Только потом пакет одним
-   переименованием встаёт на место и сразу становится показанным. До этого работает старая версия; при отказе она остаётся.
+1. BEGIN. The answer 0: from the start; above 0: this same package (id, size, checksum) was already taken up to this point, go on from
+   here, after a restart of the watch too. A BEGIN of another package forgets the unfinished one.
+2. DATA in a row, without waiting for each answer: no more than `window` frames (8) unanswered. The answer: everything before this byte is
+   taken. Status 7: a frame was lost, send again from the named byte (several such answers come in a row, go back only
+   once). Silence for 1.5 s: send again from the last confirmed byte.
+3. FINISH. The watch checks the checksum from the flash, the contents, the manifest, the pictures, and runs the script as a trial. Only then
+   is the package put in place with one rename and shown at once. Until then the old version works; on a refusal it stays.
 
-Приложение ставится так же, но не открывается само: оно появляется в сетке приложений. Если открыта его старая версия, её сразу
-сменяет новая; то, что приложение сохранило, остаётся. USE открывает приложение на экране, REMOVE стирает и его данные.
+An app is installed the same way but does not open by itself: it appears in the app grid. If its old version is open, the new one
+replaces it at once; what the app saved stays. USE opens the app on the screen, REMOVE erases its data too.
 
-REMOVE стирает файл и освобождает место; вернуть можно только установкой. Удалён показанный: показывается другой, а
-если их нет, простое время. На самих часах последний не удаляется, по протоколу можно. Список хранят часы (порядок: по id);
-человек может удалить циферблат на часах, поэтому после подключения список читать заново.
+REMOVE erases the file and frees the space; only installing it again brings it back. If the shown one is removed, another is shown, or
+the plain time if there are none. On the watch itself the last one cannot be removed, over the protocol it can. The watch keeps the list
+(ordered by id); a person can remove a face on the watch, so read the list again after connecting.
 
 ## Calls
 
@@ -142,16 +142,16 @@ The phone's time on the watch. The code: `link/timesync.h`. Status 2 to op 0x30 
 
 To try it without a phone: `orbit.py --usb time`.
 
-## Пакет (.owp)
+## The package (.owp)
 
-`OWP1`, число файлов u16 (1..32), для каждого: имя (строка, до 31, `a-z 0-9 - _ .`), размер u32. Затем сами файлы в том же
-порядке; каждый начинается с места, кратного 4 от начала пакета (между ними нули), после последнего ничего. До 768 КБ.
+`OWP1`, the number of files u16 (1..32), for each: name (string, up to 31, `a-z 0-9 - _ .`), size u32. Then the files themselves in the
+same order; each starts at a multiple of 4 from the start of the package (zeros in between), nothing after the last one. Up to 768 KB.
 
-Первый файл `manifest.json` (до 1 КБ, вместе с таблицей в первых 4 КБ), дальше `main.lua` и картинки.
+The first file is `manifest.json` (up to 1 KB, within the first 4 KB together with the table), then `main.lua` and the pictures.
 
     {"id": "dial", "name": "Dial", "version": 1, "type": "face", "engine": 1}
 
-`type`: `face` или `app` (как писать приложения: `docs/apps.md`). id: `a-z`, потом `a-z 0-9 - _`, до 24. Имя: ASCII, до 20. version, engine: целые. Незнакомые поля пропускаются.
+`type`: `face` or `app` (how to write apps: `docs/apps.md`). id: `a-z`, then `a-z 0-9 - _`, up to 24. The name: ASCII, up to 20. version, engine: integers. Unknown fields are skipped.
 
-Картинка: `OWI1`, ширина u16, высота u16 (до 512), вид u8, три нуля; пиксели RGB565, **старший байт первым**; при виде 1 ещё по
-байту прозрачности на пиксель. `orbit.py` сам делает их из .png.
+A picture: `OWI1`, width u16, height u16 (up to 512), kind u8, three zeros; RGB565 pixels, **high byte first**; with kind 1 also one
+byte of opacity per pixel. `orbit.py` makes them from .png by itself.

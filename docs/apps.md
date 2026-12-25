@@ -1,27 +1,27 @@
-# Как устроено приложение (движок 2)
+# How an app works (engine 2)
 
-Пакет такой же, как у циферблата (`docs/protocol.md`), в `manifest.json`: `"type": "app", "engine": 2`. Фигуры, шрифты, `w`,
-песочница и пределы те же, что в `docs/faces.md`. Пример: `apps/stopwatch`. Поставить:
+The package is the same as a face's (`docs/protocol.md`), with `"type": "app", "engine": 2` in `manifest.json`. The shapes, fonts, `w`,
+sandbox and limits are the same as in `docs/faces.md`. An example: `apps/stopwatch`. To install:
 `tools/orbit.py --ble install apps/stopwatch`.
 
-`main.lua` определяет:
+`main.lua` defines:
 
 | | |
 |---|---|
-| `draw(w)` | обязательна. Вызывается при открытии, после касаний, когда меняется `w` (раз в секунду) и по `wake` |
-| `tap(x, y, w)` | касание, координаты экрана. Вернула `true`: часы отвечают вибрацией. После неё вызывается `draw` |
-| `preview(w)` | значок в сетке приложений: начало координат в его середине, фигуры в пределах ±22. Нет её: первая буква имени |
+| `draw(w)` | required. Called on opening, after touches, when `w` changes (once a second) and by `wake` |
+| `tap(x, y, w)` | a touch, in screen coordinates. If it returns `true`, the watch answers with a vibration. `draw` is called after it |
+| `preview(w)` | the icon in the app grid: the origin is in its middle, shapes within ±22. Without it: the first letter of the name |
 
-Экран 410 x 502, верхние 105 точек занимает заголовок часов: стрелка назад и имя. Касания там до приложения не доходят.
+The screen is 410 x 502; the top 105 pixels hold the watch's header: the back arrow and the name. Touches there do not reach the app.
 
-К `w` добавлены `up` (миллисекунды с запуска часов) и `time` (секунды, местное время); `sec` идёт всегда.
+`w` also has `up` (milliseconds since the watch started) and `time` (seconds, local time); `sec` always runs.
 
 | | |
 |---|---|
-| `wake(ms)` | вызвать `draw` ещё раз через столько миллисекунд (40..60000). Действует один раз: для движения звать в каждом `draw` |
-| `save(s)` | сохранить строку, до 4 КБ. На флеш она попадает в течение пары секунд; остаётся после обновления, стирается с приложением |
-| `load()` | сохранённая строка или `nil` |
+| `wake(ms)` | call `draw` once more after this many milliseconds (40..60000). Works once: for motion call it in every `draw` |
+| `save(s)` | keep a string, up to 4 KB. It gets to the flash within a couple of seconds; stays after an update, is erased with the app |
+| `load()` | the kept string or `nil` |
 
-Работает одно приложение за раз. Пока оно не на экране, `draw` не вызывается, но память его цела; открыто другое или закрыто
-крестиком в списке открытых: остаётся только сохранённое в `save`. При ошибке приложение закрывается, на экране «Stopped»,
-касание запускает его снова.
+One app runs at a time. While it is off the screen `draw` is not called, but its memory is kept; once another one is opened, or it is
+closed with the cross in the list of open apps, only what `save` kept remains. On an error the app is closed with "Stopped" on the
+screen; a touch starts it again.
