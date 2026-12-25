@@ -4,8 +4,8 @@
 // tap that came and went while a frame was drawn was never seen). While a finger is down and no pulse came for 25 ms
 // the report is read anyway: a lift is never missed. What it finds goes into a queue: touch_get() in loop().
 //   a tap  — the finger lifted within 600 ms, near where it went down;
-//   a palm — the chip tells it itself: a report with the gesture register 0x01 = 0x01 and no fingers (measured for
-//            PopkaStudio). The touch the palm began is no tap, nor is the palm's edge leaving the glass (a touch that
+//   a palm — the chip tells it itself: the gesture register 0x01 = 0x01 (PopkaStudio also wants no fingers; this
+//            watch's log showed palms reported with 1 finger as well — they became taps that flipped switches). The touch the palm began is no tap, nor is the palm's edge leaving the glass (a touch that
 //            begins within PALM_AFTER_MS of the last palm report).
 #pragma once
 #include <Wire.h>
@@ -54,7 +54,7 @@ static void tp_loop(void *) {
     static uint8_t g_last;  // (the log: the gesture register as it changes — a palm is 0x01 with no fingers)
     if (b[0] != g_last) Serial.printf("touch: gesture %02X > %02X, fingers %d\n", g_last, b[0], fingers), g_last = b[0];
     TouchEv e = {T_NONE, 0, 0};
-    if (b[0] == 0x01 && !fingers) {  // a palm
+    if (b[0] == 0x01) {  // a palm (seen on the watch: often with "1 finger" too — then it was taken for a tap)
       if (!palm || now - palm_ms > PALM_AGAIN_MS) e.type = T_PALM;
       palm = true, palm_ms = now, cut = true;
     } else if (fingers) {

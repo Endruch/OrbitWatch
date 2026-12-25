@@ -33,7 +33,8 @@ static uint16_t *fb;                       // the band being drawn: row j is fb 
 static int clip0, clip1;                   // its rows: clip0 <= j < clip1
 static uint32_t sent_hash[BANDS];          // each band as it was last sent (0: not yet)
 static uint8_t lcd_level = 200;            // the brightness, 0..255
-static uint32_t lcd_slept_ms;              // when the panel was put to sleep (0: awake)
+static uint32_t lcd_slept_ms;
+static uint32_t f_paint_us, f_wait_us, f_sent;  // the last frame: drawing, waiting for the bus, bands sent (the log)              // when the panel was put to sleep (0: awake)
 
 static inline uint16_t rgb(uint32_t c) {  // 0xRRGGBB → swapped RGB565
   const uint16_t v = ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F);
@@ -103,6 +104,9 @@ static bool lcd_begin() {
   if (spi_bus_add_device(SPI2_HOST, &dev, &lcd) != ESP_OK) return Serial.println("display: SPI failed"), false;
   dev.clock_speed_hz = 80000000, dev.queue_size = 2;
   if (spi_bus_add_device(SPI2_HOST, &dev, &lcd_px) != ESP_OK) return Serial.println("display: SPI failed"), false;
+  int khz_cmd = 0, khz_px = 0;
+  spi_device_get_actual_freq(lcd, &khz_cmd), spi_device_get_actual_freq(lcd_px, &khz_px);
+  Serial.printf("display: SPI %d kHz commands, %d kHz pixels\n", khz_cmd, khz_px);
   pinMode(PIN_RST, OUTPUT);
   digitalWrite(PIN_RST, 1), delay(10), digitalWrite(PIN_RST, 0), delay(120), digitalWrite(PIN_RST, 1), delay(120);
   lcd_cmd(0x11), delay(120);  // sleep out
@@ -123,17 +127,22 @@ static void lcd_frame(void (*paint)()) {
   spi_transaction_t t[2];
   int k = 0, busy = 0;
   bool run = false;  // the band before was sent: this one follows it in the same window
+  f_paint_us = f_wait_us = f_sent = 0;
   auto wait = [&](int left) {  // until no more than `left` transfers are on their way
     spi_transaction_t *r;
+    const uint32_t t0 = micros();
     for (; busy > left; busy--) spi_device_get_trans_result(lcd_px, &r, portMAX_DELAY);
+    f_wait_us += micros() - t0;
   };
   for (int b = 0; b < BANDS; b++) {
     clip0 = b * BAND, clip1 = min(LCD_H, clip0 + BAND);
     const int rows = clip1 - clip0;
     wait(1);  // (the buffer about to be drawn into is free)
     fb = dma[k];
+    const uint32_t t0 = micros();
     paint();
     const uint32_t h = band_hash(fb, rows);
+    f_paint_us += micros() - t0;
     if (h == sent_hash[b]) {
       run = false;
       continue;
@@ -143,7 +152,7 @@ static void lcd_frame(void (*paint)()) {
     t[k].cmd = 0x32, t[k].addr = 0x003C00, t[k].flags = SPI_TRANS_MODE_QIO;
     t[k].length = rows * LCD_W * 16, t[k].tx_buffer = fb;
     spi_device_queue_trans(lcd_px, &t[k], portMAX_DELAY);
-    busy++, k ^= 1, sent_hash[b] = h, run = true;
+    busy++, k ^= 1, sent_hash[b] = h, run = true, f_sent++;
   }
   wait(0);
 }

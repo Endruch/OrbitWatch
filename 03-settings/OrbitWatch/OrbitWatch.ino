@@ -211,8 +211,10 @@ static void paint() {  // one band (display.h: lcd_frame) — draws only
 static void draw() {
   const uint32_t t0 = micros();
   f_bonds = bonds(), f_left = max(0, (int)(pair_until - millis()) / 1000);  // (the same in every band)
+  const uint32_t t1 = micros();
   lcd_frame(paint);
-  Serial.printf("frame: %lu ms\n", (micros() - t0) / 1000);
+  Serial.printf("frame: %lu ms (before %lu, drawing %lu, waiting for the bus %lu; %lu bands sent)\n",
+                (micros() - t0) / 1000, (t1 - t0) / 1000, f_paint_us / 1000, f_wait_us / 1000, f_sent);
 }
 
 // ---------- Taps ----------
