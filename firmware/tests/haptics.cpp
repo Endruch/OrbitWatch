@@ -70,6 +70,24 @@ int main(int c, char **v) { out_dir = v[2]; host_dir(); const std::string pk = v
  { uint16_t q[40]; for(auto&v:q)v=10; z(); haptics_play(q,40); delay(1000); P(8,80); haptics_play(q,0); CK(!M);}
  z(); haptics_touch(3); delay(10); hap_tick(0); CK(M); delay(100); P(1,50);
  timer_dead=true; haptics_touch(3); CK(!M); timer_dead=false; z(); haptics_touch(1); delay(50); P(1,24);
+ {
+  auto plug = [](bool in) { bat_usb = in, bat_charging = in; };
+  set.haptic = 2, face_now(), run(50); CK(FACE && !charge_on);
+  z(), plug(true), run(100); CK(charge_on && screen == AWAKE && edges - e0 == 1); run(300); shot("charge"); CK(on_ms - m0 == 120);
+  run(4400); CK(charge_on); run(400); CK(!charge_on && FACE);
+  z(), plug(false), run(200); CK(!charge_on && FACE && edges == e0);
+  sleep_now(), run(500); CK(screen == ASLEEP);
+  z(), plug(true), run(600); CK(charge_on && screen == AWAKE); P(1, 120); run(5000); CK(!charge_on && screen == ASLEEP);
+  plug(false), run(600); CK(screen == ASLEEP);
+  plug(true), run(600); CK(charge_on && screen == AWAKE); plug(false), run(600); CK(!charge_on && screen == ASLEEP);
+  plug(true), run(600), tap(300, 30); CK(!charge_on && FACE); run(6000); CK(screen == AWAKE); tap(205, 30); CK(notes.at == LCD_H); face_now(), plug(false), run(50);
+  go(W_SETTINGS), run(50), plug(true), run(300), tap(110, 160); CK(!charge_on && view == W_SETTINGS); plug(false), run(50);
+  plug(true), run(300), palm(); CK(!charge_on && screen == ASLEEP); plug(false), run(50), tap(200, 250); CK(FACE);
+  set.haptic = 0, z(), plug(true), run(300); CK(charge_on && edges == e0); plug(false), run(100); CK(!charge_on);
+  set.haptic = 2, st = CONFIRM, run(400), z(), plug(true), run(300); CK(!charge_on && edges - e0 == 1); plug(false), st = WAITING, run(50);
+  bat_pct = 100, plug(true), run(300), bat_charging = false, run(100), shot("charged"), plug(false), run(100);
+  bat_pct = -1, plug(true), bat_charging = false, run(300), shot("charge_usb"), plug(false), run(100), bat_pct = 87;
+ }
  quiet=false; run(30); haptics_touch(2); run(60); quiet=true;
  printf("widths: row Haptics %d + High %d of %d; chip Mid %d High %d of %d\n",text_w(f_mid,"Haptics"),text_w(f_small,"High"),RW-22-28-26,text_w(f_small,"Mid"),text_w(f_small,"High"),(RW-24)/4);
  for(int k=0;k<4;k++){const char*t[]={"Bluetooth","Not paired","Connecting","24 hours"};printf("%s %d/%d of %d\n",t[k],text_w(f_tile,t[k]),text_w(f_small,t[k]),TILE_W-20);}

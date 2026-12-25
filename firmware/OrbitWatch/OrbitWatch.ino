@@ -40,12 +40,15 @@ static void touch_poll() {
   while (touch_get(e)) {
     if (e.type == T_PALM) {
       Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : screen != AWAKE ? " (asleep already)" : "");
-      drag_cancel();
+      drag_cancel(), charge_off();
       if (set.palm && st != CONFIRM) sleep_now();
     } else if (screen != AWAKE) {
       if (e.type == T_TAP) wake();
     } else {
       active_ms = millis();
+      if (charge_on) charge_off(), charge_touch = e.id;
+      if (e.id == charge_touch) continue;
+      charge_touch = -1;
       if (e.type == T_TAP) tapping = true, on_tap(e.x, e.y), tapping = false;
       else on_touch(e);
     }
@@ -89,11 +92,30 @@ static void time_watch(const tm &now) {
 static void sync_watch() {
   if (time_changed) time_changed = false, redraw = true;
 }
+static void charge_watch() {
+  static bool usb = bat_usb;
+  const bool in = bat_usb && !usb;
+  usb = bat_usb;
+  if (in) {
+    if (set.haptic != HAP_OFF) haptics_buzz(120);
+    if (!pairing_shown()) {
+      charge_back = screen == ASLEEP || screen == FADING;
+      charge_on = true, charge_ms = millis(), charge_touch = touch_at().id;
+      drag_cancel(), wake();
+    }
+  }
+  if (!charge_on || screen == WAKING) return;
+  if (pairing_shown()) return charge_off();
+  if (usb && millis() - charge_ms < CHARGE_MS) return;
+  charge_off();
+  if (charge_back) sleep_now();
+}
 static void battery_watch() {
   bt_battery(bat_pct, bat_charging);
   static int shown_bat = -2;
-  if (bat_pct != shown_bat) {
-    shown_bat = bat_pct, redraw = true;
+  static bool shown_charging, shown_usb;
+  if (bat_pct != shown_bat || bat_charging != shown_charging || bat_usb != shown_usb) {
+    shown_bat = bat_pct, shown_charging = bat_charging, shown_usb = bat_usb, redraw = true;
   }
 }
 
@@ -134,7 +156,7 @@ void loop() {
   bt_poll(), link_watch(), link_poll(), time_poll(), guard_poll(), countdown_watch();
   mark(S_CLOCK);
   const tm now = clock_now();
-  time_watch(now), picker_watch(now), app_watch(now), calls_watch(), sync_watch(), battery_watch(), armed_poll();
+  time_watch(now), picker_watch(now), app_watch(now), calls_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll();
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();
