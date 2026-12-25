@@ -303,27 +303,31 @@ static void bench_paint() {
     case 7: gear(205, 250, DIM); break;
   }
 }
+static uint32_t bench_us[8];
+static const char *const BENCH_NAMES[] = {"fill+hash", "button", "circle", "text mid", "text small", "text big", "stroke", "gear"};
 static void bench() {
-  static const char *const NAMES[] = {"fill+hash", "button", "circle", "text mid", "text small", "text big", "stroke", "gear"};
   for (bench_k = 0; bench_k < 8; bench_k++) {
     memset(sent_hash, 0, sizeof sent_hash);
     lcd_frame(bench_paint);
-    Serial.printf("bench: %-10s drawing %lu us\n", NAMES[bench_k], f_paint_us);
+    bench_us[bench_k] = f_paint_us;
   }
   memset(sent_hash, 0, sizeof sent_hash);
+}
+static void bench_log() {  // (5 s after the start too: the computer may not have been listening at the start)
+  for (int k = 0; k < 8; k++) Serial.printf("bench: %-10s %lu us\n", BENCH_NAMES[k], bench_us[k]);
 }
 
 void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 4000) delay(10);  // (a computer on the USB: its first lines are seen)
-  setCpuFrequencyMhz(160);                       // (Bluetooth needs 80+, drawing likes more; 240 costs ~1/3 more)
+  setCpuFrequencyMhz(240);                       // (as PopkaStudio: the frames are drawn at full speed)
   pinMode(PIN_MOTOR, OUTPUT), digitalWrite(PIN_MOTOR, 0);
   settings_load();
   lcd_level = BRIGHT_V[set.bright];
   Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s\n", BRIGHT_S[set.bright],
                 SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off");
   Serial.println(lcd_begin() ? "display: ok" : "display: FAILED");
-  bench();
+  bench(), bench_log();
   touch_begin();
   bt_begin();
   bt_settle();
@@ -331,6 +335,8 @@ void setup() {
 }
 
 void loop() {
+  static bool logged;
+  if (!logged && millis() > 5000) logged = true, bench_log();
   int x, y;
   const int t = touch_get(x, y);
   if (t == T_TAP) {

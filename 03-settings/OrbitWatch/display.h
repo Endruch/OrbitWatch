@@ -115,11 +115,16 @@ static bool lcd_begin() {
   return true;
 }
 
-static uint32_t band_hash(const uint16_t *band, int rows) {  // FNV-1a over 32-bit words (never 0)
+// A band's hash (never 0): four chains side by side (one chain waits for each multiply: ~4x slower), then mixed
+static uint32_t band_hash(const uint16_t *band, int rows) {
   const uint32_t *p = (const uint32_t *)band;
-  uint32_t h = 2166136261u;
-  for (int i = 0, n = rows * LCD_W / 2; i < n; i++) h = (h ^ p[i]) * 16777619u;
-  return h | 1;
+  uint32_t a = 2166136261u, b = 0x9E3779B9u, c = 0x85EBCA6Bu, d = 0xC2B2AE35u;
+  const int n = rows * LCD_W / 2;
+  int i = 0;
+  for (; i + 4 <= n; i += 4)
+    a = (a ^ p[i]) * 16777619u, b = (b ^ p[i + 1]) * 16777619u, c = (c ^ p[i + 2]) * 16777619u, d = (d ^ p[i + 3]) * 16777619u;
+  for (; i < n; i++) a = (a ^ p[i]) * 16777619u;  // (the last band: 22 rows, not a multiple of 4 words)
+  return ((a * 31 + b) * 31 + c) * 31 + d | 1;
 }
 
 // A frame: paint() for each band; what changed goes to the panel
@@ -172,9 +177,12 @@ static inline void cover(uint16_t *p, uint16_t v, float cov) {  // a pixel cover
   else if (cov > 0) *p = blend(*p, v, (int)(cov * 16));
 }
 static void fill(uint32_t c) {  // the whole band
-  const uint32_t v = rgb(c) * 0x10001u;
+  const uint16_t v = rgb(c);
+  const int n = (clip1 - clip0) * LCD_W;
+  if ((v >> 8) == (v & 255)) return (void)memset(fb, v & 255, n * 2);  // (black, white: memset — the fastest there is)
+  const uint32_t w = v * 0x10001u;
   uint32_t *p = (uint32_t *)fb;
-  for (int i = 0, n = (clip1 - clip0) * LCD_W / 2; i < n; i++) p[i] = v;
+  for (int i = 0; i < n / 2; i += 2) p[i] = w, p[i + 1] = w;
 }
 static void hline(uint16_t *row, int x0, int x1, uint16_t v) {  // x0 <= x < x1
   for (int i = max(0, x0); i < min(LCD_W, x1); i++) row[i] = v;
