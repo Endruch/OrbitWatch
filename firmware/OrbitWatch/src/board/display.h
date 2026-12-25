@@ -132,6 +132,8 @@ static bool lcd_begin() {
   return true;
 }
 
+#pragma GCC push_options
+#pragma GCC optimize("O2")
 static uint32_t band_hash(const uint16_t *band, int rows) {
   const uint32_t *p = (const uint32_t *)band;
   uint32_t a = 2166136261u, b = 0x9E3779B9u, c = 0x85EBCA6Bu, d = 0xC2B2AE35u;
@@ -142,6 +144,7 @@ static uint32_t band_hash(const uint16_t *band, int rows) {
   for (; i < n; i++) a = (a ^ p[i]) * 16777619u;
   return ((a * 31 + b) * 31 + c) * 31 + d | 1;
 }
+#pragma GCC pop_options
 
 static void lcd_frame(void (*paint)()) {
   const spi_device_handle_t lcd_px = lcd_pxs[lcd_px_slow];

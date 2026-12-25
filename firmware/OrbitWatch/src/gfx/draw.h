@@ -5,6 +5,8 @@
 #define LCD_W 410
 #define LCD_H 502
 
+#pragma GCC push_options
+#pragma GCC optimize("O2")
 static uint16_t *fb;
 static int clip0, clip1;
 
@@ -87,6 +89,16 @@ static void text(const Font &f, const char *s, int x, int y, uint32_t c, int ali
   const int j0 = max(0, clip0 - top), j1 = min((int)f.h, clip1 - top);
   if (j0 >= j1) return;
   const uint16_t v = rgb(c);
+  uint16_t under[16] = {}, mixed[16];
+  for (int a = 1; a < 15; a++) mixed[a] = blend(0, v, a + 1);
+  auto put = [&](uint16_t *p, int a) {
+    if (a == 15) *p = v;
+    else if (a) {
+      if (*p != under[a]) under[a] = *p, mixed[a] = blend(*p, v, a + 1);
+      *p = mixed[a];
+    }
+  };
+  const uint32_t two = v * 0x10001u;
   x += draw_dx;
   int px = align == LEFT ? x : x - text_w(f, s) / (align == CENTER ? 2 : 1);
   for (; *s; s++) {
@@ -94,20 +106,21 @@ static void text(const Font &f, const char *s, int x, int y, uint32_t c, int ali
     if (ch < f.first || ch > f.last) continue;
     const Glyph &g = f.g[ch - f.first];
     const int gx = px + g.dx, i0 = max(0, -gx), i1 = min((int)g.w, LCD_W - gx);
-    for (int j = j0; j < j1; j++) {
-      uint16_t *row = ROW(top + j) + gx;
-      const uint8_t *bits = f.bits + g.at;
-      for (int i = i0, k = j * g.w + i0; i < i1; i++, k++) {
-        const uint8_t b = bits[k >> 1];
-        if (!b && !(k & 1) && i + 1 < i1) {
-          i++, k++;
-          continue;
-        }
-        const int a = k & 1 ? b & 15 : b >> 4;
-        if (a) row[i] = a == 15 ? v : blend(row[i], v, a + 1);
-      }
-    }
     px += g.adv;
+    if (i0 >= i1) continue;
+    for (int j = j0; j < j1; j++) {
+      uint16_t *p = ROW(top + j) + gx + i0, *const end = p + (i1 - i0);
+      const int k = j * g.w + i0;
+      const uint8_t *bits = f.bits + g.at + (k >> 1);
+      if (k & 1) put(p++, *bits++ & 15);
+      for (; p + 2 <= end; p += 2) {
+        const uint8_t b = *bits++;
+        if (!b) continue;
+        if (b == 0xFF) memcpy(p, &two, 4);
+        else put(p, b >> 4), put(p + 1, b & 15);
+      }
+      if (p < end) put(p, *bits >> 4);
+    }
   }
 }
 static void stroke(float x0, float y0, float x1, float y1, float hw, uint32_t c) {
@@ -117,10 +130,14 @@ static void stroke(float x0, float y0, float x1, float y1, float hw, uint32_t c)
   const int ya = max(clip0, (int)(fminf(y0, y1) - hw - 1)), yb = min(clip1 - 1, (int)(fmaxf(y0, y1) + hw + 1));
   const float dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy, m = l2 > 0 ? 1 / l2 : 0;
   const float out2 = (hw + 0.5f) * (hw + 0.5f), in2 = hw > 0.5f ? (hw - 0.5f) * (hw - 0.5f) : 0;
+  const bool slanted = fabsf(dy) > 1;
+  const float slope = slanted ? dx / dy : 0, reach = slanted ? (hw + 0.5f) * sqrtf(l2) / fabsf(dy) + 2 : 0;
   for (int j = ya; j <= yb; j++) {
     uint16_t *row = ROW(j);
-    const float py = j + 0.5f - y0;
-    for (int i = xa; i <= xb; i++) {
+    const float py = j + 0.5f - y0, mid = x0 + py * slope;
+    const int from = slanted ? max(xa, (int)fmaxf(mid - reach, 0)) : xa;
+    const int to = slanted ? min(xb, (int)fminf(mid + reach, LCD_W)) : xb;
+    for (int i = from; i <= to; i++) {
       const float px = i + 0.5f - x0;
       float t = (px * dx + py * dy) * m;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -131,3 +148,5 @@ static void stroke(float x0, float y0, float x1, float y1, float hw, uint32_t c)
     }
   }
 }
+#pragma GCC pop_options
+
