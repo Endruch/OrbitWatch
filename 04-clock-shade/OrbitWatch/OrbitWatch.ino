@@ -155,8 +155,6 @@ static void draw_face() {
     rrect(45, 408, 100, 64, 32, PANE), text(f_mid, "|<", 95, 440, INK);
     rrect(155, 408, 100, 64, 32, ACC), text(f_mid, "II", 205, 440, 0x000000);
     rrect(265, 408, 100, 64, 32, PANE), text(f_mid, ">|", 315, 440, INK);
-  } else {
-    text(f_small, "Pull down for settings", LCD_W / 2, 455, OFFC);
   }
 }
 static void draw_pairing() {
@@ -167,14 +165,11 @@ static void draw_pairing() {
       snprintf(s, sizeof s, "%d", f_left);
       text(f_mid, s, 205, 175, ACC);
       text(f_mid, "Pairing", 205, 290, INK);
-      text(f_small, "Phone: Settings > Bluetooth", 205, 335, DIM);
-      text(f_small, "> Pair new device > " NAME, 205, 368, DIM);
       button(440, "Cancel", PANE, INK);
       break;
     }
     case CONFIRM: {
       text(f_mid, "Pair with phone?", 205, 120, INK);
-      text(f_small, "Is the code the same?", 205, 160, DIM);
       char s[8];
       snprintf(s, sizeof s, "%06lu", (unsigned long)code);
       rrect(25, 200, 360, 120, 28, PANE);
@@ -189,7 +184,6 @@ static void draw_pairing() {
       circle(205, 175, 70, BAD);
       stroke(180, 150, 230, 200, 6, 0x000000), stroke(230, 150, 180, 200, 6, 0x000000);
       text(f_mid, "Not paired", 205, 290, INK);
-      text(f_small, "Rejected or timed out", 205, 335, DIM);
       break;
   }
 }
