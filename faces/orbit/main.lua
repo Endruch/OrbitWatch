@@ -1,8 +1,10 @@
-local INK, DIM, TRACK, OFFC, OK = 0xFFFFFF, 0x8A8F98, 0x4A4D55, 0x3A3C42, 0x34C759
-local HOUR, MIN, SEC = 0xFF9F43, 0x4C8DFF, 0xE8ECF4
+local OFFC, OK = 0x3A3C42, 0x34C759
+local TIME, DATE, BLUE, BAT = color("time", 0xFFFFFF), color("date", 0x8A8F98), color("bluetooth", 0x4C8DFF), color("battery", 0x8A8F98)
+local HOUR, MIN, SEC = color("hours", 0xFF9F43), color("minutes", 0x4C8DFF), color("seconds", 0xE8ECF4)
+local DIM, TRACK = color("marks", 0x8A8F98), color("marks.small", 0x4A4D55)
 local WDAY = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 local MONTH = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
-local BT = {connected = MIN, on = DIM, off = OFFC}
+local BT = {connected = BLUE, on = 0x8A8F98, off = OFFC}
 
 local function clock(w)
   if w.h24 then return string.format("%02d:%02d", w.hour, w.min) end
@@ -47,20 +49,28 @@ end
 
 function draw(w)
   local cx, cy = 205, 251
+  part("marks", cx, cy)
   for _, d in ipairs(DOTS) do circle(d[1], d[2], d[3], d[4]) end
   local m = w.min / 60
+  part("hours", cx, cy)
   planet(cx, cy, 112, (w.hour % 12 + m) / 12, 17, HOUR)
+  part("minutes", cx, cy)
   planet(cx, cy, 150, m, 13, MIN)
+  part("seconds", cx, cy)
   if w.secs then
     local x, y = at(cx, cy, 188, w.sec / 60)
     circle(x, y, 11, 0x000000)
     circle(x, y, 7, SEC)
   end
-  text("dial", clock(w), cx, cy - 8, INK)
+  part("time", cx, cy - 8)
+  text("dial", clock(w), cx, cy - 8, TIME)
   local half = w.h24 and "" or w.hour < 12 and " AM" or " PM"
-  text("small", WDAY[w.wday] .. " " .. w.day .. half, cx, cy + 46, DIM)
-  local c = w.charging and OK or DIM
+  part("date", cx, cy + 46)
+  text("small", WDAY[w.wday] .. " " .. w.day .. half, cx, cy + 46, DATE)
+  local c = w.charging and OK or BAT
+  part("bluetooth", cx, cy - 66)
   icon("bluetooth", cx, cy - 66, BT[w.bluetooth])
+  part("battery", 205, 478)
   icon("battery", 176, 478, c, 0x000000, w.battery)
   text("small", w.battery < 0 and "--" or w.battery .. "%", 198, 478, c, "left")
 end
@@ -79,5 +89,5 @@ function preview(w)
   circle(x, y, 12, HOUR)
   x, y = at(0, 0, 72, m)
   circle(x, y, 9, MIN)
-  circle(0, 0, 6, INK)
+  circle(0, 0, 6, TIME)
 end
