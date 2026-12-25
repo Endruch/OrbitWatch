@@ -187,7 +187,7 @@ fun DevicePage(s: WatchState, back: () -> Unit) {
     }
 }
 
-private fun nameOf(l: Locale) = l.getDisplayName(l).replaceFirstChar { it.titlecase(l) }
+private fun nameOf(l: Locale) = l.getDisplayLanguage(l).replaceFirstChar { it.titlecase(l) }
 
 private fun chosenLanguage(c: Context): Locale? = c.getSystemService(LocaleManager::class.java).applicationLocales.get(0)
 
