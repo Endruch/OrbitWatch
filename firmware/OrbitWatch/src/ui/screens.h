@@ -16,7 +16,7 @@ struct Screen {
 static const Screen SCREENS[] = {
     {draw_home, tap_home, HOME},
     {draw_settings_w, tap_settings, HOME},
-    {draw_display_w, tap_display, W_SETTINGS},
+    {draw_display_w, tap_display, W_SETTINGS, display_end},
     {draw_bt_w, tap_bt, W_SETTINGS},
     {draw_clock_w, tap_clock, W_SETTINGS},
     {draw_time_w, tap_time, W_CLOCK},
@@ -59,7 +59,7 @@ static void draw() {
   faces_lock();
   lcd_frame(paint);
   faces_unlock();
-  if (drag == DRAG_NONE && notes.at == notes.to && apps.at == apps.to && side == side_to)
+  if (screen != FADING && drag == DRAG_NONE && notes.at == notes.to && apps.at == apps.to && side == side_to)
     Serial.printf("frame: %02d:%02d:%02d, %lu ms (drawing %lu, waiting for the bus %lu, for TE %lu; %lu bands sent)\n",
                   f_now.tm_hour, f_now.tm_min, f_now.tm_sec, (micros() - t0) / 1000, f_paint_us / 1000, f_wait_us / 1000,
                   f_te_us / 1000, f_sent);

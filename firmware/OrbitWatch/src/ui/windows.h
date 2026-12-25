@@ -55,19 +55,25 @@ static void tap_settings(int x, int y) {
 }
 
 static void draw_display_w() {
+  const int off = (int)scroll;
+  text(f_small, "Brightness", X0 + 12, 125 - off, DIM, LEFT);
+  chips(170 - off, 4, BRIGHT_S, set.bright);
+  text(f_small, "Screen off after", X0 + 12, 235 - off, DIM, LEFT);
+  chips(280 - off, 3, SLEEP_S, set.sleep < 3 ? set.sleep : -1);
+  chips(344 - off, 3, SLEEP_S + 3, set.sleep >= 3 ? set.sleep - 3 : -1);
+  row_toggle(425 - off, "Always On", set.aod);
+  row_toggle(500 - off, "Cover to sleep", set.palm);
+  if (off > 0) rrect(0, 0, LCD_W, 105, 0, BG);
   header("Display");
-  text(f_small, "Brightness", X0 + 12, 125, DIM, LEFT);
-  chips(170, 4, BRIGHT_S, set.bright);
-  text(f_small, "Screen off after", X0 + 12, 235, DIM, LEFT);
-  chips(280, 3, SLEEP_S, set.sleep < 3 ? set.sleep : -1);
-  chips(344, 3, SLEEP_S + 3, set.sleep >= 3 ? set.sleep - 3 : -1);
-  row_toggle(425, "Cover to sleep", set.palm);
 }
+static int display_end() { return 60; }
 static void tap_display(int x, int y) {
+  y += (int)scroll;
   if (y > 140 && y < 200) set.bright = chip_at(x, 4), lcd_brightness(BRIGHT_V[set.bright]);
-  else if (y > 250 && y < 312) set.sleep = chip_at(x, 3);
+  else if (y > 240 && y < 312) set.sleep = chip_at(x, 3);
   else if (y > 312 && y < 376) set.sleep = 3 + chip_at(x, 3);
-  else if (y > 390 && y < 460) set.palm = !set.palm;
+  else if (y > 388 && y < 462) set.aod = !set.aod;
+  else if (y > 463 && y < 537) set.palm = !set.palm;
   else return;
   save(), redraw = true;
 }

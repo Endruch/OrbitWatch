@@ -4,23 +4,26 @@
 
 #define EDGE_Y 60
 
-static void draw_plain() {
+static void draw_plain(int ox, int oy) {
   char s[24];
   time_text(s, sizeof s, f_now);
-  text(f_clock, s, LCD_W / 2, 200, INK);
+  text(f_clock, s, LCD_W / 2 + ox, 200 + oy, INK);
   snprintf(s, sizeof s, "%s %d %s%s", WDAY[f_now.tm_wday], f_now.tm_mday, MONTH[f_now.tm_mon],
            set.h24 ? "" : f_now.tm_hour < 12 ? "  AM" : "  PM");
-  text(f_mid, s, LCD_W / 2, 318, DIM);
+  text(f_mid, s, LCD_W / 2 + ox, 318 + oy, DIM);
 }
 static void draw_face() {
-  if (rt_now) shapes_draw(*face_front, rt_now->blob);
-  else if (faces_ready) draw_plain();
+  static const int8_t SX[8] = {0, 5, 7, 5, 0, -5, -7, -5}, SY[8] = {-7, -5, 0, 5, 7, 5, 0, -5};
+  const int k = f_now.tm_min & 7, ox = lroundf(SX[k] * aod_k), oy = lroundf(SY[k] * aod_k);
+  if (rt_now) shapes_draw(*face_front, rt_now->blob, ox, oy);
+  else if (faces_ready) draw_plain(ox, oy);
 }
 static FaceState face_state_now(const tm &t, bool secs_seen) {
   FaceState s = {};
   s.year = t.tm_year + 1900, s.hour = t.tm_hour, s.min = t.tm_min, s.wday = t.tm_wday, s.day = t.tm_mday, s.mon = t.tm_mon;
-  s.sec = !set.secs ? 0 : secs_seen ? t.tm_sec : face_want.sec;
-  s.battery = bat_pct, s.charging = bat_charging, s.h24 = set.h24, s.secs = set.secs;
+  s.secs = set.secs && !aod_calm();
+  s.sec = !s.secs ? 0 : secs_seen ? t.tm_sec : face_want.sec;
+  s.battery = bat_pct, s.charging = bat_charging, s.h24 = set.h24;
   s.bt = st == CONNECTED ? BT_S_CONNECTED : st == BT_OFF ? BT_S_OFF : BT_S_ON;
   return s;
 }

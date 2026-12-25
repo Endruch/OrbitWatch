@@ -10,6 +10,7 @@ struct Settings {
   uint8_t bright = 2;
   uint8_t sleep = 1;
   bool palm = true;
+  bool aod = false;
   bool bt = true;
   bool h24 = true;
   bool secs = false;
@@ -26,6 +27,7 @@ static void settings_load() {
   set.bright = min<int>(prefs.getUChar("bright", set.bright), 3);
   set.sleep = min<int>(prefs.getUChar("sleep", set.sleep), 5);
   set.palm = prefs.getBool("palm", set.palm);
+  set.aod = prefs.getBool("aod", set.aod);
   set.bt = prefs.getBool("bt", set.bt);
   set.h24 = prefs.getBool("h24", set.h24);
   set.secs = prefs.getBool("secs", set.secs);
@@ -35,7 +37,7 @@ static void settings_load() {
 }
 static void settings_save() {
   prefs.putUChar("bright", set.bright), prefs.putUChar("sleep", set.sleep);
-  prefs.putBool("palm", set.palm), prefs.putBool("bt", set.bt);
+  prefs.putBool("palm", set.palm), prefs.putBool("aod", set.aod), prefs.putBool("bt", set.bt);
   prefs.putBool("h24", set.h24), prefs.putBool("secs", set.secs);
   prefs.putUChar("haptic", set.haptic);
   prefs.putBool("calls", set.calls), prefs.putBool("dial", set.dial);

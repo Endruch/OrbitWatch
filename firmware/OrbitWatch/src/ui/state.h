@@ -14,8 +14,11 @@ static const char *const VIEW_S[] = {"", "", "Display", "Bluetooth", "Clock", "T
 
 static View view = HOME;
 static bool redraw = true;
-enum { AWAKE, FADING, ASLEEP, WAKING };
+enum { AWAKE, FADING, ASLEEP, WAKING, AMBIENT };
 static int screen = AWAKE;
+static bool fade_aod, fade_through;
+static float aod_k;
+static bool aod_calm() { return screen == AMBIENT || (screen == FADING && fade_aod); }
 static uint32_t fade_ms;
 static uint32_t active_ms;
 static uint32_t armed_ms;
@@ -74,7 +77,10 @@ static void open_note(View v) {
   for (i = min(i, OPEN_ROWS - 1); i > 0; i--) opened[i] = opened[i - 1];
   opened[0] = {(int8_t)a, v}, strcpy(opened[0].id, id);
 }
-static void go(View v) { pressed(), open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true; }
+static void go(View v) {
+  pressed(), open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true;
+  if (v == W_DISPLAY) scroll = scroll_to = 0;
+}
 static bool dragged(const Sheet &h) { return (drag == DRAG_OPEN || drag == DRAG_CLOSE) && drag_on && drag_sheet == &h; }
 static bool out(const Sheet &h) { return h.at > 0.5f || h.to > 0; }
 static bool open_all(const Sheet &h) { return h.at > LCD_H - 1; }

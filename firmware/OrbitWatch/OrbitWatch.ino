@@ -40,8 +40,9 @@ static void touch_poll() {
   while (touch_get(e)) {
     if (e.type == T_PALM) {
       Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : screen != AWAKE ? " (asleep already)" : "");
+      const bool over = charge_on;
       drag_cancel(), charge_off();
-      if (set.palm && st != CONFIRM) sleep_now();
+      if (set.palm && st != CONFIRM) sleep_now(true, over);
     } else if (screen != AWAKE) {
       if (e.type == T_TAP) wake();
     } else {
@@ -78,7 +79,7 @@ static void countdown_watch() {
 }
 static void time_watch(const tm &now) {
   static int shown_t = -1;
-  const bool secs_seen = set.secs && view == HOME && notes.at < 1 && apps.at < 1 && !pairing_shown();
+  const bool secs_seen = set.secs && !aod_calm() && view == HOME && notes.at < 1 && apps.at < 1 && !pairing_shown();
   const int t = secs_seen ? now.tm_sec : now.tm_min;
   const bool face_alone = view == HOME && side == 0 && notes.at < 1 && apps.at < 1 && rt_now && !pairing_shown();
   face_update(face_state_now(now, secs_seen && screen != ASLEEP));
@@ -99,7 +100,7 @@ static void charge_watch() {
   if (in) {
     if (set.haptic != HAP_OFF) haptics_buzz(120);
     if (!pairing_shown()) {
-      charge_back = screen == ASLEEP || screen == FADING;
+      charge_back = screen == ASLEEP || screen == FADING || screen == AMBIENT;
       charge_on = true, charge_ms = millis(), charge_touch = touch_at().id;
       drag_cancel(), wake();
     }
@@ -108,7 +109,7 @@ static void charge_watch() {
   if (pairing_shown()) return charge_off();
   if (usb && millis() - charge_ms < CHARGE_MS) return;
   charge_off();
-  if (charge_back) sleep_now();
+  if (charge_back) sleep_now(false, true);
 }
 static void battery_watch() {
   bt_battery(bat_pct, bat_charging);
@@ -128,8 +129,8 @@ void setup() {
   diag_begin();
   haptics_begin();
   settings_load();
-  Serial.printf("settings: brightness %s, screen off after %s, cover to sleep %s, bluetooth %s, haptics %s\n", BRIGHT_S[set.bright],
-                SLEEP_S[set.sleep], set.palm ? "on" : "off", set.bt ? "on" : "off", HAP_S[set.haptic]);
+  Serial.printf("settings: brightness %s, screen off after %s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", BRIGHT_S[set.bright],
+                SLEEP_S[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", HAP_S[set.haptic]);
   lcd_level = BRIGHT_V[set.bright];
   Serial.println(lcd_begin() ? "display: ok" : "display: FAILED");
   i2c_begin();
@@ -160,7 +161,7 @@ void loop() {
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();
-  if (redraw && screen == AWAKE) redraw = false, draw();
+  if (redraw && screen_lit()) redraw = false, draw();
   mark(S_REST);
-  delay(moving || drag != DRAG_NONE || screen == WAKING ? 1 : 15);
+  delay(moving || drag != DRAG_NONE || screen == WAKING || (screen == FADING && fade_aod) ? 1 : 15);
 }
