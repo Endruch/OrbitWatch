@@ -26,10 +26,6 @@ static void shot(const char *n) {
 }
 #define FACE (view == HOME && notes.at == 0 && apps.at == 0 && screen == AWAKE)
 
-namespace old {
-static uint32_t bt_color() { return st == CONNECTED ? ACC : st == BT_OFF ? OFFC : DIM; }
-#include "old_faces.h"
-}
 static void put(const std::string &f) {
   Bytes b = load(f);
   Pack k; Manifest m; const char *e = pack_head(b.data(), b.size(), b.size(), k, m);
@@ -41,6 +37,7 @@ static void put(const std::string &f) {
 }
 static uint16_t a_[LCD_W * LCD_H], b_[LCD_W * LCD_H];
 static void whole(uint16_t *to) { fb = to, clip0 = 0, clip1 = LCD_H, fill(0); }
+template <class D> static void parts(uint16_t *to, D draw) { whole(to); for (int y = 0; y < LCD_H; y += 37) fb = to + y * LCD_W, clip0 = y, clip1 = min(y + 37, (int)LCD_H), draw(); fb = to, clip0 = 0, clip1 = LCD_H; }
 static long differ() { long n = 0; for (int i = 0; i < LCD_W * LCD_H; i++) n += a_[i] != b_[i]; return n; }
 
 int main(int c, char **v) {
@@ -48,29 +45,31 @@ int main(int c, char **v) {
   setup(), faces_ready = true, store_start(""), set.sleep = 5, bat_pct = 87, run(300);
   CK(FACE && !rt_now); shot("plain");
   put(pk + "/digital.owp"), put(pk + "/dial.owp"); CK(faces_n == 2);
+  put(pk + "/orbit.owp"); CK(faces_n == 3);
 
   long most = 0; int n = 0;
-  for (const char *f : {"digital", "dial"}) {
+  for (const char *f : {"digital", "dial", "orbit"}) {
     face_ask(OP_USE, f);
     for (int k = 0; k < 1500; k++) {
       time_t tt = 1700000000 + (time_t)k * 7654321; gmtime_r(&tt, &f_now);
       set.h24 = k & 1, set.secs = k & 2, st = k % 3 == 0 ? CONNECTED : k % 3 == 1 ? WAITING : BT_OFF, bat_pct = k % 102 - 1, bat_charging = k & 4;
       face_update(face_state_now(f_now, true));
       whole(a_), shapes_draw(*face_front, rt_now->blob);
-      whole(b_), *f == 'd' && f[2] == 'g' ? old::draw_digital() : old::draw_dial();
+      parts(b_, [] { shapes_draw(*face_front, rt_now->blob); });
       long d = differ(); most = max(most, d), n++;
       if (k % 50 == 0) { previews_make(); const Mini *m = mini_of(f);
-        whole(a_), shapes_draw(*m->list, m->blob, 200, 240); whole(b_), f[2] == 'g' ? old::mini_digital(200, 240) : old::mini_dial(200, 240); most = max(most, differ()); }
+        whole(a_), shapes_draw(*m->list, m->blob, 200, 240); parts(b_, [&] { shapes_draw(*m->list, m->blob, 200, 240); }); most = max(most, differ()); }
     }
   }
-  CK(most == 0); printf("faces: %d pictures as step 07's, the most different pixels %ld\n", n, most);
+  CK(most == 0); printf("faces: %d pictures, whole and in parts the same, the most different pixels %ld\n", n, most);
   {
     auto t0 = std::chrono::steady_clock::now(); FaceState s = face_state(); char e[80];
     for (int i = 0; i < 2000; i++) rt_run(rt_now, s, face_back, false, e, 80);
-    printf("dial's script on the Mac: %.1f us; %u instructions at most, memory %zu + %zu, %d shapes, work %u\n", std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 2000,
+    printf("the last face's script on the Mac: %.1f us; %u instructions at most, memory %zu + %zu, %d shapes, work %u\n", std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 2000,
            rt_now->ops + HOOK_OPS, rt_now->used, rt_now->blob_n, face_back->n, face_back->cost); }
   set.h24 = true, set.secs = false, st = WAITING, bat_pct = 87, bat_charging = false, run(50);
 
+  face_ask(OP_REMOVE, "orbit"), run(50); CK(faces_n == 2);
   face_ask(OP_USE, "digital"), run(50); CK(FACE && !strcmp(rt_now->man.id, "digital")); shot("digital");
   drag_(205, 250, 205, 250, 900); CK(view == W_FACES); run(50); shot("faces");
   tap(110, 240); CK(FACE && !strcmp(face_cur, "dial")); shot("dial");
