@@ -2,9 +2,11 @@
 // The panel: 410 x 502, held tall; its first column is 22. Commands go on one line (0x02, the command in the address),
 // pixels on four (0x32, RAMWR continue 0x3C in the address). The frame is RGB565, byte-swapped as the panel wants.
 //
-// lcd_show() sends only the bands of 32 rows that changed since they were last sent (a hash of each), a run of
-// changed bands as one window. Two DMA buffers take turns: the next band is copied while the last one goes out.
-// (One SPI transfer is at most 32 KB on the S3: a band is 26 KB.)
+// A frame is drawn in bands of 32 rows, as PopkaStudio does: lcd_frame(paint) calls paint() once for each band with
+// the drawing clipped to it, into a buffer in the internal memory (fast; no frame in PSRAM to fill, read and copy).
+// A band the same as when it was last sent (its hash) is not sent; one that changed goes by DMA while the next band
+// is drawn into the other buffer. (One SPI transfer is at most 32 KB on the S3: a band is 26 KB.)
+// paint() must only draw (it runs 16 times a frame).
 #pragma once
 #include <Arduino.h>
 #include <driver/spi_master.h>
@@ -25,8 +27,9 @@
 #define BANDS ((LCD_H + BAND - 1) / BAND)
 
 static spi_device_handle_t lcd;
-static uint16_t *fb;                       // the frame (PSRAM), swapped RGB565
-static uint16_t *dma[2];                   // bands on their way (DMA memory)
+static uint16_t *dma[2];                   // two bands: one drawn while the other goes out (DMA memory)
+static uint16_t *fb;                       // the band being drawn: row j is fb + (j - clip0) * LCD_W
+static int clip0, clip1;                   // its rows: clip0 <= j < clip1
 static uint32_t sent_hash[BANDS];          // each band as it was last sent (0: not yet)
 static uint8_t lcd_level = 200;            // the brightness, 0..255
 static uint32_t lcd_slept_ms;              // when the panel was put to sleep (0: awake)
@@ -78,9 +81,8 @@ static void lcd_sleep(bool on) {
 }
 
 static bool lcd_begin() {
-  fb = (uint16_t *)heap_caps_calloc(LCD_W * LCD_H, 2, MALLOC_CAP_SPIRAM);
   for (auto &b : dma) b = (uint16_t *)heap_caps_malloc(LCD_W * BAND * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-  if (!fb || !dma[0] || !dma[1]) return Serial.println("display: no memory"), false;
+  if (!dma[0] || !dma[1]) return Serial.println("display: no memory"), false;
   spi_bus_config_t bus = {};
   bus.mosi_io_num = PIN_SD0, bus.miso_io_num = PIN_SD1, bus.quadwp_io_num = PIN_SD2, bus.quadhd_io_num = PIN_SD3;
   bus.sclk_io_num = PIN_SCLK;
@@ -100,45 +102,45 @@ static bool lcd_begin() {
   return true;
 }
 
-static uint32_t band_hash(int b) {  // FNV-1a over the band's 32-bit words (never 0)
-  const uint32_t *p = (const uint32_t *)(fb + b * BAND * LCD_W);
-  const int n = min(BAND, LCD_H - b * BAND) * LCD_W / 2;
+static uint32_t band_hash(const uint16_t *band, int rows) {  // FNV-1a over 32-bit words (never 0)
+  const uint32_t *p = (const uint32_t *)band;
   uint32_t h = 2166136261u;
-  for (int i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+  for (int i = 0, n = rows * LCD_W / 2; i < n; i++) h = (h ^ p[i]) * 16777619u;
   return h | 1;
 }
 
-// What changed in the frame, to the panel
-static void lcd_show() {
-  uint32_t h[BANDS];
-  for (int b = 0; b < BANDS; b++) h[b] = band_hash(b);
+// A frame: paint() for each band; what changed goes to the panel
+static void lcd_frame(void (*paint)()) {
   spi_transaction_t t[2];
   int k = 0, busy = 0;
+  bool run = false;  // the band before was sent: this one follows it in the same window
   auto wait = [&](int left) {  // until no more than `left` transfers are on their way
     spi_transaction_t *r;
     for (; busy > left; busy--) spi_device_get_trans_result(lcd, &r, portMAX_DELAY);
   };
   for (int b = 0; b < BANDS; b++) {
-    if (h[b] == sent_hash[b]) continue;
-    int e = b;
-    while (e + 1 < BANDS && h[e + 1] != sent_hash[e + 1]) e++;
-    wait(0);  // (commands only once the pixels before them are out)
-    lcd_rows(b * BAND, min(LCD_H, (e + 1) * BAND) - 1);
-    for (; b <= e; b++) {
-      const int y = b * BAND, rows = min(BAND, LCD_H - y);
-      wait(1);  // (the buffer about to be filled is free)
-      memcpy(dma[k], fb + y * LCD_W, rows * LCD_W * 2);
-      t[k] = {};
-      t[k].cmd = 0x32, t[k].addr = 0x003C00, t[k].flags = SPI_TRANS_MODE_QIO;
-      t[k].length = rows * LCD_W * 16, t[k].tx_buffer = dma[k];
-      spi_device_queue_trans(lcd, &t[k], portMAX_DELAY);
-      busy++, k ^= 1, sent_hash[b] = h[b];
+    clip0 = b * BAND, clip1 = min(LCD_H, clip0 + BAND);
+    const int rows = clip1 - clip0;
+    wait(1);  // (the buffer about to be drawn into is free)
+    fb = dma[k];
+    paint();
+    const uint32_t h = band_hash(fb, rows);
+    if (h == sent_hash[b]) {
+      run = false;
+      continue;
     }
+    if (!run) wait(0), lcd_rows(clip0, LCD_H - 1);  // (commands only once the pixels before them are out)
+    t[k] = {};
+    t[k].cmd = 0x32, t[k].addr = 0x003C00, t[k].flags = SPI_TRANS_MODE_QIO;
+    t[k].length = rows * LCD_W * 16, t[k].tx_buffer = fb;
+    spi_device_queue_trans(lcd, &t[k], portMAX_DELAY);
+    busy++, k ^= 1, sent_hash[b] = h, run = true;
   }
   wait(0);
 }
 
-// ---------- Drawing ----------
+// ---------- Drawing (into the band: everything clipped to clip0..clip1) ----------
+#define ROW(j) (fb + ((j) - clip0) * LCD_W)
 static inline uint16_t blend(uint16_t bg, uint16_t fg, int a) {  // swapped RGB565, a 0..16
   bg = (bg >> 8) | (bg << 8), fg = (fg >> 8) | (fg << 8);
   const int r = ((bg >> 11) * (16 - a) + (fg >> 11) * a) >> 4;
@@ -151,24 +153,35 @@ static inline void cover(uint16_t *p, uint16_t v, float cov) {  // a pixel cover
   if (cov >= 1) *p = v;
   else if (cov > 0) *p = blend(*p, v, (int)(cov * 16));
 }
-static void fill(uint32_t c) {
+static void fill(uint32_t c) {  // the whole band
   const uint32_t v = rgb(c) * 0x10001u;
   uint32_t *p = (uint32_t *)fb;
-  for (int i = 0; i < LCD_W * LCD_H / 2; i++) p[i] = v;
+  for (int i = 0, n = (clip1 - clip0) * LCD_W / 2; i < n; i++) p[i] = v;
 }
-// A rounded rectangle (r: the corners), anti-aliased; only the edge pixels are worked out
+static void hline(uint16_t *row, int x0, int x1, uint16_t v) {  // x0 <= x < x1
+  for (int i = max(0, x0); i < min(LCD_W, x1); i++) row[i] = v;
+}
+// A rounded rectangle (r: the corners), anti-aliased. Each row: its straight middle is one fill (fully covered, or
+// one coverage for the top and bottom edge rows); only the corners are worked out pixel by pixel
 static void rrect(int x, int y, int w, int h, int r, uint32_t c) {
   const uint16_t v = rgb(c);
   r = min(r, min(w, h) / 2);
   const float in2 = r > 1 ? (r - 0.5f) * (r - 0.5f) : 0;  // closer than this (squared): fully covered
-  for (int j = max(0, y); j < min(LCD_H, y + h); j++) {
+  for (int j = max(clip0, y); j < min(clip1, y + h); j++) {
     const float fy = j + 0.5f, cy = fy < y + r ? y + r : fy > y + h - r ? y + h - r : fy, dy = fy - cy;
-    uint16_t *row = fb + j * LCD_W;
-    for (int i = max(0, x); i < min(LCD_W, x + w); i++) {
-      const float fx = i + 0.5f, cx = fx < x + r ? x + r : fx > x + w - r ? x + w - r : fx, dx = fx - cx;
-      const float d2 = dx * dx + dy * dy;
-      if (d2 <= in2) row[i] = v;
-      else cover(row + i, v, r + 0.5f - sqrtf(d2));
+    uint16_t *row = ROW(j);
+    const float mid = r + 0.5f - fabsf(dy);  // the middle's coverage
+    if (mid >= 1) hline(row, x + r, x + w - r, v);
+    else if (mid > 0)
+      for (int i = max(0, x + r); i < min(LCD_W, x + w - r); i++) row[i] = blend(row[i], v, (int)(mid * 16));
+    for (int side = 0; side < 2; side++) {  // the two corners (or the sides, in the middle rows)
+      const int a = side ? x + w - r : x, b = side ? x + w : x + r;
+      const float cx = side ? x + w - r : x + r;
+      for (int i = max(0, a); i < min(LCD_W, b); i++) {
+        const float dx = i + 0.5f - cx, d2 = dx * dx + dy * dy;
+        if (d2 <= in2) row[i] = v;
+        else cover(row + i, v, r + 0.5f - sqrtf(d2));
+      }
     }
   }
 }
@@ -186,21 +199,23 @@ static int text_w(const Font &f, const char *s) {
 enum { LEFT, CENTER, RIGHT };
 // Words with the middle of their capitals at y (align by x)
 static void text(const Font &f, const char *s, int x, int y, uint32_t c, int align = CENTER) {
+  const int top = y - f.base + (int)(f.base * 0.36f);  // (capitals are ~72 % of the ascent)
+  const int j0 = max(0, clip0 - top), j1 = min((int)f.h, clip1 - top);
+  if (j0 >= j1) return;  // (not in this band)
   const uint16_t v = rgb(c);
   int px = align == LEFT ? x : x - text_w(f, s) / (align == CENTER ? 2 : 1);
-  const int top = y - f.base + (int)(f.base * 0.36f);  // (capitals are ~72 % of the ascent)
   for (; *s; s++) {
     const uint8_t ch = *s;
     if (ch < f.first || ch > f.last) continue;
     const Glyph &g = f.g[ch - f.first];
-    for (int j = max(0, -top); j < f.h && top + j < LCD_H; j++) {
-      uint16_t *row = fb + (top + j) * LCD_W;
-      for (int i = 0; i < g.w; i++) {
-        const int xx = px + g.dx + i, k = j * g.w + i;
-        if (xx < 0 || xx >= LCD_W) continue;
+    const int gx = px + g.dx, i0 = max(0, -gx), i1 = min((int)g.w, LCD_W - gx);
+    for (int j = j0; j < j1; j++) {
+      uint16_t *row = ROW(top + j) + gx;
+      for (int i = i0; i < i1; i++) {
+        const int k = j * g.w + i;
         const uint8_t b = f.bits[g.at + k / 2];
         const int a = k & 1 ? b & 15 : b >> 4;
-        if (a) row[xx] = a == 15 ? v : blend(row[xx], v, a + 1);
+        if (a) row[i] = a == 15 ? v : blend(row[i], v, a + 1);
       }
     }
     px += g.adv;
@@ -210,13 +225,13 @@ static void text(const Font &f, const char *s, int x, int y, uint32_t c, int ali
 static void stroke(float x0, float y0, float x1, float y1, float hw, uint32_t c) {
   const uint16_t v = rgb(c);
   const int xa = max(0, (int)(fminf(x0, x1) - hw - 1)), xb = min(LCD_W - 1, (int)(fmaxf(x0, x1) + hw + 1));
-  const int ya = max(0, (int)(fminf(y0, y1) - hw - 1)), yb = min(LCD_H - 1, (int)(fmaxf(y0, y1) + hw + 1));
+  const int ya = max(clip0, (int)(fminf(y0, y1) - hw - 1)), yb = min(clip1 - 1, (int)(fmaxf(y0, y1) + hw + 1));
   const float dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy;
   for (int j = ya; j <= yb; j++)
     for (int i = xa; i <= xb; i++) {
       float t = l2 > 0 ? ((i + 0.5f - x0) * dx + (j + 0.5f - y0) * dy) / l2 : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const float ex = i + 0.5f - (x0 + dx * t), ey = j + 0.5f - (y0 + dy * t);
-      cover(fb + j * LCD_W + i, v, hw + 0.5f - sqrtf(ex * ex + ey * ey));
+      cover(ROW(j) + i, v, hw + 0.5f - sqrtf(ex * ex + ey * ey));
     }
 }

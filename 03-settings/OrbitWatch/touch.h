@@ -1,52 +1,87 @@
-// touch.h — the FT3168 touch (I2C 0x38, reset GPIO9), read every loop:
-//   a tap — reported when the finger lifts, near where it began;
-//   a palm over the screen — the chip tells it itself: a report with the gesture register 0x01 = 0x01 and no fingers
-//   (measured for PopkaStudio). The touch the palm began is no tap, and neither is the palm's edge leaving the glass
-//   (a touch that begins within PALM_AFTER_MS of the last palm report).
+// touch.h — the FT3168 touch (I2C 0x38, INT GPIO38, reset GPIO9), read by a task of its own, as PopkaStudio does:
+// the chip pulls INT for each report (0xA4 = 1: a pulse per report), the interrupt wakes the task, and the task reads it
+// at once — so no touch is missed however long the screen takes to draw (before, loop() read it between frames: a quick
+// tap that came and went while a frame was drawn was never seen). While a finger is down and no pulse came for 25 ms
+// the report is read anyway: a lift is never missed. What it finds goes into a queue: touch_get() in loop().
+//   a tap  — the finger lifted within 600 ms, near where it went down;
+//   a palm — the chip tells it itself: a report with the gesture register 0x01 = 0x01 and no fingers (measured for
+//            PopkaStudio). The touch the palm began is no tap, nor is the palm's edge leaving the glass (a touch that
+//            begins within PALM_AFTER_MS of the last palm report).
 #pragma once
 #include <Wire.h>
 
 #define PIN_SDA 15
 #define PIN_SCL 14
 #define PIN_TP_RST 9
+#define PIN_TP_INT 38
 #define TP_ADDR 0x38
 #define PALM_AFTER_MS 400  // the palm's own touches as it goes
 #define PALM_AGAIN_MS 600  // no palm report this long: the next one is a new palm
+#define TAP_MS 600         // held longer: no tap
+#define TAP_SLOP 30        // moved further (px): no tap
 
 enum { T_NONE, T_TAP, T_PALM };
+struct TouchEv { uint8_t type; int16_t x, y; };
 
-static bool tp_down, tp_void, tp_palm;
-static int tp_x, tp_y, tp_x0, tp_y0;
-static uint32_t tp_palm_ms;
+static QueueHandle_t tp_q;
+static TaskHandle_t tp_task;
+
+static void IRAM_ATTR tp_isr() {
+  BaseType_t woke = pdFALSE;
+  vTaskNotifyGiveFromISR(tp_task, &woke);
+  if (woke) portYIELD_FROM_ISR();
+}
+static bool tp_write(uint8_t reg, uint8_t v) {
+  Wire.beginTransmission(TP_ADDR);
+  Wire.write(reg), Wire.write(v);
+  return Wire.endTransmission() == 0;
+}
+
+static void tp_loop(void *) {
+  bool down = false, cut = false, palm = false, mode_set = tp_write(0xA4, 0x01);
+  int x = 0, y = 0, x0 = 0, y0 = 0;
+  uint32_t t0 = 0, palm_ms = 0;
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(down ? 25 : 1000));
+    uint8_t b[6];  // 0x01 the gesture, 0x02 fingers, 0x03..0x06 the first finger
+    Wire.beginTransmission(TP_ADDR);
+    Wire.write(0x01);
+    if (Wire.endTransmission(false) != 0 || Wire.requestFrom(TP_ADDR, 6) != 6) continue;  // (asleep: no finger)
+    for (int i = 0; i < 6; i++) b[i] = Wire.read();
+    if (!mode_set) mode_set = tp_write(0xA4, 0x01);  // (the chip answers now: a finger woke it)
+    const uint32_t now = millis();
+    const int fingers = b[1] & 0x0F;
+    TouchEv e = {T_NONE, 0, 0};
+    if (b[0] == 0x01 && !fingers) {  // a palm
+      if (!palm || now - palm_ms > PALM_AGAIN_MS) e.type = T_PALM;
+      palm = true, palm_ms = now, cut = true;
+    } else if (fingers) {
+      x = ((b[2] & 0x0F) << 8) | b[3], y = ((b[4] & 0x0F) << 8) | b[5];
+      if (!down) x0 = x, y0 = y, t0 = now, cut = palm && now - palm_ms < PALM_AFTER_MS;
+      down = true;
+    } else if (down) {  // lifted
+      down = false;
+      if (!cut && now - t0 < TAP_MS && abs(x - x0) < TAP_SLOP && abs(y - y0) < TAP_SLOP) e = {T_TAP, (int16_t)x0, (int16_t)y0};
+    }
+    if (!fingers && palm && now - palm_ms > PALM_AFTER_MS) palm = false;
+    if (e.type) xQueueSend(tp_q, &e, 0);
+  }
+}
 
 static void touch_begin() {
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   pinMode(PIN_TP_RST, OUTPUT);
   digitalWrite(PIN_TP_RST, 0), delay(10), digitalWrite(PIN_TP_RST, 1), delay(200);
+  tp_q = xQueueCreate(8, sizeof(TouchEv));
+  xTaskCreatePinnedToCore(tp_loop, "touch", 4096, nullptr, 5, &tp_task, 0);
+  pinMode(PIN_TP_INT, INPUT_PULLUP);
+  attachInterrupt(PIN_TP_INT, tp_isr, FALLING);
 }
 
-// T_TAP (tx, ty: where it began), T_PALM (once per palm) or T_NONE
-static int touch_poll(int &tx, int &ty) {
-  uint8_t b[6] = {};  // 0x01 the gesture, 0x02 fingers, 0x03..0x06 the first finger
-  Wire.beginTransmission(TP_ADDR);
-  Wire.write(0x01);
-  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(TP_ADDR, 6) != 6) return T_NONE;
-  for (int i = 0; i < 6; i++) b[i] = Wire.read();
-  const uint32_t now = millis();
-  const int fingers = b[1] & 0x0F;
-  if (b[0] == 0x01 && !fingers) {  // a palm
-    const bool fresh = !tp_palm || now - tp_palm_ms > PALM_AGAIN_MS;
-    tp_palm = true, tp_palm_ms = now, tp_void = true;
-    return fresh ? T_PALM : T_NONE;
-  }
-  const bool down = fingers > 0;
-  if (down) {
-    tp_x = ((b[2] & 0x0F) << 8) | b[3], tp_y = ((b[4] & 0x0F) << 8) | b[5];
-    if (!tp_down) tp_x0 = tp_x, tp_y0 = tp_y, tp_void = tp_palm && now - tp_palm_ms < PALM_AFTER_MS;
-  }
-  const bool tap = tp_down && !down && !tp_void && abs(tp_x - tp_x0) < 30 && abs(tp_y - tp_y0) < 30;
-  tp_down = down;
-  if (!down && now - tp_palm_ms > PALM_AFTER_MS) tp_palm = false;
-  if (tap) tx = tp_x0, ty = tp_y0;
-  return tap ? T_TAP : T_NONE;
+// The next tap or palm (T_NONE: none waiting)
+static int touch_get(int &x, int &y) {
+  TouchEv e;
+  if (xQueueReceive(tp_q, &e, 0) != pdTRUE) return T_NONE;
+  x = e.x, y = e.y;
+  return e.type;
 }

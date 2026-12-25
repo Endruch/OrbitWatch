@@ -81,6 +81,7 @@ static void chips(int y, int n, const char *const *s, int sel) {  // a row of ch
 static int chip_at(int x, int n) { return constrain((x - X0) * n / RW, 0, n - 1); }
 
 // ---------- The screens ----------
+static int f_bonds, f_left;  // taken once a frame: the bonds, the pairing window's seconds left
 static void draw_home() {
   if (st != CONFIRM && st != PAIRING) {
     text(f_small, NAME, LCD_W / 2 - 14, 50, DIM);
@@ -98,7 +99,7 @@ static void draw_home() {
     case PAIRING: {
       ring(205, 175, 70, 6, ACC, BG);
       char s[16];
-      snprintf(s, sizeof s, "%d", max(0, (int)(pair_until - millis()) / 1000));
+      snprintf(s, sizeof s, "%d", f_left);
       text(f_mid, s, 205, 175, ACC);
       text(f_mid, "Pairing", 205, 290, INK);
       text(f_small, "Phone: Settings > Bluetooth", 205, 335, DIM);
@@ -187,10 +188,10 @@ static void draw_bt_set() {
   rrect(X0, 192, RW, 96, 28, PANE);
   const uint32_t c = st == CONNECTED ? OK : st == BT_OFF ? DIM : INK;
   text(f_mid, bt_word(), LCD_W / 2, 225, c);
-  text(f_small, st == CONNECTED || st == CONNECTING ? peer : bonds() ? "A phone is paired" : "No phone paired",
+  text(f_small, st == CONNECTED || st == CONNECTING ? peer : f_bonds ? "A phone is paired" : "No phone paired",
        LCD_W / 2, 262, DIM);
   if (!set.bt) return;
-  if (bonds()) {
+  if (f_bonds) {
     button(345, armed(1) ? "Again: forgets it" : "Pair new phone", armed(1) ? BAD : ACC, 0x000000);
     button(430, armed(2) ? "Tap again" : "Forget phone", armed(2) ? BAD : PANE, armed(2) ? 0x000000 : BAD);
   } else {
@@ -198,8 +199,7 @@ static void draw_bt_set() {
   }
 }
 
-static void draw() {
-  const uint32_t t0 = micros();
+static void paint() {  // one band (display.h: lcd_frame) — draws only
   fill(BG);
   switch (view) {
     case HOME: draw_home(); break;
@@ -207,9 +207,12 @@ static void draw() {
     case DISPLAY_SET: draw_display_set(); break;
     case BT_SET: draw_bt_set(); break;
   }
-  const uint32_t t1 = micros();
-  lcd_show();
-  Serial.printf("frame: drawn %lu ms, sent %lu ms\n", (t1 - t0) / 1000, (micros() - t1) / 1000);
+}
+static void draw() {
+  const uint32_t t0 = micros();
+  f_bonds = bonds(), f_left = max(0, (int)(pair_until - millis()) / 1000);  // (the same in every band)
+  lcd_frame(paint);
+  Serial.printf("frame: %lu ms\n", (micros() - t0) / 1000);
 }
 
 // ---------- Taps ----------
@@ -300,7 +303,7 @@ void setup() {
 
 void loop() {
   int x, y;
-  const int t = touch_poll(x, y);
+  const int t = touch_get(x, y);
   if (t == T_TAP) {
     if (asleep) wake();  // (the waking tap presses nothing)
     else active_ms = millis(), on_tap(x, y);
