@@ -222,21 +222,20 @@ static void tile(int k, int dy, const char *title, const char *value, bool on) {
   text(f_tile, title, x + 20, y + 90, INK, LEFT);
   text(f_small, value, x + 20, y + 120, on ? ACC : DIM, LEFT);
 }
+static uint32_t prof[8];  // (the log: what the shade's frame spent its time on, µs)
+#define PROF(k, what) do { const uint32_t t_ = micros(); what; prof[k] += micros() - t_; } while (0)
 static void draw_shade() {
   const int h = (int)shade, dy = h - LCD_H;  // (its content slides down with it)
-  rrect(0, -40, LCD_W, h + 40, 44, SHADE_BG);
+  PROF(0, rrect(0, -40, LCD_W, h + 40, 44, SHADE_BG));
   char s[24], b[8];
   time_text(s, sizeof s, f_now);
-  text(f_mid, s, X0 + 40, 70 + dy, INK, LEFT);
   battery_text(b, sizeof b);
-  text(f_small, b, X0 + RW - 40, 70 + dy, bat_charging ? OK : DIM, RIGHT);
-  tile(0, dy, "Display", BRIGHT_S[set.bright], false);
-  tile(1, dy, "Bluetooth", bt_word(), st == CONNECTED);
-  time_text(s, sizeof s, f_now);
-  tile(2, dy, "Clock", set.h24 ? "24 hours" : "12 hours", false);
-  battery_text(b, sizeof b);
-  tile(3, dy, "System", b, false);
-  rrect(LCD_W / 2 - 30, h - 26, 60, 6, 3, OFFC);  // the handle
+  PROF(1, text(f_mid, s, X0 + 40, 70 + dy, INK, LEFT); text(f_small, b, X0 + RW - 40, 70 + dy, bat_charging ? OK : DIM, RIGHT));
+  PROF(2, tile(0, dy, "Display", BRIGHT_S[set.bright], false));
+  PROF(3, tile(1, dy, "Bluetooth", bt_word(), st == CONNECTED));
+  PROF(4, tile(2, dy, "Clock", set.h24 ? "24 hours" : "12 hours", false));
+  PROF(5, tile(3, dy, "System", b, false));
+  PROF(6, rrect(LCD_W / 2 - 30, h - 26, 60, 6, 3, OFFC));  // the handle
 }
 
 static void draw_display_w() {
@@ -296,7 +295,7 @@ static void draw_system_w() {
 }
 
 static void paint() {  // one band (display.h: lcd_frame) — draws only
-  fill(BG);
+  PROF(7, fill(BG));
   switch (view) {
     case HOME:
       // (a band the shade covers wholly: no face under it — the open shade alone, its drags ~twice as fast)
@@ -314,7 +313,11 @@ static void paint() {  // one band (display.h: lcd_frame) — draws only
 static void draw() {
   const uint32_t t0 = micros();
   f_bonds = bonds(), f_left = max(0, (int)(pair_until - millis()) / 1000), f_now = clock_now();
+  memset(prof, 0, sizeof prof);
   lcd_frame(paint);
+  if (shade > LCD_H - 1 && drag == DRAG_NONE)
+    Serial.printf("shade: panel %lu, top %lu, tiles %lu %lu %lu %lu, handle %lu, fill %lu (us)\n", prof[0], prof[1], prof[2],
+                  prof[3], prof[4], prof[5], prof[6], prof[7]);
   if (drag == DRAG_NONE && shade == shade_to)  // (not every frame of a drag)
     Serial.printf("frame: %lu ms (drawing %lu, waiting for the bus %lu; %lu bands sent)\n", (micros() - t0) / 1000,
                   f_paint_us / 1000, f_wait_us / 1000, f_sent);
@@ -334,7 +337,7 @@ static void time_step(int field, int d) {  // the clock: 0 hour, 1 minute, 2 day
   clock_set(t);
   redraw = true;
 }
-static int step_dir(int x) { return x < 257 ? -1 : x > 327 ? 1 : 0; }
+static int step_dir(int x) { return x < 190 ? 0 : x < 292 ? -1 : 1; }  // (the controls' left half: minus; right: plus)
 
 static void tap_home(int x, int y) {
   if (shade > LCD_H - 1) {  // the shade open: its tiles
