@@ -15,7 +15,7 @@
   X(no, "No") X(cancel, "Cancel") X(close, "Close") X(hours_24, "24 hours") X(hours_12, "12 hours")                      \
   X(phone_sync, "Phone sync") X(seconds, "Seconds") X(synced, "Synced") X(not_yet, "Not yet") X(hour, "Hour")            \
   X(minute, "Minute") X(day, "Day") X(month, "Month") X(year, "Year") X(battery, "Battery") X(power, "Power")            \
-  X(charging, "Charging") X(uptime, "Up") X(firmware, "Firmware") X(restart, "Restart")            \
+  X(charging, "Charging") X(to_full, "To 100%") X(uptime, "Up") X(firmware, "Firmware") X(restart, "Restart")            \
   X(call, "Call") X(call_log, "Call log") X(calling, "Calling") X(log_only, "Log only") X(no_calls, "No calls")          \
   X(no_call_log, "No call log") X(no_phone, "Phone not connected") X(private_number, "Private number")                   \
   X(yesterday, "Yesterday") X(dial_asking, "Asking the phone") X(dial_taken, "Phone is calling")                         \

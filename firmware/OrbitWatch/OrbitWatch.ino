@@ -116,6 +116,7 @@ static void charge_watch() {
 }
 static void battery_watch() {
   bt_battery(bat_pct, bat_charging);
+  fill_watch();
   static int shown_bat = -2;
   static bool shown_charging, shown_usb;
   if (bat_pct != shown_bat || bat_charging != shown_charging || bat_usb != shown_usb) {
@@ -132,6 +133,7 @@ void setup() {
   diag_begin();
   haptics_begin();
   settings_load();
+  fill_load();
   theme_begin();
   Serial.printf("settings: brightness %s, screen off after %u s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", en(BRIGHT_W[bright_level()]),
                 SLEEP_V[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", en(HAP_W[hap_level(set.touch)]));

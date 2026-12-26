@@ -36,6 +36,7 @@ static void show(View v, const char *n) { go(v), run(150), snap(n); }
 
 #ifndef SCREENS_PARTS
 int main(int, char **v) {
+  latin = std::string(v[4]) != "ru";
   out_dir = v[1]; const std::string pk = v[2];
   host_dir(), on_restart = [] {}, setup(), store_start(""), set.sleep = 5, sim_off = time(nullptr) * 1000000LL - (long long)T * 1000, run(100);
   for (const char *n : {"digital", "dial", "stopwatch", "theme-orbit"}) CK(put(load(pk + "/" + n + ".owp")));
@@ -63,9 +64,9 @@ int main(int, char **v) {
   run(700); CK(peek.at == 1); snap("notification-arrives"), peek = {}, run(100);
   sheet_set(notes, LCD_H), run(900), snap("notifications"), note_open(1), run(300), snap("notification");
   Bytes p; u(p, 0, 1), u(p, 4, 1);
-  for (const char *w : {"\u0414\u0430", "\u041d\u0435\u0442", "\u0423\u0436\u0435 \u0435\u0434\u0443", "\u041f\u0435\u0440\u0435\u0437\u0432\u043e\u043d\u044e"}) str(p, w);
+  for (const char *w : ru ? std::vector<const char *>{"\u0414\u0430", "\u041d\u0435\u0442", "\u0423\u0436\u0435 \u0435\u0434\u0443", "\u041f\u0435\u0440\u0435\u0437\u0432\u043e\u043d\u044e"} : std::vector<const char *>{"Yes", "No", "On my way", "I'll call back"}) str(p, w);
   give(ITEM_PHRASES, 0, p, false), run(50), tap(205, note_row_y(0) - (int)scroll); CK(view == W_REPLY); snap("reply"), face_now(), run(100);
-  bat_charging = true, bat_usb = true, run(300); CK(charge_on); snap("charging");
+  bat_pct = 68, std::fill(fill_s, fill_s + FILL_STEPS, 60), bat_charging = true, bat_usb = true, run(300); CK(charge_on && fill_left() == 32); snap("charging");
   host_wipe(), printf("screens: %d, %d failed\n", shots, fails);
   return fails != 0;
 }

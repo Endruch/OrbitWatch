@@ -1,4 +1,5 @@
 #pragma once
+#include "charge.h"
 #include "face_picker.h"
 #include "home.h"
 #include "notes.h"
@@ -51,7 +52,7 @@ static void theme_data(ThemeState &s, uint8_t f) {
     case SURF_PEEK:
       if (const Note *k = note_of(peek.id)) theme_note(s, *k);
       break;
-    case SURF_CHARGE: break;
+    case SURF_CHARGE: s.number("left", fill_left()); break;
     case SURF_NOTE:
     case SURF_REPLY: {
       const Note *const k = note_of(note_id);

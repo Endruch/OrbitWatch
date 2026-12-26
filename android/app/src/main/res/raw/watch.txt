@@ -60,6 +60,7 @@ year=Year
 battery=Battery
 power=Power
 charging=Charging
+to_full=To 100%
 uptime=Up
 firmware=Firmware
 restart=Restart

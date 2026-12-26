@@ -84,6 +84,12 @@ int main(int c, char **v) { out_dir = v[2]; host_dir(); const std::string pk = v
   go(W_SETTINGS), run(50), plug(true), run(300), tap(110, 160); CK(!charge_on && view == W_SETTINGS); plug(false), run(50);
   plug(true), run(300), palm(); CK(!charge_on && screen == ASLEEP); plug(false), run(50), tap(200, 250); CK(FACE);
   set.touch = HAP_V[0], z(), plug(true), run(300); CK(charge_on && edges == e0); plug(false), run(100); CK(!charge_on);
+  { auto step = [](int n, int s) { while (n--) T += s * 1000, bat_pct = bat_pct + 1, run(20); };
+    memset(fill_s, 0, sizeof fill_s), bat_pct = 58, plug(true), run(50); CK(fill_left() == -1); T += 5000, bat_pct = 59, run(20); CK(!fill_s[11]);
+    step(1, 60); CK(fill_s[11] == 60 && fill_left() == -1); step(30, 60), step(10, 180); CK(bat_pct == 100 && fill_left() == -1 && fill_s[17] == 60 && fill_s[19] == 180);
+    plug(false), run(50); CK(fill_left() == -1); bat_pct = 68, plug(true), run(50); CK(fill_left() == 52); memset(fill_s, 0, sizeof fill_s), fill_load(); CK(fill_left() == 52);
+    bat_pct = 40, run(50); CK(fill_left() == -1); T += 60000, bat_pct = 45, run(20); CK(!fill_s[8]); bat_charging = false, bat_pct = 70, run(50); CK(fill_left() == -1);
+    plug(false), bat_pct = 87, run(100); }
   set.touch = HAP_V[2], st = CONFIRM, run(400), z(), plug(true), run(300); CK(!charge_on && edges - e0 == 1); plug(false), st = WAITING, run(50);
   bat_pct = 100, plug(true), run(300), bat_charging = false, run(100), shot("charged"), plug(false), run(100);
   bat_pct = -1, plug(true), bat_charging = false, run(300), shot("charge_usb"), plug(false), run(100), bat_pct = 87;

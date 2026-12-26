@@ -54,7 +54,7 @@ More screens:
 | `peek`: a notification that has just come, over any screen | the same, one item; `size(h)` says how tall it is |
 | `note`: one opened | `id`, `app`, `when`, `clearable`, `color`, `rev`, `why` (a button failed); items are its buttons: `name`, `now` (asks for a reply), `more`: `wait`, `taken`, `failed` or empty |
 | `reply`: the ready replies | `id`, `app`, `when`, `action`, `phrases` (how many) |
-| `charge` | nothing more, the battery is in `w` |
+| `charge` | `left`: minutes to 100 %, -1 while they are not known; the battery is in `w` |
 
 Words of a notification, with its emoji and any script:
 
