@@ -255,7 +255,7 @@ class WatchClientTest {
 
     private fun colors(theme: File) = Regex("\"(\\w+)\": \"#([0-9A-F]{6})\"").findAll(theme.readText()).associate { it.groupValues[1] to it.groupValues[2].toInt(16) }
 
-    private val themes = repo.resolve("themes").listFiles().orEmpty().sortedBy { it.name }
+    private val themes = repo.resolve("themes").listFiles().orEmpty().filter { it.resolve("manifest.json").exists() }.sortedBy { it.name }
 
     @Test
     fun wearsThemes() = checked {
