@@ -2,8 +2,10 @@
 #include "src/board/clock.h"
 #include "src/board/diag.h"
 #include "src/board/display.h"
+#include "src/board/drain.h"
 #include "src/board/haptics.h"
 #include "src/board/power.h"
+#include "src/board/rails.h"
 #include "src/board/touch.h"
 #include "src/faces/faces.h"
 #include "src/link/bt.h"
@@ -14,11 +16,39 @@
 #include "src/ui/gestures.h"
 #include "src/ui/sleep.h"
 
+#define CPU_FAST 240
+#define CPU_CALM 80
+#define CALM_AFTER_MS 700
+#define DARK_REST_MS 100
+
+static uint32_t cpu_turns;
+static void cpu_poll(bool busy, bool work) {
+  static uint32_t busy_ms;
+  static int mhz = CPU_FAST;
+  if (busy) busy_ms = millis();
+  const int want = busy || work || millis() - busy_ms < CALM_AFTER_MS ? CPU_FAST : CPU_CALM;
+  if (want != mhz) mhz = want, setCpuFrequencyMhz(mhz), cpu_turns++;
+  static uint32_t at, calm_ms, last;
+  calm_ms += mhz == CPU_CALM ? millis() - last : 0, last = millis();
+  if (last - at < 10000) return;
+  Serial.printf("cpu: at %d MHz %lu %% of the time, %lu changes\n", CPU_CALM, (unsigned long)(calm_ms * 100 / (last - at)), (unsigned long)cpu_turns);
+  at = last, calm_ms = cpu_turns = 0;
+}
+static void rest(uint32_t ms) {
+#ifdef ORBIT_HOST
+  delay(ms);
+#else
+  TouchEv e;
+  if (ms < 2) delay(ms);
+  else xQueuePeek(tp_q, &e, pdMS_TO_TICKS(ms));
+#endif
+}
 static void serial_poll() {
   while (Serial.available()) {
     const int c = Serial.read();
     if (link_char(c)) continue;
     if (c == '4' || c == '8') lcd_px_slow = c == '4', Serial.printf("display: pixels at %d MHz\n", lcd_px_slow ? 40 : 80);
+    else if (c == 'b') { drain_report(); continue; }
     else if (c == 't') te_on = !te_on, te_missed = 0, Serial.printf("display: TE %s\n", te_on ? "waited for" : "ignored");
     else continue;
     memset(sent_hash, 0, sizeof sent_hash), redraw = true;
@@ -118,6 +148,8 @@ static void charge_watch() {
 static void battery_watch() {
   bt_battery(bat_pct, bat_charging);
   fill_watch();
+  drain_poll(bat_pct, bat_usb, bat_mv, screen_lit(), st == CONNECTED);
+  if (!screen_lit() || bat_usb) drain_save(prefs);
   static int shown_bat = -2;
   static bool shown_charging, shown_usb;
   if (bat_pct != shown_bat || bat_charging != shown_charging || bat_usb != shown_usb) {
@@ -135,6 +167,7 @@ void setup() {
   haptics_begin();
   settings_load();
   fill_load();
+  drain_load(prefs);
   theme_begin();
   Serial.printf("settings: brightness %s, screen off after %u s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", en(BRIGHT_W[bright_level()]),
                 SLEEP_V[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", en(HAP_W[hap_level(set.touch)]));
@@ -144,6 +177,7 @@ void setup() {
   clock_begin();
   power_begin();
   haptics_power();
+  rails_begin();
   calls_begin(), lang_begin(), notes_begin();
   faces_begin(face_state_now(clock_now(), true));
   touch_begin();
@@ -168,7 +202,11 @@ void loop() {
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();
+  const bool brisk = moving || drag != DRAG_NONE || screen == WAKING || (screen == FADING && fade_aod);
+  const bool dark = screen == ASLEEP || screen == AMBIENT;
+  cpu_poll(brisk || screen == FADING || link_busy || up.on || pairing_shown() || !faces_ready || (screen == AWAKE && millis() - active_ms < CALM_AFTER_MS),
+           face_asked || app_asked || (redraw && screen_lit()));
   if (redraw && screen_lit() && !theme_waits()) redraw = false, draw();
   mark(S_REST);
-  delay(moving || drag != DRAG_NONE || screen == WAKING || (screen == FADING && fade_aod) ? 1 : 15);
+  rest(brisk ? 1 : dark && !redraw && !link_busy && !pairing_shown() ? DARK_REST_MS : 15);
 }

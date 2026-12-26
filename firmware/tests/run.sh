@@ -21,6 +21,7 @@ for t in store ui haptics watch; do $CPP $t.cpp $O/lua/*.o -o $O/$t & P="$P $!";
 for t in calls clock aod style theme lang notes skin list free live; do $CPP $t.cpp $O/lua/*.o -o $O/$t & P="$P $!"; done
 clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -Ible -I. pairing.cpp -o $O/pairing & P="$P $!"
 clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. touch.cpp -o $O/touch & P="$P $!"
+clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. drain.cpp -o $O/drain & P="$P $!"
 clang++ -std=gnu++20 -Os -w -DORBIT_HOST -Iinc -I. -I$O/sketch stack.cpp $O/lua2/*.o -o $O/deepest & P="$P $!"
 for p in $P; do wait $p || exit 1; done
 r=0; P=
@@ -40,6 +41,7 @@ $O/list $O $O/pk $R/android/app/src/main/res/raw/watch.txt $R/android/app/src/ma
 A=$R/android/app/src/main/res; $O/lang $O $A/raw/watch.txt $A/raw-ru/watch.txt & P="$P $!"
 $O/pairing & P="$P $!"
 $O/touch & P="$P $!"
+$O/drain & P="$P $!"
 python3 test_link.py & P="$P $!"
 python3 test_calls.py & P="$P $!"
 for p in $P; do wait $p || r=1; done

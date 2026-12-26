@@ -14,7 +14,7 @@ static void sleep_now(bool quick, bool through) {
   fade_half = false, screen = FADING, fade_ms = millis(), drag_cancel(), haptics_stop();
 }
 static void wake() {
-  active_ms = millis();
+  active_ms = millis(), bt_near();
   if (screen == FADING || screen == AMBIENT) {
     if (screen == AMBIENT) Serial.println("screen: awake");
     screen = AWAKE, aod_k = 0, lcd_dim(lcd_level), redraw = true;

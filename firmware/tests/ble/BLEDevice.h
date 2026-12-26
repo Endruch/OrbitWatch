@@ -42,7 +42,7 @@ struct BLESecurity {
   static void startSecurity(uint16_t) { air.asked++; }
 };
 struct BLEAdvertising {
-  void setMinInterval(int) {}
+  int lo = 0; void setMinInterval(int v) { lo = v; }
   void setMaxInterval(int) {}
   void setAppearance(int) {}
   void addServiceUUID(BLEUUID) {}

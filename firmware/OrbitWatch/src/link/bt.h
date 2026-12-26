@@ -12,6 +12,7 @@
 #define CONFIRM_S 30
 #define BATTERY_S 60
 #define STRANGER_S 15
+#define RARE_AFTER_S 300
 
 enum State { UNPAIRED, PAIRING, CONFIRM, CONNECTING, CONNECTED, WAITING, FAILED, BT_OFF };
 static volatile State st = UNPAIRED;
@@ -36,13 +37,16 @@ static int bonds() {
   return n;
 }
 
-enum { ADV_OFF, ADV_SLOW, ADV_FAST };
+enum { ADV_OFF, ADV_RARE, ADV_SLOW, ADV_FAST };
+static uint32_t alone_ms;
+static bool alone_rare;
 static void advertise(int how) {
   static int now = ADV_OFF;
   if (how == now && (how == ADV_OFF || ble_gap_adv_active())) return;
   if (now != ADV_OFF) adv->stop();
   if (how == ADV_FAST) adv->setMinInterval(32), adv->setMaxInterval(48);
   if (how == ADV_SLOW) adv->setMinInterval(240), adv->setMaxInterval(320);
+  if (how == ADV_RARE) adv->setMinInterval(1636), adv->setMaxInterval(1700);
   if (how != ADV_OFF) adv->start();
   now = how;
 }
@@ -54,7 +58,7 @@ static void bt_settle() {
   else if (pair_window) st = PAIRING;
   else if (connected) st = CONNECTING;
   else st = bonds() ? WAITING : UNPAIRED;
-  advertise(!set.bt || connected ? ADV_OFF : pair_window ? ADV_FAST : bonds() ? ADV_SLOW : ADV_OFF);
+  advertise(!set.bt || connected ? ADV_OFF : pair_window ? ADV_FAST : !bonds() ? ADV_OFF : alone_rare ? ADV_RARE : ADV_SLOW);
 }
 static void bt_drop() {
   if (connected && conn_handle != 0xFFFF) server->disconnect(conn_handle);
@@ -73,7 +77,7 @@ class Link : public BLEServerCallbacks {
   }
   void onDisconnect(BLEServer *, ble_gap_conn_desc *) override {
     Serial.println("bt: disconnected");
-    connected = secured = false, conn_handle = 0xFFFF;
+    connected = secured = false, conn_handle = 0xFFFF, alone_ms = millis();
     if (st == CONFIRM) st = PAIRING;
     changed = true;
   }
@@ -170,7 +174,10 @@ static void bt_enable(bool on) {
   Serial.printf("bt: %s\n", on ? "on" : "off");
 }
 
+static void bt_near() { alone_ms = millis(); }
 static void bt_poll() {
+  const bool rare = !connected && (int32_t)(millis() - alone_ms) > RARE_AFTER_S * 1000;
+  if (rare != alone_rare) alone_rare = rare, changed = true;
   if (pair_window && (int32_t)(millis() - pair_until) > 0) {
     pair_window = false;
     if (connected && !secured) bt_drop();

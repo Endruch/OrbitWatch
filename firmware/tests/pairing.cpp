@@ -143,6 +143,13 @@ int main() {
   CK(!bat_usb && !bat_charging);
   i2c_regs[0xA4] = 60, poll(0x28, 0x04), poll(0x28, 0x04);
   CK(bat_usb && !bat_charging);
+  if (air.link) down();
+  air.bonds = 1, pair_window = false, set.bt = true, bt_near(), changed = true, st = WAITING, run(100);
+  CK(air.adv && !alone_rare && adv->lo == 240);
+  run(301000);
+  CK(air.adv && alone_rare && adv->lo == 1636);
+  bt_near(), run(20);
+  CK(air.adv && !alone_rare && adv->lo == 240);
   printf("pairing and battery: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

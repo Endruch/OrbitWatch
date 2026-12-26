@@ -5,7 +5,7 @@
 #define GAUGE_MS 30000
 #define TOP_UP_PCT 90
 
-static volatile int bat_pct = -1;
+static volatile int bat_pct = -1, bat_mv;
 static volatile bool bat_charging, bat_usb;
 
 static bool charge_state(int s0, int s1, int pct) {
@@ -14,6 +14,8 @@ static bool charge_state(int s0, int s1, int pct) {
 static void power_read() {
   const int s0 = i2c_read1(i2c_pmu, 0x00), s1 = i2c_read1(i2c_pmu, 0x01), p = i2c_read1(i2c_pmu, 0xA4);
   if (s0 < 0 || s1 < 0 || p < 0) return;
+  uint8_t v[2];
+  if (i2c_read(i2c_pmu, 0x34, v, 2)) bat_mv = (v[0] & 0x3F) << 8 | v[1];
   bat_usb = s0 & 0x20, bat_pct = (s0 & 0x08) && p <= 100 ? p : -1, bat_charging = charge_state(s0, s1, bat_pct);
 }
 static void power_poll() {
@@ -36,6 +38,8 @@ static void power_poll() {
 static void power_begin() {
   const int g = i2c_read1(i2c_pmu, 0x18);
   if (g >= 0 && !(g & 0x08)) i2c_write1(i2c_pmu, 0x18, g | 0x08);
+  const int a = i2c_read1(i2c_pmu, 0x30);
+  if (a >= 0 && !(a & 0x01)) i2c_write1(i2c_pmu, 0x30, a | 0x01);
   power_read();
-  Serial.printf("power: battery %d %%%s%s\n", bat_pct, bat_charging ? ", charging" : "", bat_usb ? ", USB" : "");
+  Serial.printf("power: battery %d %%, %d mV%s%s\n", bat_pct, bat_mv, bat_charging ? ", charging" : "", bat_usb ? ", USB" : "");
 }
