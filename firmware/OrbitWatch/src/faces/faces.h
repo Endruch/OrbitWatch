@@ -9,6 +9,7 @@ enum Channel : uint8_t { CH_WATCH, CH_BLE, CH_USB };
 #include "../link/theme.h"
 #include "../link/timesync.h"
 #include "../link/langsync.h"
+#include "../link/notes.h"
 #define OP_PREVIEWS 0xF0
 #define OP_ICONS 0xF1
 #define OP_APP_OPEN 0xF2
@@ -375,19 +376,20 @@ static void store_task(void *) {
         }
         if (m.ch == CH_WATCH) store_quiet();
         const size_t n = calls_op(m.b[0]) ? calls_handle(m.ch, m.b, m.n, out) : time_op(m.b[0]) ? time_handle(m.ch, m.b, m.n, out)
-                       : lang_op(m.b[0]) ? lang_handle(m.ch, m.b, m.n, out) : store_handle(m.b, m.n, out);
+                       : lang_op(m.b[0]) ? lang_handle(m.ch, m.b, m.n, out) : notes_op(m.b[0]) ? notes_handle(m.ch, m.b, m.n, out)
+                       : store_handle(m.b, m.n, out);
         if (m.ch != CH_WATCH && n) {
           if (m.b[0] >= OP_FINISH) memcpy(last[m.ch], out, n), last_n[m.ch] = n, last_h[m.ch] = h, last_ms[m.ch] = millis();
           link_send(m.ch, out, n);
         }
-        if (m.ch == CH_BLE) link_busy = up.on;
+        if (m.ch == CH_BLE) link_busy = up.on || notes_busy();
         if (m.b[0] == OP_FINISH) Serial.printf("store: stacks left: store %u, lua %u of %u\n", uxTaskGetStackHighWaterMark(nullptr),
                                                uxTaskGetStackHighWaterMark(lua_handle), LUA_STACK);
       }
     }
     static uint32_t flushed;
     if (rt_app && !up.on && millis() - flushed > 2000) flushed = millis(), app_flush();
-    if (link_busy && (!up.on || millis() - up.ms > 5000)) link_busy = false;
+    if (link_busy && !notes_busy() && (!up.on || millis() - up.ms > 5000)) link_busy = false;
   }
 }
 static bool store_post(uint8_t ch, const uint8_t *b, size_t n) {

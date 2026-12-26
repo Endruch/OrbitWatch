@@ -2,21 +2,6 @@
 #include "../faces/faces.h"
 #include "widgets.h"
 
-static void draw_notes() {
-  const int h = (int)notes.at, dy = h - LCD_H;
-  if (open_all(notes)) fill(SHADE_BG);
-  else rrect(0, -48, LCD_W, h + 48, 44, SHADE_BG);
-  char s[24], b[8];
-  time_text(s, sizeof s, f_now);
-  battery_text(b, sizeof b);
-  text(f_mid, s, X0 + 40, 70 + dy, INK, LEFT), text(f_small, b, X0 + RW - 40, 70 + dy, bat_charging ? OK : DIM, RIGHT);
-  text_in(f_mid, tr(L_no_notifications), LCD_W / 2, LCD_H / 2 + dy, RW, DIM);
-  rrect(LCD_W / 2 - 30, h - 26, 60, 6, 3, OFFC);
-}
-static void tap_notes(int, int y) {
-  if (open_all(notes) && y > 430) sheet_set(notes, 0);
-}
-
 struct App {
   Word name;
   void (*icon)(int x, int y, uint32_t c, uint32_t bg);

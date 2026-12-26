@@ -42,7 +42,7 @@ static void touch_poll() {
     if (e.type == T_PALM) {
       Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : screen != AWAKE ? " (asleep already)" : "");
       const bool over = charge_on;
-      drag_cancel(), charge_off();
+      drag_cancel(), charge_off(), peek_off();
       if (set.palm && st != CONFIRM) sleep_now(true, over);
     } else if (screen != AWAKE) {
       if (e.type == T_TAP) wake();
@@ -141,7 +141,7 @@ void setup() {
   clock_begin();
   power_begin();
   haptics_power();
-  calls_begin(), lang_begin();
+  calls_begin(), lang_begin(), notes_begin();
   faces_begin(face_state_now(clock_now(), true));
   touch_begin();
   bt_begin();
@@ -161,7 +161,7 @@ void loop() {
   bt_poll(), link_watch(), link_poll(), time_poll(), guard_poll(), countdown_watch();
   mark(S_CLOCK);
   const tm now = clock_now();
-  time_watch(now), picker_watch(now), app_watch(now), calls_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll();
+  time_watch(now), picker_watch(now), app_watch(now), calls_watch(), notes_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll();
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();

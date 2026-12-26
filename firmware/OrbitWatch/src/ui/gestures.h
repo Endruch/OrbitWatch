@@ -11,18 +11,21 @@
 static void on_tap(int x, int y) {
   Serial.printf("tap %d,%d\n", x, y);
   if (caught) return;
+  if (peek_out() && y < peek_h()) return note_open(peek.id);
   if (out(notes)) return tap_notes(x, y);
   if (out(apps)) return tap_apps(x, y);
   if (side != 0) return;
   if (view != HOME && y < 105) {
     if (view == W_SETTINGS || view == W_APP) sheet_set(apps, LCD_H, true);
+    if (view == W_NOTE) return note_back();
     return go(SCREENS[view].back);
   }
   SCREENS[view].tap(x, y);
 }
-static float &scroll_at() { return grid_drag ? grid : scroll; }
-static float &scroll_goal() { return grid_drag ? grid_to : scroll_to; }
-static int scroll_end() { return grid_drag ? grid_end() : view_end(); }
+static float nlist_0;
+static float &scroll_at() { return scroll_of == SCROLL_GRID ? grid : scroll_of == SCROLL_NOTES ? nlist : scroll; }
+static float &scroll_goal() { return scroll_of == SCROLL_GRID ? grid_to : scroll_of == SCROLL_NOTES ? nlist_to : scroll_to; }
+static int scroll_end() { return scroll_of == SCROLL_GRID ? grid_end() : scroll_of == SCROLL_NOTES ? notes_end() : view_end(); }
 #define GLIDE_FADE 3.2f
 #define GLIDE_MAX 6.0f
 #define TRAIL 8
@@ -42,8 +45,8 @@ static float trail_speed(const TouchEv &e) {
 }
 static void glide_start(const TouchEv &e) {
   const float v = trail_speed(e);
-  scroll_to = constrain(scroll + v * 1000 / GLIDE_FADE, 0, view_end());
-  const float way = fabsf(scroll_to - scroll);
+  scroll_goal() = constrain(scroll_at() + v * 1000 / GLIDE_FADE, 0, scroll_end());
+  const float way = fabsf(scroll_goal() - scroll_at());
   glide = way > 1 ? constrain(fabsf(v) * 1000 / way, GLIDE_FADE, 20.0f) : 0;
 }
 static void drag_to(const TouchEv &e) {
@@ -59,13 +62,25 @@ static void drag_to(const TouchEv &e) {
     if (at != scroll_at()) scroll_at() = scroll_goal() = at, redraw = true;
     return;
   }
+  if (drag == DRAG_CARD) return (void)(card_dx = dx, redraw = true);
+  if (drag == DRAG_PEEK) {
+    const float at = constrain(1 + (float)dy / max(1, peek_h()), 0, 1);
+    if (at != peek.at) peek.at = at, redraw = true;
+    return;
+  }
+  const bool in_notes = drag == DRAG_CLOSE && drag_sheet == &notes && open_all(notes) && drag_0.y < LCD_H - NOTE_HANDLE && (dy < 0 ? nlist_0 < notes_end() : nlist > 0);
   const bool in_grid = drag == DRAG_CLOSE && drag_sheet == &apps && open_all(apps) && grid_end() && (dy < 0 || grid > 0);
-  if ((in_grid || (drag == DRAG_WAIT && view_end())) && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
-    drag = DRAG_SCROLL, drag_on = true, grid_drag = in_grid, scroll_0 = scroll_at();
+  if ((in_grid || in_notes || (drag == DRAG_WAIT && view_end())) && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
+    drag = DRAG_SCROLL, drag_on = true, scroll_of = in_grid ? SCROLL_GRID : in_notes ? SCROLL_NOTES : SCROLL_VIEW, scroll_0 = scroll_at();
     return drag_to(e);
   }
   if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
-    if (drag == DRAG_CLOSE) return (void)(drag = DRAG_NONE);
+    if (drag == DRAG_CLOSE) {
+      const uint32_t id = drag_sheet == &notes && open_all(notes) && drag_0.y >= 105 && drag_0.y < LCD_H - NOTE_HANDLE ? note_at(drag_0.y, true) : 0;
+      drag = id ? DRAG_CARD : DRAG_NONE, drag_on = true;
+      if (id) card_id = id, card_to = 0;
+      return;
+    }
     if (view == HOME) dx > 0 && set.calls ? calls_open() : go(W_OPEN), side_to = -copysignf(LCD_W, dx);
     drag = DRAG_SIDE, drag_on = true;
     return drag_to(e);
@@ -81,8 +96,14 @@ static void drag_to(const TouchEv &e) {
 }
 static void on_touch(const TouchEv &e) {
   if (e.type == T_DOWN) {
-    drag = DRAG_NONE, drag_0 = e, drag_on = hold_off = false, caught = fabsf(scroll - scroll_to) > TAP_SLOP || fabsf(grid - grid_to) > TAP_SLOP, glide = trail_n = 0;
-    if (caught) scroll_to = scroll, grid_to = grid;
+    drag = DRAG_NONE, drag_0 = e, drag_on = hold_off = false, caught = fabsf(scroll - scroll_to) > TAP_SLOP || fabsf(grid - grid_to) > TAP_SLOP || fabsf(nlist - nlist_to) > TAP_SLOP, glide = trail_n = 0;
+    if (caught) scroll_to = scroll, grid_to = grid, nlist_to = nlist;
+    nlist_0 = nlist;
+    if (peek.on) {
+      peek.back = false;
+      if (e.y < peek_h()) return (void)(drag = DRAG_PEEK, peek.ms = millis());
+      peek_off();
+    }
     if (side != side_to) side_to != 0 ? go(HOME) : go(view);
     if (pairing_here()) return;
     drag = DRAG_WAIT;
@@ -100,9 +121,17 @@ static void on_touch(const TouchEv &e) {
       drag_to(e);
       if (drag == DRAG_SCROLL) {
         const float v = (float)(drag_0.y - e.y) / max(1, (int)(e.ms - drag_0.ms));
-        if (view == W_CALLS && !grid_drag) glide_start(e);
+        if (scroll_of == SCROLL_NOTES || (scroll_of == SCROLL_VIEW && (view == W_CALLS || view == W_NOTE || view == W_REPLY))) glide_start(e);
         else scroll_goal() = constrain(scroll_at() + v * 200, 0, scroll_end());
         redraw = true;
+      } else if (drag == DRAG_CARD) {
+        const int dx = e.x - drag_0.x;
+        const bool gone = abs(dx) > LCD_W * 0.3f || (abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms));
+        card_to = gone ? copysignf(LCD_W, dx) : 0, redraw = true;
+        if (gone) haptics_touch(set.haptic);
+      } else if (drag == DRAG_PEEK) {
+        peek.ms = millis();
+        if (e.y - drag_0.y < -TAP_SLOP) peek_off();
       } else if (drag == DRAG_SIDE) {
         const int dx = e.x - drag_0.x;
         const bool fast = abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms);
@@ -141,16 +170,16 @@ static bool motion_poll() {
   static uint32_t last;
   const float dt = min(50, (int)(millis() - last)) / 1000.0f;
   last = millis();
-  bool moving = false;
+  bool moving = notes_moving();
   for (Sheet *h : {&notes, &apps}) {
     if (dragged(*h) || h->at == h->to) continue;
     h->at += (h->to - h->at) * 0.35f;
     if (fabsf(h->to - h->at) < 2) h->at = h->to;
     moving = redraw = true;
   }
-  for (auto [at, to] : {std::pair{&scroll, scroll_to}, {&grid, grid_to}}) {
+  for (auto [at, to] : {std::pair{&scroll, scroll_to}, {&grid, grid_to}, {&nlist, nlist_to}}) {
     if (drag == DRAG_SCROLL || *at == to) continue;
-    *at += (to - *at) * (glide > 0 && at == &scroll ? 1 - expf(-glide * dt) : 0.35f);
+    *at += (to - *at) * (glide > 0 && at != &grid ? 1 - expf(-glide * dt) : 0.35f);
     if (fabsf(to - *at) < 1) *at = to;
     moving = redraw = true;
   }

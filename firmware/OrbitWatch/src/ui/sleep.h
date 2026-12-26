@@ -7,7 +7,7 @@
 
 static int fade_ms_all = FADE_MS;
 static bool fade_half;
-static void sleep_now(bool quick = false, bool through = false) {
+static void sleep_now(bool quick, bool through) {
   if (screen != AWAKE) return;
   fade_aod = set.aod, fade_through = through || view != HOME || side != 0 || out(notes) || out(apps);
   fade_ms_all = fade_aod && !quick ? FADE_AOD_MS : FADE_MS;

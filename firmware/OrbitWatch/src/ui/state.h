@@ -9,7 +9,7 @@
 
 #define ARM_MS 3000
 
-enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_TIME, W_DATE, W_HAPTICS, W_CALLS_SET, W_SYSTEM, W_CALLS, W_CALL, W_OPEN, W_FACES, W_APP, VIEW_N };
+enum View { HOME, W_SETTINGS, W_DISPLAY, W_BT, W_CLOCK, W_TIME, W_DATE, W_HAPTICS, W_CALLS_SET, W_SYSTEM, W_CALLS, W_CALL, W_OPEN, W_FACES, W_APP, W_NOTE, W_REPLY, VIEW_N };
 static const char *view_word(View v) {
   static const Word W[] = {L_display, L_bluetooth, L_clock, L_time, L_date, L_haptics, L_calls, L_system};
   return v >= W_DISPLAY && v <= W_SYSTEM ? tr(W[v - W_DISPLAY]) : "";
@@ -29,7 +29,7 @@ static int armed_what;
 
 struct Sheet { float at, to; };
 static Sheet notes, apps;
-enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL };
+enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL, DRAG_CARD, DRAG_PEEK };
 static int drag = DRAG_NONE;
 static float side, side_to;
 static Sheet *drag_sheet;
@@ -37,7 +37,11 @@ static bool drag_on;
 static TouchEv drag_0;
 static float scroll, scroll_to, scroll_0;
 static float grid, grid_to;
-static bool grid_drag, grid_edit;
+static float nlist, nlist_to;
+enum { SCROLL_VIEW, SCROLL_GRID, SCROLL_NOTES };
+static int scroll_of;
+static bool grid_edit;
+static struct Peek { uint32_t id, ms; float at; bool on, back; } peek;
 static bool hold_off, caught;
 
 static int f_bonds, f_left;
@@ -94,7 +98,7 @@ static void sheet_set(Sheet &h, float to, bool at_once = false) {
   redraw = true;
 }
 static void drag_cancel() { drag = DRAG_NONE, redraw = true; }
-static void face_now() { drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), go(HOME); }
+static void face_now() { peek = {}, drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), go(HOME); }
 static bool armed(int what) { return armed_ms && armed_what == what; }
 static bool arm(int what) {
   pressed();

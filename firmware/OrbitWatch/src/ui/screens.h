@@ -4,6 +4,7 @@
 #include "charge.h"
 #include "face_picker.h"
 #include "home.h"
+#include "notes.h"
 #include "shell.h"
 #include "windows.h"
 
@@ -29,6 +30,8 @@ static const Screen SCREENS[] = {
     {draw_open_w, tap_open, HOME},
     {draw_faces_w, tap_faces, HOME, cards_end},
     {draw_app_w, tap_app_w, HOME},
+    {draw_note_w, tap_note, HOME, note_end},
+    {draw_reply_w, tap_reply, W_NOTE, reply_end},
 };
 static_assert(sizeof SCREENS / sizeof SCREENS[0] == VIEW_N, "one screen for each view");
 
@@ -51,6 +54,7 @@ static void paint() {
     if (apps.at > 0.5f) draw_apps();
   }
   if (notes.at > 0.5f) draw_notes();
+  if (peek.at > 0) draw_peek();
 }
 static void draw() {
   const Stage was = mark(S_DRAW);

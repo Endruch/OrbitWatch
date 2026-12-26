@@ -40,6 +40,7 @@ static Dial dial;
 
 static bool link_send(uint8_t ch, const uint8_t *b, size_t n);
 static bool link_up(uint8_t ch);
+static void notes_forget();
 
 enum CallsSeen : uint8_t { CALLS_LIST, CALLS_UNSENT, CALLS_NO_PHONE };
 static CallsSeen calls_seen() {
@@ -202,5 +203,6 @@ static void phone_forgotten() {
   calls_up.on = false, calls_shut = calls_changed = true;
   if (dial.state == DIAL_WAIT) dial_set(DIAL_FAILED, DIAL_LOST);
   dial.id = 0;
+  notes_forget();
   faces_unlock();
 }
