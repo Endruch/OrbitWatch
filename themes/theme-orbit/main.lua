@@ -659,12 +659,12 @@ local function settle()
   if math.abs(shift) < 2 then card, shift = nil, 0 else wake(16) end
 end
 
-local function grip(y) rect(178, y, 54, 4, 2, OFF) end
+local function grip(y) rect(179, y, 52, 4, 2, DIM) end
 
 local function bell(x, y, c)
-  arc(x, y - 16, 29, 2.4, 270, 450, c)
-  path(2.4, c, {x - 29, y - 16, x - 29, y + 6, x - 41, y + 24, x + 41, y + 24, x + 29, y + 6, x + 29, y - 16})
-  arc(x, y + 28, 13, 2.4, 100, 260, BLUE)
+  arc(x, y - 7, 27.6, 2.2, 270, 450, c)
+  path(2.2, c, {x - 27.6, y - 7, x - 27.6, y + 11, x - 37, y + 24.5, x + 37, y + 24.5, x + 27.6, y + 11, x + 27.6, y - 7})
+  arc(x, y + 29.5, 12, 2.6, 107, 253, BLUE)
 end
 
 function notes(w, v)
@@ -672,11 +672,12 @@ function notes(w, v)
   if v.fresh then card, shift, held = nil, 0, false end
   local n = #v.items
   if n == 0 then
-    orbit(205, 205, 80, 44, 0x4A5162)
-    around(v, 205, 205, 80, ORANGE, 8)
-    bell(205, 205, INK)
-    put("body", word("no_notifications"), 205, 326, INK, "center", 330)
-    grip(476)
+    orbit(205, 218, 89, 60, 0x4A5162, 1.7)
+    orbit(205, 218, 89, 12, 0x8792A6, 2.5)
+    around(v, 205, 218, 89, ORANGE, 7.4)
+    bell(205, 218, INK)
+    put("body", word("no_notifications"), 205, 383, INK, "center", 330)
+    grip(467)
     return zone("back", 0, 462, 410, 40)
   end
   settle()
@@ -700,7 +701,7 @@ function notes(w, v)
   end
   scroll(math.max(0, y + v.at - 456))
   rect(0, 460, 410, 42, 0, 0)
-  grip(476)
+  grip(467)
   zone("back", 0, 462, 410, 40)
 end
 
