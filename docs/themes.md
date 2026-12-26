@@ -12,7 +12,7 @@ The package is `docs/protocol.md`'s, with `"type": "theme", "engine": 5`:
 | `main.lua` | the screens |
 | `<name>.owf` | the theme's fonts: `tools/makeowf.py font.ttf 46 themes/x/title.owf`, then `text("title", ...)` |
 | `<name>.png` | pictures, as in faces |
-| `banner.jpg` | the theme's picture in the phone's app, up to 1024 x 1024, best 410 x 502; the watch does not use it. Without it the app shows the watch's menu in the theme's colours |
+| `banner.jpg` | the theme's picture in the phone's app, up to 1024 x 1024, best 410 x 502; the watch does not use it. Without it the app shows the theme's Display screen. The theme's page in the app also shows its apps, settings, display, empty notifications and charging, drawn by the theme itself |
 | `face.owp` | the theme's face: installed and shown when the theme is installed. `"face": "orbit"` in `manifest.json` makes `orbit.py` put it in from `faces/orbit` |
 
 `main.lua` defines a function `name(w, v)` for each screen it draws; a screen without one stays the firmware's own. `w` is as in faces. `v` always has

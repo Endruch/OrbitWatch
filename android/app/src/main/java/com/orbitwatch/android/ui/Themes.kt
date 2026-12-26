@@ -30,6 +30,7 @@ import com.orbitwatch.android.WatchState
 import com.orbitwatch.android.data.Package
 import com.orbitwatch.android.engine.Screens
 import com.orbitwatch.android.engine.WatchScreen
+import kotlinx.coroutines.delay
 
 @Composable
 fun ThemeCover(pack: Package?, name: String, s: WatchState, width: Dp, chosen: Boolean = false) {
@@ -42,9 +43,15 @@ fun ThemePicture(pack: Package?, name: String, s: WatchState, width: Dp, chosen:
     val colors = pack?.look?.forWatch
     var picture by remember { mutableStateOf<Bitmap?>(null) }
     val context = LocalContext.current
-    val hours24 = DateFormat.is24HourFormat(context)
     val words = remember(LocalConfiguration.current) { context.resources.openRawResource(R.raw.watch).use { it.readBytes() } }
-    if (colors != null) LaunchedEffect(screen, colors, s.battery, s.ready, hours24, words) { picture = Screens.picture(screen, words, colors, s.battery, hours24, s.ready) }
+    val input = faceInput(s)
+    val hours24 = DateFormat.is24HourFormat(context)
+    if (colors != null) LaunchedEffect(screen, pack, colors, s.battery, s.ready, hours24, words) {
+        do {
+            picture = Screens.picture(screen, pack.bytes, words, colors, input())
+            delay(60_000 - System.currentTimeMillis() % 60_000)
+        } while (screen == WatchScreen.CHARGE)
+    }
     WatchFrame(width, chosen) {
         val p = picture
         if (colors == null) Text(name, Modifier.padding(8.dp), style = Words.small, textAlign = TextAlign.Center)
@@ -55,5 +62,5 @@ fun ThemePicture(pack: Package?, name: String, s: WatchState, width: Dp, chosen:
 @Composable
 fun ThemePictures(pack: Package, s: WatchState) = Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
     if (pack.banner != null) ThemeCover(pack, pack.name, s, 170.dp)
-    for (w in listOf(WatchScreen.DISPLAY, WatchScreen.SETTINGS, WatchScreen.APPS)) ThemePicture(pack, pack.name, s, 170.dp, screen = w)
+    for (w in listOf(WatchScreen.APPS, WatchScreen.SETTINGS, WatchScreen.DISPLAY, WatchScreen.NOTES, WatchScreen.CHARGE)) ThemePicture(pack, pack.name, s, 170.dp, screen = w)
 }
