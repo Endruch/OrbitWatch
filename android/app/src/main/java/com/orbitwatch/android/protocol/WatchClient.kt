@@ -25,6 +25,7 @@ interface FrameLink {
 sealed interface WatchEvent {
     data class Dial(val request: DialRequest) : WatchEvent
     data object TimeAsk : WatchEvent
+    data class Note(val request: NoteRequest) : WatchEvent
 }
 
 class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
@@ -58,6 +59,7 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         when {
             op == Op.DIAL -> dial(f)?.let { happened.trySend(WatchEvent.Dial(it)) }
             op == Op.TIME_ASK -> happened.trySend(WatchEvent.TimeAsk)
+            op == Op.NOTE_DO -> noteRequest(f)?.let { happened.trySend(WatchEvent.Note(it)) }
             f.size < 3 -> Unit
             op == Op.DATA or Op.ANSWER -> dataAnswers.trySend(f)
             else -> waiting[f[1].toInt() and 0xFF]?.takeIf { it.op or Op.ANSWER == op }?.answer?.complete(f)
@@ -68,6 +70,12 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         if (f.size < 7 || f.size != 7 + (f[6].toInt() and 0xFF)) return null
         val r = Reader(f, 2)
         return DialRequest(r.u32(), r.string())
+    }
+
+    private fun noteRequest(f: ByteArray): NoteRequest? {
+        if (f.size != 21) return null
+        val r = Reader(f, 2)
+        return NoteRequest(r.u32(), r.u32().toInt(), r.u32().toInt(), r.u8(), r.u8(), r.u8(), r.u32().toInt())
     }
 
     private fun nextSeq() = seq.incrementAndGet() and 0xFF
@@ -241,6 +249,43 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
     suspend fun dialResult(id: Long, result: DialResult) {
         val body = ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN).putInt(id.toInt()).put(result.ordinal.toByte()).array()
         ask(Op.DIAL_RESULT, body, 1000, 4, setOf(Status.OK, Status.NOT_FOUND))
+    }
+
+    private val one = setOf(Status.OK)
+
+    suspend fun notesInfo(): NotesInfo {
+        val r = Reader(ask(Op.NOTES_INFO, ByteArray(0), 1500, 4, one).second)
+        return NotesInfo(r.u8(), r.u8(), r.u8(), r.u16(), r.u16(), r.u8(), r.u8(), r.u8())
+    }
+
+    suspend fun notesList(items: List<Item>): Set<Int> {
+        val b = Bytes().u8(items.size)
+        items.forEach { b.u32(it.id).u32(it.sum) }
+        val need = Reader(ask(Op.NOTES_LIST, b.bytes, 1500, 4, one).second).u32()
+        return items.indices.filter { need shr it and 1L != 0L }.map { items[it].id }.toSet()
+    }
+
+    suspend fun missingPictures(ids: List<Int>): List<Int> = ids.chunked(60).flatMap { part ->
+        val b = Bytes().u8(part.size)
+        part.forEach { b.u32(it) }
+        val need = ask(Op.NOTES_PICS, b.bytes, 1500, 4, one).second
+        part.filterIndexed { i, _ -> need[i shr 3].toInt() shr (i and 7) and 1 != 0 }
+    }
+
+    suspend fun sendItem(item: Item, alert: Boolean = false) {
+        val head = Bytes().u8(item.kind.ordinal).u32(item.id).u32(item.sum).bytes
+        val room = minOf(link.frame, FRAME_MOST) - 4
+        val b = item.bytes
+        var at = Reader(ask(Op.ITEM_BEGIN, head + Bytes().u16(b.size).bytes, 1500, 4, one).second).u16()
+        while (at < b.size) {
+            val part = Bytes().u16(at).raw(b.copyOfRange(at, minOf(b.size, at + room))).bytes
+            at = Reader(ask(Op.ITEM_PUT, part, 1500, 4, setOf(Status.OK, Status.BAD_OFFSET)).second).u16()
+        }
+        ask(Op.ITEM_END, head + byteArrayOf(if (alert) 1 else 0), 1500, 4, one)
+    }
+
+    suspend fun noteResult(request: Long, result: NoteResult) {
+        ask(Op.NOTE_DONE, Bytes().u32(request.toInt()).u8(result.ordinal).bytes, 1000, 4, setOf(Status.OK, Status.NOT_FOUND))
     }
 
     suspend fun sendWords(words: Words): Boolean {

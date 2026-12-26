@@ -27,6 +27,14 @@ object Op {
     const val LANG_BEGIN = 0x60
     const val LANG_PUT = 0x61
     const val LANG_END = 0x62
+    const val NOTES_INFO = 0x70
+    const val NOTES_LIST = 0x71
+    const val NOTES_PICS = 0x72
+    const val ITEM_BEGIN = 0x73
+    const val ITEM_PUT = 0x74
+    const val ITEM_END = 0x75
+    const val NOTE_DO = 0x78
+    const val NOTE_DONE = 0x79
     const val ANSWER = 0x80
 }
 

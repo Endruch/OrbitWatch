@@ -160,7 +160,7 @@ fun CallsPage(s: WatchState, back: () -> Unit) {
     }
 }
 
-private fun openApp(c: Context) = c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null)))
+fun openApp(c: Context) = c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null)))
 
 @Composable
 fun DevicePage(s: WatchState, back: () -> Unit) {

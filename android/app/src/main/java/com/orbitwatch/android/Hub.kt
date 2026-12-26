@@ -5,9 +5,11 @@ import android.content.Context
 import com.orbitwatch.android.data.CallSettings
 import com.orbitwatch.android.data.Library
 import com.orbitwatch.android.data.Look
+import com.orbitwatch.android.data.NoteSettings
 import com.orbitwatch.android.data.Package
 import com.orbitwatch.android.data.Snapshot
 import com.orbitwatch.android.data.Store
+import com.orbitwatch.android.link.Companion
 import com.orbitwatch.android.link.Session
 import com.orbitwatch.android.link.WatchService
 import com.orbitwatch.android.protocol.Hello
@@ -51,6 +53,9 @@ data class WatchState(
     val timeTaken: Boolean? = null,
     val callsSent: Int? = null,
     val calls: CallSettings = CallSettings(),
+    val notes: NoteSettings = NoteSettings(),
+    val noteApps: Map<String, String> = emptyMap(),
+    val notesSent: Int? = null,
     val transfer: Transfer? = null,
     val busy: String? = null,
     val trouble: Trouble? = null,
@@ -94,6 +99,8 @@ object Hub {
             items = s?.items.orEmpty(),
             syncedAt = s?.at ?: 0,
             calls = store.calls,
+            notes = store.notes,
+            noteApps = store.noteApps,
         )
         store.look?.let { Ink.wear(it) }
         scope.launch {
@@ -105,7 +112,7 @@ object Hub {
         WatchService.start(context)
     }
 
-    private fun WatchState.unpaired() = WatchState(calls = calls)
+    private fun WatchState.unpaired() = WatchState(calls = calls, notes = notes, noteApps = noteApps)
 
     private fun wear(look: Look) {
         store.look = look
@@ -155,6 +162,7 @@ object Hub {
     }
 
     fun forget() {
+        store.address?.let { Companion(context).leave(it) }
         store.address = null
         store.snapshot = null
         update { it.unpaired() }
@@ -167,6 +175,20 @@ object Hub {
         store.calls = c
         update { it.copy(calls = c) }
         session?.callsChanged()
+    }
+
+    fun setNotes(n: NoteSettings) {
+        store.notes = n
+        update { it.copy(notes = n) }
+        session?.notesChanged()
+    }
+
+    fun appsSeen(apps: Map<String, String>) {
+        val before = state.value.noteApps
+        val all = before + apps
+        if (all == before) return
+        store.noteApps = all
+        update { it.copy(noteApps = all) }
     }
 
     fun install(p: Package) {

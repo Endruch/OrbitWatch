@@ -20,6 +20,26 @@
     <string name="change_face">%1$s · Change face</string>
     <string name="reconnect">Connect again</string>
     <string name="calls">Calls</string>
+    <string name="notes">Notifications</string>
+    <string name="notes_show">Notifications on the watch</string>
+    <string name="notes_access">Notification access</string>
+    <string name="notes_profile">Connected as a watch</string>
+    <string name="notes_ongoing">Ongoing</string>
+    <string name="notes_sent">Notifications sent</string>
+    <string name="me">You</string>
+    <string name="replies">Quick replies</string>
+    <string name="reply">Reply</string>
+    <string name="save">Save</string>
+    <string-array name="phrases">
+        <item>OK</item>
+        <item>Yes</item>
+        <item>No</item>
+        <item>Thank you</item>
+        <item>On my way</item>
+        <item>I\'ll call you back later</item>
+        <item>I can\'t talk right now</item>
+        <item>👍</item>
+    </string-array>
     <string name="time">Time</string>
     <string name="time_from_phone">From the phone</string>
     <string name="time_by_hand">Set on the watch</string>

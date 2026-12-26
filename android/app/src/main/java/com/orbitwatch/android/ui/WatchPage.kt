@@ -74,6 +74,7 @@ fun WatchPage(s: WatchState, packages: List<Package>, open: (String) -> Unit, fa
                 Text(stringResource(if (h.foreignData) R.string.store_foreign else R.string.safe_mode), Modifier.padding(vertical = 12.dp), style = Words.small, color = Ink.orange)
             Spacer(Modifier.height(8.dp))
             Entry(stringResource(R.string.calls), stringResource(if (s.calls.log) R.string.on else R.string.off)) { open("calls") }
+            Entry(stringResource(R.string.notes), stringResource(if (s.notes.on) R.string.on else R.string.off)) { open("notes") }
             Entry(stringResource(R.string.time), when (s.timeTaken) {
                 true -> stringResource(R.string.time_from_phone)
                 false -> stringResource(R.string.time_by_hand)

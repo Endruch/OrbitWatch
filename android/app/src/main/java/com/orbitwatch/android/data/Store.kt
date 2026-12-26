@@ -13,6 +13,8 @@ import java.util.Base64
 
 data class CallSettings(val log: Boolean = false, val names: Boolean = false, val dial: Boolean = false)
 
+data class NoteSettings(val on: Boolean = false, val ongoing: Boolean = false, val muted: Set<String> = emptySet(), val phrases: List<String>? = null)
+
 data class Snapshot(val hello: Hello, val items: List<Installed>, val at: Long)
 
 private const val STYLE = "style:"
@@ -27,6 +29,20 @@ class Store(context: Context) {
     var calls: CallSettings
         get() = CallSettings(p.getBoolean("calls_log", false), p.getBoolean("calls_names", false), p.getBoolean("calls_dial", false))
         set(v) = p.edit { putBoolean("calls_log", v.log).putBoolean("calls_names", v.names).putBoolean("calls_dial", v.dial) }
+
+    var notes: NoteSettings
+        get() = NoteSettings(
+            p.getBoolean("notes_on", false), p.getBoolean("notes_ongoing", false), p.getStringSet("notes_muted", null).orEmpty().toSet(),
+            p.getString("notes_phrases", null)?.let { s -> JSONArray(s).let { a -> List(a.length()) { a.getString(it) } } },
+        )
+        set(v) = p.edit {
+            putBoolean("notes_on", v.on).putBoolean("notes_ongoing", v.ongoing).putStringSet("notes_muted", v.muted)
+            putString("notes_phrases", v.phrases?.let { JSONArray(it).toString() })
+        }
+
+    var noteApps: Map<String, String>
+        get() = p.getString("notes_apps", null)?.let { s -> JSONObject(s).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.orEmpty()
+        set(v) = p.edit { putString("notes_apps", JSONObject(v).toString()) }
 
     val styles: Map<String, Style>
         get() = p.all.entries.mapNotNull { (k, v) ->

@@ -10,8 +10,12 @@ import com.orbitwatch.android.Transfer
 import com.orbitwatch.android.Trouble
 import com.orbitwatch.android.phone.Calls
 import com.orbitwatch.android.phone.Dialer
+import com.orbitwatch.android.phone.Notes
+import com.orbitwatch.android.phone.Pictures
+import com.orbitwatch.android.protocol.Item
 import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
+import com.orbitwatch.android.protocol.NotesInfo
 import com.orbitwatch.android.protocol.Status
 import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WatchClient
@@ -19,6 +23,7 @@ import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
 import com.orbitwatch.android.protocol.Words
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -26,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.util.TimeZone
@@ -33,6 +39,7 @@ import java.util.TimeZone
 class Session private constructor(private val context: Context, private val scope: CoroutineScope, private val client: WatchClient, private val dialer: Dialer) {
     companion object {
         private const val PROTOCOL = 1
+        private const val EARLY = 4
 
         suspend fun run(context: Context, link: GattLink, dialer: Dialer) = coroutineScope {
             val s = Session(context, this, WatchClient(link, this), dialer)
@@ -47,6 +54,7 @@ class Session private constructor(private val context: Context, private val scop
 
     private val work = Mutex()
     private val callsWanted = Channel<Unit>(Channel.CONFLATED)
+    private val notesWanted = Channel<Unit>(Channel.CONFLATED)
     private val timeWanted = Channel<Unit>(Channel.CONFLATED)
     private val stylesWanted = Channel<Unit>(Channel.CONFLATED)
     private val stylesKnown = mutableSetOf<String>()
@@ -66,6 +74,8 @@ class Session private constructor(private val context: Context, private val scop
         timeWanted.trySend(Unit)
         scope.launch { for (u in wordsWanted) quietly("language") { work.withLock { sendWords() } } }
         wordsWanted.trySend(Unit)
+        scope.launch { notes() }
+        notesWanted.trySend(Unit)
         refresh()
         Hub.update { it.copy(link = Link.READY) }
         scope.launch {
@@ -80,6 +90,7 @@ class Session private constructor(private val context: Context, private val scop
         transferWanted()
         for (e in client.events) when (e) {
             is WatchEvent.TimeAsk -> timeWanted.trySend(Unit)
+            is WatchEvent.Note -> scope.launch { quietly("a button") { client.noteResult(e.request.request, Notes.answer(context, e.request)) } }
             is WatchEvent.Dial -> scope.launch { quietly("dial") { client.dialResult(e.request.id, dialer.answer(e.request)) } }
         }
         throw LinkLost("the link is lost")
@@ -138,6 +149,77 @@ class Session private constructor(private val context: Context, private val scop
         Hub.update { it.copy(callsSent = if (on) log.size else null) }
     }
 
+    private suspend fun notes() {
+        val info = try {
+            client.notesInfo()
+        } catch (e: WatchRefused) {
+            if (e.status != Status.BAD_OP) Log.w(GattLink.TAG, "notifications: ${e.message}")
+            return
+        } catch (e: LinkLost) {
+            Log.w(GattLink.TAG, "notifications: ${e.message}")
+            return
+        }
+        val pictures = Pictures(context.applicationContext, info.line, info.icon)
+        for (u in notesWanted) {
+            var done = false
+            quietly("notifications") {
+                sendNotes(info, pictures)
+                done = true
+            }
+            if (!done) {
+                delay(3000)
+                notesWanted.trySend(Unit)
+            }
+            delay(300)
+        }
+    }
+
+    private suspend fun sendNotes(info: NotesInfo, pictures: Pictures) {
+        val set = Hub.store.notes
+        if (!set.on || !Notes.allowed(context)) {
+            client.notesList(emptyList())
+            return Hub.update { it.copy(notesSent = null) }
+        }
+        val words = set.phrases ?: context.applicationContext.resources.getStringArray(R.array.phrases).toList()
+        val now = withContext(Dispatchers.Default) { Notes.read(context.applicationContext, info, set, words, pictures) } ?: return
+        give(now.phrases.item)
+        val need = client.notesList(now.notes.map { it.item })
+        Notes.sent(now.alerts - need)
+        val icons = now.notes.map { it.note.icon }.filter { it != 0 }.toSet()
+        val texts = now.phrases.pictures + now.notes.flatMap { it.pictures.entries }.associate { it.key to it.value }
+        val missing = client.missingPictures((icons + texts.keys).toList()).toMutableSet()
+        suspend fun picture(id: Int) {
+            if (!missing.remove(id)) return
+            withContext(Dispatchers.Default) { texts[id]?.let { pictures.text(id, it) } ?: pictures.iconItem(id) }?.let { give(it) }
+        }
+        for (n in now.notes.filter { it.note.id in need }.sortedByDescending { it.note.id in now.alerts }) {
+            if (n.note.icon != 0) picture(n.note.icon)
+            n.pictures.keys.take(EARLY).forEach { picture(it) }
+            give(n.item, n.note.id in now.alerts)
+            Notes.sent(setOf(n.note.id))
+            if (newer()) return
+        }
+        Hub.update { it.copy(notesSent = now.notes.size) }
+        for (id in missing.toList()) {
+            if (newer()) return
+            picture(id)
+        }
+    }
+
+    private fun newer() = notesWanted.tryReceive().isSuccess.also { if (it) notesWanted.trySend(Unit) }
+
+    private suspend fun give(item: Item, alert: Boolean = false) {
+        try {
+            client.sendItem(item, alert)
+        } catch (e: WatchRefused) {
+            Log.w(GattLink.TAG, "${item.kind} of ${item.bytes.size}: ${e.message}")
+        }
+    }
+
+    fun notesChanged() {
+        notesWanted.trySend(Unit)
+    }
+
     private suspend fun styles() {
         for (id in Hub.state.value.faces.map { it.id }) work.withLock {
             if (Hub.state.value.faces.none { it.id == id }) return@withLock
@@ -168,6 +250,7 @@ class Session private constructor(private val context: Context, private val scop
 
     fun languageChanged() {
         wordsWanted.trySend(Unit)
+        notesWanted.trySend(Unit)
     }
 
     suspend fun syncAll() {
@@ -177,6 +260,7 @@ class Session private constructor(private val context: Context, private val scop
         }
         wordsWanted.trySend(Unit)
         callsWanted.trySend(Unit)
+        notesWanted.trySend(Unit)
     }
 
     suspend fun use(id: String) = work.withLock {

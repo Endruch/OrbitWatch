@@ -75,6 +75,8 @@ fun Main() {
                 }
                 page == "pair" -> PairPage(back)
                 page == "calls" -> CallsPage(s, back)
+                page == "notes" -> NotesPage(s, back, open)
+                page == "phrases" -> PhrasesPage(s, back)
                 page == "device" -> DevicePage(s, back)
                 page == "settings" -> SettingsPage(back) { open("language") }
                 page == "language" -> LanguagePage(back)
