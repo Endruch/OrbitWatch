@@ -305,7 +305,7 @@ end
 local function nothing(v, s, y)
   orbit(205, 230, 90, 48, 0x4A5162)
   around(v, 205, 230, 90, BLUE, 9)
-  if y then put("body", s, 205, y, DIM, "center", 320) else put("body", s, 205, 230, INK, "center", 160) end
+  if y then put("body", s, 205, y, DIM, "center", 320) else put("body", s, 205, 230, INK, "center", 138) end
 end
 
 local function fresh(v)
