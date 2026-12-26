@@ -321,7 +321,7 @@ class WatchClientTest {
             assertTrue(w.client.sendWords(other))
             assertFalse(w.client.sendWords(other))
             assertFalse(watch().client.sendWords(other))
-            assertTrue(watch(lose = 6).client.sendWords(english))
+            assertTrue(watch(lose = 15).client.sendWords(english))
             try {
                 w.client.sendWords(Words.of("lang=zz\nnothing=1\n".toByteArray()))
                 fail()

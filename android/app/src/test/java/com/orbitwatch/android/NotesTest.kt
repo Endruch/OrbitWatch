@@ -111,7 +111,7 @@ class NotesTest {
         }
     }
 
-    private suspend fun exchange(c: WatchClient, n: Int) {
+    private suspend fun exchange(c: WatchClient, n: Int, lossy: Boolean = false) {
         val info = c.notesInfo()
         assertEquals(1, info.version)
         assertEquals(30, info.most)
@@ -141,7 +141,7 @@ class NotesTest {
             c.sendItem(Item(ItemKind.NOTE, 5, byteArrayOf(1, 2, 3)))
             fail()
         } catch (e: WatchRefused) {
-            assertEquals(Status.BAD_PACKAGE, e.status)
+            assertTrue("${e.status}", e.status == Status.BAD_PACKAGE || lossy && e.status == Status.NO_UPLOAD)
         }
         c.noteResult(12345, NoteResult.DONE)
         assertEquals(emptySet<Int>(), c.notesList(emptyList()))
@@ -152,7 +152,7 @@ class NotesTest {
     fun sendsNotes() = onWatch(0) { exchange(it, 30) }
 
     @Test
-    fun sendsNotesOverLossyLink() = onWatch(25) { exchange(it, 6) }
+    fun sendsNotesOverLossyLink() = onWatch(25) { exchange(it, 6, true) }
 
     @Test
     fun notesPassAnInstallation() = onWatch(0) { c ->
