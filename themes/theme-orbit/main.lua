@@ -482,7 +482,7 @@ function callset(w, v)
   switch(130, word("call_log"), v.log, "log")
   switch(194, word("calling"), v.dial, "dial")
   rule(226)
-  switch(258, word("cover_reject"), v.cover, "cover")
+  switch(258, word("cover_silence"), v.cover, "cover")
   switch(322, word("call_reply"), v.reply, "reply")
   handset(205, 410, 0.8, ACTION)
 end

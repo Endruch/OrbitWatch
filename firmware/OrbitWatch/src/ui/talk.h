@@ -40,17 +40,19 @@ static void tap_talk(int x, int y) {
 
 static void talk_watch() {
   static uint32_t id, shown;
+  static View from;
   static bool dark;
   talk_poll();
   const bool was = dark;
   dark = screen == ASLEEP || screen == AMBIENT;
   if (!talking()) {
     id = 0, talk_changed = false;
-    if (view == W_TALK) drag_cancel(), go(calls_seen() == CALLS_LIST ? W_CALLS : HOME);
+    if (view == W_TALK) drag_cancel(), go(from == W_CALLS && calls_seen() != CALLS_LIST ? HOME : from);
     return;
   }
   const bool woke = was && !dark && view == HOME;
   if (!dark && screen != FADING && !pairing_shown() && (id != talk.id || woke)) {
+    if (id != talk.id) from = view == W_CALL || view == W_CALLS || (view == W_TALK && from == W_CALLS) ? W_CALLS : HOME;
     id = talk.id;
     if (view != W_TALK) drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), go(W_TALK);
   }

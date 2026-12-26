@@ -111,6 +111,7 @@ class Session private constructor(private val context: Context, private val scop
             is WatchEvent.TimeAsk -> timeWanted.trySend(Unit)
             is WatchEvent.Note -> scope.launch { quietly("a button") { client.noteResult(e.request.request, Notes.answer(context, e.request)) } }
             is WatchEvent.Reject -> scope.launch { quietly("reject") { reject(e.request) } }
+            is WatchEvent.Ringing -> scope.launch { quietly("a ringing call") { client.rejectResult(e.request.id, ringer.act(e.request)) } }
             is WatchEvent.Hangup -> scope.launch { quietly("hang up") { client.hangupResult(e.request.id, Talks.hangUp(context, e.request)) } }
             is WatchEvent.CoverNow -> Hub.update { it.copy(cover = e.cover) }
             is WatchEvent.Dial -> scope.launch { quietly("dial") { client.dialResult(e.request.id, dialer.answer(e.request)) } }

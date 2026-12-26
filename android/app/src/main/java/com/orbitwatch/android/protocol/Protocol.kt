@@ -28,6 +28,7 @@ object Op {
     const val REJECT_RESULT = 0x2B
     const val COVER_NOW = 0x2C
     const val HANGUP = 0x2D
+    const val CALL_DO = 0x2E
     const val TIME = 0x30
     const val TIME_ASK = 0x31
     const val STYLE = 0x40
@@ -109,8 +110,8 @@ data class DialRequest(val id: Long, val number: String)
 
 enum class DialResult { STARTED, OFF, NO_PERMISSION, UNKNOWN, BUSY, FAILED }
 
-data class Cover(val reject: Boolean, val reply: Boolean) {
-    val flags get() = (if (reject) 1 else 0) or (if (reply) 2 else 0)
+data class Cover(val silence: Boolean, val reply: Boolean) {
+    val flags get() = (if (silence) 1 else 0) or (if (reply) 2 else 0)
 
     companion object {
         fun of(flags: Int) = Cover(flags and 1 != 0, flags and 2 != 0)
@@ -118,6 +119,10 @@ data class Cover(val reject: Boolean, val reply: Boolean) {
 }
 
 data class RejectRequest(val id: Long, val call: Int, val reply: Boolean)
+
+enum class RingDo(val code: Int) { ANSWER(1), SILENCE(2) }
+
+data class RingRequest(val id: Long, val call: Int, val what: RingDo)
 
 data class HangupRequest(val id: Long, val call: Int)
 

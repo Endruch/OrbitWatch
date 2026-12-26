@@ -90,6 +90,7 @@ characteristics. The code: `link/calls.h`. Status 2 to op 0x20 means the firmwar
 | 0x2B | REJECT_RESULT | phone | id u32, result u8 | status 11: no such request |
 | 0x2C | COVER_NOW | **watch** | the switches u8 | none |
 | 0x2D | HANGUP | **watch** | id u32, call u32 | none: the phone sends the command 0x27 |
+| 0x2E | CALL_DO | **watch** | id u32, call u32, what u8 (1 answer, 2 silence) | none: the phone sends the command 0x2B |
 
 The flags of CALLS_INFO are the watch's settings: 1 the log on the right swipe is on; 2 calling is on. Send the log whatever they are.
 
@@ -130,9 +131,10 @@ phone did start the call, the watch shows it. The watch never repeats a request;
 channel the shown log came from: a log sent by the USB never makes the phone dial. By Bluetooth it goes only over the encrypted link to
 the paired device.
 
-**The call dialled from the watch.** The code: `link/talk.h`, `ui/talk.h`. Status 2 to op 0x26 means the firmware knows nothing of it.
+**The call dialled or answered from the watch.** The code: `link/talk.h`, `ui/talk.h`. Status 2 to op 0x26 means the firmware knows nothing of it.
 
-- TALK at each change of the call that a DIAL has started, and after each connection while it goes on. The call's number is the id of that DIAL.
+- TALK at each change of the call that a DIAL has started, or of an incoming one once it is answered (on the watch or on the phone), and after each connection while it
+  goes on. The call's number is the id of that DIAL, or the number RING gave it.
 - State: 0 over, for any reason; 1 dialling, the other side has not picked up; 2 talking, with the seconds since the answer: the watch counts on by itself;
   3 it goes on, but the phone cannot tell whether it was answered: no time is shown then. Never send 2 without knowing it.
 - HANGUP: someone pressed the red button. The phone ends the call named and no other. The same id again gets the same result and nothing is done twice.
@@ -141,20 +143,22 @@ the paired device.
 The watch waits 5 s for a result, then shows a failure; another press asks again with a new id. After the end the same call is not shown again. Without the link the
 screen closes, and the next TALK opens it again.
 
-**An incoming call, and rejecting it with the palm.** The code: `link/ring.h`, `ui/ring.h`. Status 2 to op 0x25 means the firmware knows nothing of it.
+**An incoming call.** The code: `link/ring.h`, `ui/ring.h`. Status 2 to op 0x25 means the firmware knows nothing of it.
 
-The switches live on the watch: 1 a palm over the ringing watch rejects the call; 2 the caller is sent a message. The phone reads them after each
+The switches live on the watch: 1 a palm over the ringing watch silences the call; 2 there is a button to reject it with a message. The phone reads them after each
 connection with an empty COVER and changes them with one byte; the watch tells of any change with COVER_NOW. The words of the message are only on the phone.
 
 - RING with flag 1 when a call starts to ring, with flag 2 as well if the phone's Do Not Disturb holds this call back (the watch then does not vibrate). The call's
   number is made up by the phone, new for each call. The same RING again with the name or the number, once they are known, only changes the words.
 - RING with flags 0 and the call when it stops ringing for any reason: answered, rejected, missed.
-- With switch 1 off the watch answers 0 to RING and shows nothing.
-- A palm: the watch notifies REJECT. The phone rejects only the call named, only while it still rings, and never ends one that is being talked on. The same id again gets the
+- The buttons: reject and message notify REJECT (reply 0 or 1), answer notifies CALL_DO 1. The message has no button for a hidden number.
+- A palm notifies CALL_DO 2: the phone stops its ringtone for this call only and the call goes on; the watch stops vibrating and goes dark. The result is only logged.
+  With switch 1 off a palm just darkens the watch.
+- The phone answers or rejects only the call named, only while it still rings, and never ends one that is being talked on. The same id again gets the
   same result and nothing is done twice.
-- Results: 0 rejected; 1 it does not ring any more; 2 no permission; 3 another error; 4 the message was not sent (after 0, for the same id, once it is known).
+- Results: 0 done; 1 it does not ring any more; 2 no permission; 3 another error; 4 the message was not sent (after 0, for the same id, once it is known).
 
-The watch waits 5 s for a result, then shows a failure; while the call rings, another palm asks again with a new id. A palm in the first 0.6 s of a call is not
+The watch waits 5 s for a result, then shows a failure; while the call rings, another press asks again with a new id. A palm in the first 0.6 s of a call is not
 taken. Without the link the call is off the watch's screen at once, and after 2 min in any case.
 
 To try it without a phone: `orbit.py --usb calls tools/calls.json --answer busy` sends a log and answers in the phone's place.

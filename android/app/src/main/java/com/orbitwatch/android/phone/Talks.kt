@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.InCallService
 import android.telecom.TelecomManager
+import android.telecom.VideoProfile
 import android.telephony.TelephonyManager
 import android.util.Log
 import com.orbitwatch.android.Hub
@@ -23,13 +24,13 @@ object Talks {
     private const val START_WAIT = 30_000L
     val NEEDED = listOf(CALL_PHONE, READ_PHONE_STATE, ANSWER_PHONE_CALLS)
 
-    private data class Placed(val id: Int, val number: String, val at: Long)
+    private data class Subject(val id: Int, val number: String, val at: Long, val incoming: Boolean)
 
     fun allowed(c: Context) = NEEDED.all { c.checkSelfPermission(it) == PERMISSION_GRANTED }
 
     @Volatile var now: Talking? = null
         private set
-    private var placed: Placed? = null
+    private var subject: Subject? = null
     private var call: Call? = null
     private val answered = object : LinkedHashMap<Long, RejectResult>() {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<Long, RejectResult>) = size > 64
@@ -52,18 +53,28 @@ object Talks {
         call?.unregisterCallback(changes)
         call = null
         set(null)
-        placed = Placed(id.toInt(), number, SystemClock.elapsedRealtime())
+        subject = Subject(id.toInt(), number, SystemClock.elapsedRealtime(), false)
+    }
+
+    @Synchronized
+    fun ringing(r: Ringing) {
+        if (now != null) return
+        subject = Subject(r.id, r.number, SystemClock.elapsedRealtime(), true)
+        call?.let { follow(it) }
     }
 
     @Synchronized
     fun failed() {
-        placed = null
+        subject = null
     }
 
     @Synchronized
     fun added(c: Call) {
-        val p = placed ?: return
-        if (call != null || SystemClock.elapsedRealtime() - p.at > START_WAIT || c.details.callDirection != Call.Details.DIRECTION_OUTGOING) return
+        if (call != null) return
+        if (c.details.callDirection != Call.Details.DIRECTION_INCOMING) {
+            val p = subject ?: return
+            if (p.incoming || SystemClock.elapsedRealtime() - p.at > START_WAIT) return
+        }
         call = c
         c.registerCallback(changes)
         follow(c)
@@ -71,13 +82,13 @@ object Talks {
 
     @Synchronized
     private fun follow(c: Call) {
-        val p = placed ?: return
         if (c !== call) return
+        if (c.details.state == Call.STATE_DISCONNECTED) return removed(c)
+        val p = subject ?: return
         when (c.details.state) {
-            Call.STATE_DISCONNECTED -> removed(c)
             Call.STATE_ACTIVE, Call.STATE_HOLDING -> set(Talking(p.id, p.number, TalkState.TALKING, c.details.connectTimeMillis))
-            Call.STATE_DISCONNECTING -> Unit
-            else -> set(Talking(p.id, p.number, TalkState.DIALING, 0))
+            Call.STATE_DISCONNECTING, Call.STATE_RINGING -> Unit
+            else -> if (!p.incoming) set(Talking(p.id, p.number, TalkState.DIALING, 0))
         }
     }
 
@@ -86,22 +97,42 @@ object Talks {
         if (c !== call) return
         c.unregisterCallback(changes)
         call = null
-        placed = null
+        subject = null
         set(null)
     }
 
     @Synchronized
-    fun phoneChanged(c: Context) {
-        val p = placed ?: return
+    fun phoneChanged(c: Context, offhook: Boolean) {
+        val p = subject ?: return
         if (call != null || c.checkSelfPermission(READ_PHONE_STATE) != PERMISSION_GRANTED) return
-        val busy = c.getSystemService(TelecomManager::class.java).isInCall
+        val busy = c.getSystemService(TelecomManager::class.java).isInCall && (offhook || !p.incoming)
         when {
-            busy && (now != null || SystemClock.elapsedRealtime() - p.at < START_WAIT) -> set(Talking(p.id, p.number, TalkState.UNKNOWN, 0))
-            !busy && now != null -> {
-                placed = null
+            busy && (now != null || p.incoming || SystemClock.elapsedRealtime() - p.at < START_WAIT) -> set(Talking(p.id, p.number, TalkState.UNKNOWN, 0))
+            !busy && (now != null || (p.incoming && !c.getSystemService(TelecomManager::class.java).isInCall)) -> {
+                subject = null
                 set(null)
             }
         }
+    }
+
+    @Synchronized
+    fun answer(c: Context, r: Ringing): RejectResult = try {
+        val own = call?.takeIf { it.details.state == Call.STATE_RINGING && subject?.id == r.id }
+        if (own != null) {
+            own.answer(VideoProfile.STATE_AUDIO_ONLY)
+            RejectResult.DONE
+        } else if (c.checkSelfPermission(ANSWER_PHONE_CALLS) != PERMISSION_GRANTED) RejectResult.NO_PERMISSION
+        else {
+            @Suppress("DEPRECATION")
+            c.getSystemService(TelecomManager::class.java).acceptRingingCall()
+            RejectResult.DONE
+        }
+    } catch (e: SecurityException) {
+        Log.w(TAG, "answering was refused", e)
+        RejectResult.NO_PERMISSION
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "the call was not answered", e)
+        RejectResult.FAILED
     }
 
     @Synchronized

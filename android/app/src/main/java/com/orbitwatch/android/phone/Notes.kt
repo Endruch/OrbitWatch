@@ -77,6 +77,12 @@ object Notes {
 
     val live get() = listener != null
 
+    fun silence(on: Boolean): Boolean {
+        val l = listener ?: return false
+        l.requestListenerHints(if (on) NotificationListenerService.HINT_HOST_DISABLE_CALL_EFFECTS else 0)
+        return true
+    }
+
     fun component(c: Context) = ComponentName(c, NoteListener::class.java)
 
     fun allowed(c: Context) = c.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(component(c))

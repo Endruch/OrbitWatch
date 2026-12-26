@@ -86,11 +86,17 @@ static Bytes ringing(uint32_t call, std::string num, std::string name, int flags
 }
 static Bytes over(uint32_t call) { Bytes b = u32(call); b.insert(b.begin(), 0); return b; }
 static uint32_t refused(uint32_t call, int reply) { return sent.size() == 1 && sent[0].size() == 11 && sent[0][0] == OP_REJECT && get32(&sent[0][6]) == call && sent[0][10] == reply ? get32(&sent[0][2]) : 0; }
+static Bytes talks(uint32_t call, int state, uint32_t secs, std::string num, std::string name) {
+  Bytes b = u32(call, u32(secs)); b.insert(b.begin(), state);
+  for (auto &s : {num, name}) b.push_back(s.size()), b.insert(b.end(), s.begin(), s.end());
+  return b;
+}
+static uint32_t did(uint32_t call, int what) { return sent.size() == 1 && sent[0].size() == 11 && sent[0][0] == OP_CALL_DO && get32(&sent[0][6]) == call && sent[0][10] == what ? get32(&sent[0][2]) : 0; }
 static void rings() {
   const std::string mama = "\u041C\u0430\u043C\u0430";
   set.cover = false, set.reply = true, set.palm = true, set.aod = false, face_now(), wake(), run(400), sent.clear();
   CK(FACE && ask(CH_BLE, OP_COVER) == 0 && out_n == 4 && ans[3] == 2);
-  CK(ask(CH_BLE, OP_RING, ringing(1, "+1555", mama)) == 0 && !incoming.on); run(200); CK(!ring_shown);
+  CK(ask(CH_BLE, OP_RING, ringing(1, "+1555", mama)) == 0 && incoming.on); run(200); CK(ring_shown); ask(CH_BLE, OP_RING, over(1)), run(200); CK(!ring_shown);
   CK(ask(CH_BLE, OP_COVER, {4}) == ST_BAD_REQUEST && ask(CH_BLE, OP_COVER, {1, 1}) == ST_BAD_REQUEST);
   CK(ask(CH_BLE, OP_COVER, {3}) == 0 && ans[3] == 3 && ask(CH_BLE, OP_COVER) == 0 && ans[3] == 3); run(50); CK(set.cover && set.reply && Preferences::kept["cover"]);
   CK(sent.size() == 1 && sent[0] == (Bytes{OP_COVER_NOW, 0, 3}));
@@ -103,33 +109,48 @@ static void rings() {
   palm(600); CK(screen == ASLEEP); sent.clear();
   CK(ask(CH_BLE, OP_RING, ringing(5, "", "")) == 0); run(100); CK(ring_shown && screen != ASLEEP); palm(); CK(sent.empty() && incoming.on);
   CK(ask(CH_BLE, OP_RING, good) == 0); { const int was = edges; run(3000); CK(edges > was); } CK(screen == AWAKE); shot("ring"); outside("ring");
-  tap(205, 430); CK(ring_shown == false && incoming.on && screen == AWAKE); { const int was = edges; run(4000); CK(edges == was); }
-  palm(); uint32_t r = refused(5, 1); CK(r && incoming.state == DIAL_WAIT); palm(); CK(sent.size() == 1);
-  CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r + 1, {0})) == ST_NOT_FOUND && ask(CH_USB, OP_REJECT_RESULT, u32(r, {0})) == ST_NOT_FOUND && ask(CH_BLE, OP_REJECT_RESULT, u32(r)) == ST_BAD_REQUEST);
-  CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r, {0})) == 0 && !incoming.on); run(100); CK(ask(CH_BLE, OP_RING, good) == 0 && !incoming.on && ask(CH_BLE, OP_RING, over(5)) == 0);
+  tap(205, 335); CK(ring_shown && sent.empty());
+  tap(205, 250); CK(ring_shown == false && incoming.on && screen == AWAKE); { const int was = edges; run(4000); CK(edges == was); }
+  ask(CH_BLE, OP_RING, over(5)), run(900); palm(600); CK(screen == ASLEEP);
 
-  wake(), run(600), sent.clear(); CK(screen == AWAKE && ask(CH_BLE, OP_RING, ringing(6, "+15550100", "John Smith")) == 0); run(1000); CK(ring_shown);
-  palm(); r = refused(6, 1); shot("ring_wait"); CK(r && ask(CH_BLE, OP_REJECT_RESULT, u32(r, {0})) == 0); run(900); CK(!ring_shown && screen == ASLEEP);
+  wake(), run(600), sent.clear(); CK(ask(CH_BLE, OP_RING, ringing(6, "+15550100", "John Smith")) == 0); run(1000); CK(ring_shown); shot("ring_name"); outside("ring_name");
+  tap(RING_NO_X, RING_Y); uint32_t r = refused(6, 0); CK(r && incoming.state == DIAL_WAIT); shot("ring_wait"); tap(RING_YES_X, RING_Y), tap(RING_NO_X, RING_Y); CK(sent.size() == 1);
+  CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r + 1, {0})) == ST_NOT_FOUND && ask(CH_USB, OP_REJECT_RESULT, u32(r, {0})) == ST_NOT_FOUND && ask(CH_BLE, OP_REJECT_RESULT, u32(r)) == ST_BAD_REQUEST);
+  CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r, {0})) == 0 && !incoming.on); run(900); CK(!ring_shown && screen == AWAKE); CK(ask(CH_BLE, OP_RING, ringing(6, "+15550100", "John Smith")) == 0 && !incoming.on && ask(CH_BLE, OP_RING, over(6)) == 0);
+
+  palm(600), sent.clear(); ask(CH_BLE, OP_RING, ringing(12, "+15550100", "John Smith")), run(1000); tap(205, RING_Y); r = refused(12, 1); CK(r && ask(CH_BLE, OP_REJECT_RESULT, u32(r, {0})) == 0); run(900); CK(!ring_shown && screen == ASLEEP);
   CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r, {REJECT_UNSENT})) == 0); run(900); CK(ring_shown && screen == AWAKE); shot("ring_unsent"); outside("ring_unsent"); run(4000); CK(!ring_shown && screen == ASLEEP);
 
-  sent.clear(); ask(CH_BLE, OP_RING, ringing(7, "+15550100", "")), run(1000); set.reply = false, run(50), sent.clear(); palm(); r = refused(7, 0); CK(r); set.reply = true, run(50);
-  for (int why : {2, 3, 9}) { CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r, {(uint8_t)why})) == 0 && incoming.on && incoming.state == DIAL_FAILED && incoming.why == min(why, 3)); run(50); CK(ring_shown && *ring_word()); if (why == 2) shot("ring_failed"), outside("ring_failed"); sent.clear(), palm(), r = refused(7, 1); CK(r); }
+  sent.clear(); ask(CH_BLE, OP_RING, ringing(13, "+15550100", "")), run(1000); set.reply = false, redraw = true, run(50), sent.clear(); shot("ring_no_words"); tap(205, RING_Y); CK(sent.empty() && ring_shown); set.reply = true, run(50), sent.clear();
+  ask(CH_BLE, OP_RING, over(13)), run(900); ask(CH_BLE, OP_RING, ringing(14, "", "")), run(1000), sent.clear(); shot("ring_private"); tap(205, RING_Y); CK(sent.empty()); ask(CH_BLE, OP_RING, over(14)), run(900); CK(screen == ASLEEP);
+
+  ask(CH_BLE, OP_RING, ringing(7, "+15550100", "")), run(1000), sent.clear(); tap(RING_NO_X, RING_Y); r = refused(7, 0); CK(r);
+  for (int why : {2, 3, 9}) { CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r, {(uint8_t)why})) == 0 && incoming.on && incoming.state == DIAL_FAILED && incoming.why == min(why, 3)); run(50); CK(ring_shown && *ring_word()); if (why == 2) shot("ring_failed"), outside("ring_failed"); sent.clear(), tap(RING_NO_X, RING_Y), r = refused(7, 0); CK(r); }
   run(5200); CK(incoming.state == DIAL_FAILED && incoming.why == DIAL_SILENT && ring_shown);
   ask(CH_BLE, OP_RING, over(8)), run(50); CK(incoming.on); ask(CH_BLE, OP_RING, over(7)), run(900); CK(!incoming.on && !ring_shown && screen == ASLEEP);
+
+  for (int late = 0; late < 2; late++) {
+    const uint32_t id = 120 + late;
+    ask(CH_BLE, OP_RING, ringing(id, "+15550100", "")), run(1000), sent.clear(); tap(RING_YES_X, RING_Y); r = did(id, DO_ANSWER); CK(r && incoming.state == DIAL_WAIT);
+    if (late) { CK(ask(CH_BLE, OP_RING, over(id)) == 0); run(100); }
+    CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r, {0})) == 0 && !incoming.on); run(300); CK(!ring_shown && screen == AWAKE);
+    CK(ask(CH_BLE, OP_TALK, talks(id, 2, 1, "+15550100", "")) == 0); run(300); CK(view == W_TALK); CK(ask(CH_BLE, OP_TALK, over(id)) == 0); run(900); CK(view == HOME);
+    palm(600); CK(screen == ASLEEP);
+  }
+
+  ask(CH_BLE, OP_RING, ringing(15, "+1555", mama)), run(1000), sent.clear(); palm(); r = did(15, DO_SILENCE); CK(r && incoming.on && incoming.quiet); { const int was = edges; run(4000); CK(edges == was); } CK(!ring_shown && screen == ASLEEP);
+  CK(ask(CH_BLE, OP_REJECT_RESULT, u32(r, {0})) == 0 && incoming.on && incoming.state == DIAL_IDLE); ask(CH_BLE, OP_RING, ringing(15, "+1555", mama)), run(100); CK(incoming.quiet && !ring_shown); ask(CH_BLE, OP_RING, over(15)), run(50); CK(!incoming.on);
+
   wake(), run(600), sent.clear();
   ask(CH_BLE, OP_RING, ringing(9, "+1555", mama, 3)); { const int was = edges; run(3000); CK(edges == was && ring_shown); } drag_(60, 250, 330, 250, 200, 0); CK(view == HOME && side == 0 && ring_shown);
   air_up = false, run(50); CK(!incoming.on && !ring_shown && screen == AWAKE); air_up = true, run(50);
-  ask(CH_BLE, OP_RING, ringing(10, "+1555", mama)), run(1000); air_takes = false, palm(), air_takes = true; CK(incoming.why == DIAL_NO_LINK && incoming.state == DIAL_FAILED); run(121000); CK(!incoming.on);
-  wake(), run(600), set.palm = false, sent.clear(); palm(500); CK(screen == AWAKE && sent.empty()); ask(CH_BLE, OP_RING, ringing(11, "+1555", mama)), run(1000), palm(); r = refused(11, 1); ask(CH_BLE, OP_REJECT_RESULT, u32(r, {1})), run(900); CK(r && !ring_shown && screen == AWAKE); set.palm = true;
-  for (const char *t : {"Cover to reject", "Reply message"}) CK(text_w(f_tile, t) <= RW - 22 - 92);
+  ask(CH_BLE, OP_RING, ringing(10, "+1555", mama)), run(1000); air_takes = false, tap(RING_NO_X, RING_Y), air_takes = true; CK(incoming.why == DIAL_NO_LINK && incoming.state == DIAL_FAILED); run(121000); CK(!incoming.on);
+  wake(), run(600), set.palm = false, sent.clear(); palm(500); CK(screen == AWAKE && sent.empty()); ask(CH_BLE, OP_RING, ringing(11, "+1555", mama)), run(1000), palm(); r = did(11, DO_SILENCE); run(900); CK(r && !ring_shown && screen == AWAKE); ask(CH_BLE, OP_RING, over(11)); set.palm = true;
+  set.cover = false; ask(CH_BLE, OP_RING, ringing(16, "+1555", mama)), run(1000), sent.clear(); CK(ring_shown); palm(500); CK(sent.empty() && incoming.on && !ring_shown); ask(CH_BLE, OP_RING, over(16)), run(50); set.cover = true, wake(), run(600);
+  for (const char *t : {"Cover to silence", "Message button"}) CK(text_w(f_tile, t) <= RW - 22 - 92);
   set.cover = false, run(50), face_now(), sent.clear();
 }
 static void row(int i) { tap(205, CALL_Y + i * CALL_STEP); }
-static Bytes talks(uint32_t call, int state, uint32_t secs, std::string num, std::string name) {
-  Bytes b = u32(call, u32(secs)); b.insert(b.begin(), state);
-  for (auto &s : {num, name}) b.push_back(s.size()), b.insert(b.end(), s.begin(), s.end());
-  return b;
-}
 static uint32_t hung(uint32_t call) { return sent.size() == 1 && sent[0].size() == 10 && sent[0][0] == OP_HANGUP && get32(&sent[0][6]) == call ? get32(&sent[0][2]) : 0; }
 static void talked() {
   const std::string mama = "\u041C\u0430\u043C\u0430";
@@ -147,12 +168,13 @@ static void talked() {
   CK(ask(CH_BLE, OP_HANGUP_RESULT, u32(r + 1, {0})) == ST_NOT_FOUND && ask(CH_USB, OP_HANGUP_RESULT, u32(r, {0})) == ST_NOT_FOUND && ask(CH_BLE, OP_HANGUP_RESULT, u32(r)) == ST_BAD_REQUEST);
   CK(ask(CH_BLE, OP_HANGUP_RESULT, u32(r, {2})) == 0 && talking() && *talk_word()); run(50); shot("talk_failed"); outside("talk_failed");
   sent.clear(), tap(205, TALK_END_Y); r = hung(21); run(5200); CK(r && talk.end == DIAL_FAILED && talk.why == DIAL_SILENT);
-  sent.clear(), tap(205, TALK_END_Y); r = hung(21); CK(r && ask(CH_BLE, OP_HANGUP_RESULT, u32(r, {0})) == 0 && !talking()); run(100); CK(view == W_CALLS);
+  sent.clear(), tap(205, TALK_END_Y); r = hung(21); CK(r && ask(CH_BLE, OP_HANGUP_RESULT, u32(r, {0})) == 0 && !talking()); run(100); CK(view == HOME);
   CK(ask(CH_BLE, OP_TALK, talks(21, TALK_ON, 9, "+1555", mama)) == 0 && !talking() && ask(CH_BLE, OP_TALK, over(21)) == 0);
   CK(ask(CH_BLE, OP_TALK, talks(22, TALK_BLIND, 0, "+1555", "")) == 0); run(100); CK(view == W_TALK); shot("talk_blind"); talk_clock(s, sizeof s); CK(!*s);
   air_up = false, run(50); CK(!talking() && view != W_TALK); air_up = true, run(50);
   CK(ask(CH_BLE, OP_TALK, talks(22, TALK_ON, 61, "+1555", "")) == 0); run(100); CK(talking() && view == W_TALK); talk_clock(s, sizeof s); CK(!strcmp(s, "1:01"));
-  CK(ask(CH_BLE, OP_TALK, over(20)) == 0 && talking() && ask(CH_BLE, OP_TALK, over(22)) == 0 && !talking()); run(100); CK(view == W_CALLS);
+  CK(ask(CH_BLE, OP_TALK, over(20)) == 0 && talking() && ask(CH_BLE, OP_TALK, over(22)) == 0 && !talking()); run(100); CK(view == HOME);
+  go(W_CALLS), run(50); CK(ask(CH_BLE, OP_TALK, talks(24, TALK_DIALING, 0, "+1555", "")) == 0); run(100); CK(view == W_TALK); CK(ask(CH_BLE, OP_TALK, over(24)) == 0); run(100); CK(view == (calls_seen() == CALLS_LIST ? W_CALLS : HOME)); face_now();
   palm(600); CK(screen == ASLEEP); CK(ask(CH_BLE, OP_TALK, talks(23, TALK_DIALING, 0, "+1555", mama)) == 0); run(600); CK(screen == ASLEEP); CK(ask(CH_BLE, OP_TALK, over(23)) == 0); run(50);
   wake(), run(600); CK(FACE); sent.clear();
 }
@@ -175,7 +197,7 @@ static void utf8() {
 static void frames() {
   phone_forgotten(), run(50); air_up = false, run(50), air_up = true;
   CK(ask(CH_BLE, OP_CALLS_INFO) == 0 && out_n == 13 && ans[3] == CALLS_V && ans[4] == 3 && get32(ans + 5) == 0 && ans[9] == 0 && ans[10] == 50);
-  CK(ask(CH_BLE, 0x2E) == ST_BAD_OP && ask(CH_BLE, OP_DIAL) == ST_BAD_OP);
+  CK(ask(CH_BLE, 0x2F) == ST_BAD_OP && ask(CH_BLE, OP_DIAL) == ST_BAD_OP);
   CK(ask(CH_BLE, OP_CALLS_PUT, put_(0, entry(1, 1, "1", ""))) == ST_NO_UPLOAD && ask(CH_BLE, OP_CALLS_END, u32(7)) == ST_NO_UPLOAD);
   CK(ask(CH_BLE, OP_CALLS_BEGIN) == ST_BAD_REQUEST && ask(CH_BLE, OP_CALLS_BEGIN, u32(0, {1})) == ST_BAD_REQUEST && ask(CH_BLE, OP_CALLS_BEGIN, u32(7, {1, 1})) == ST_BAD_REQUEST);
   CK(ask(CH_BLE, OP_CALLS_BEGIN, u32(7, {51})) == ST_TOO_BIG);

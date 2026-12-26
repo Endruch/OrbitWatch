@@ -91,8 +91,8 @@
     <string name="call_log">Call log on the watch</string>
     <string name="contact_names">Contact names</string>
     <string name="dial_from_watch">Calling from the watch</string>
-    <string name="cover_reject">Cover to reject</string>
-    <string name="call_reply">Reply message</string>
+    <string name="cover_silence">Cover the watch to silence a call</string>
+    <string name="call_reply">Message button</string>
     <string name="call_reply_text">Message</string>
     <string name="call_reply_default" translatable="false">I\'ll call you back as soon as I can</string>
     <string name="default_text">Default</string>

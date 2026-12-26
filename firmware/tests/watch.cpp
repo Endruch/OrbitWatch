@@ -13,7 +13,7 @@ int main(int c, char **v) {
     if (n < 0) {
       if (ch >= '0' && ch <= '9' && dial_ask(calls_now->c[ch - '0'].num))
         for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));
-      if (ch == 'r' && ring_reject())
+      if ((ch == 'r' && ring_ask(DO_REJECT, set.reply)) || (ch == 'a' && ring_ask(DO_ANSWER)))
         for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));
       if (ch == 'h' && talk_hangup())
         for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));

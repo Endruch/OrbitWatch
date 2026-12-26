@@ -21,6 +21,8 @@ import android.util.Log
 import com.orbitwatch.android.Hub
 import com.orbitwatch.android.protocol.RejectRequest
 import com.orbitwatch.android.protocol.RejectResult
+import com.orbitwatch.android.protocol.RingDo
+import com.orbitwatch.android.protocol.RingRequest
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
@@ -53,7 +55,7 @@ class Ringer(private val context: Context) : BroadcastReceiver() {
 
     override fun onReceive(c: Context, i: Intent) {
         if (i.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
-        Talks.phoneChanged(context)
+        Talks.phoneChanged(context, i.getStringExtra(TelephonyManager.EXTRA_STATE) == TelephonyManager.EXTRA_STATE_OFFHOOK)
         val line = i.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
         val before = now
         now = if (i.getStringExtra(TelephonyManager.EXTRA_STATE) == TelephonyManager.EXTRA_STATE_RINGING) {
@@ -62,6 +64,11 @@ class Ringer(private val context: Context) : BroadcastReceiver() {
             if (before != null && before.line == line) before.copy(number = number ?: before.number)
             else Ringing(Random.nextInt(1, Int.MAX_VALUE), line, number.orEmpty(), quiet(number.orEmpty()))
         } else if (before != null && before.line != line && SubscriptionManager.isValidSubscriptionId(line)) before else null
+        now?.let { Talks.ringing(it) }
+        if (hushed && now?.id != before?.id) {
+            hushed = false
+            Notes.silence(false)
+        }
         if (now != before) Hub.session?.ringChanged()
     }
 
@@ -73,6 +80,21 @@ class Ringer(private val context: Context) : BroadcastReceiver() {
         } catch (_: SecurityException) {
             true
         }
+    }
+
+    private var hushed = false
+
+    fun act(r: RingRequest): RejectResult = answered.getOrPut(r.id) { if (r.what == RingDo.ANSWER) answer(r.call) else silence(r.call) }
+
+    private fun answer(call: Int): RejectResult {
+        val c = now?.takeIf { it.id == call } ?: return RejectResult.GONE
+        return Talks.answer(context, c)
+    }
+
+    private fun silence(call: Int): RejectResult {
+        if (now?.id != call) return RejectResult.GONE
+        hushed = Notes.silence(true)
+        return if (hushed) RejectResult.DONE else RejectResult.NO_PERMISSION
     }
 
     fun reject(r: RejectRequest): RejectResult = answered.getOrPut(r.id) { end(r.call) }

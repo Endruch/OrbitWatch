@@ -152,10 +152,10 @@ fun CallsPage(s: WatchState, back: () -> Unit) {
         seen++
         val cover = coverWanted
         coverWanted = null
-        if (cover != null && (!cover.reject || Ringer.allowed(c))) Hub.setCover(cover)
+        if (cover != null && (!cover.silence || Ringer.allowed(c))) Hub.setCover(cover)
     }
     fun cover(to: Cover) {
-        val need = (if (to.reject) Ringer.NEEDED else emptyList()) + (if (to.reject && to.reply) listOf(permission.SEND_SMS) else emptyList())
+        val need = (if (to.silence || to.reply) Ringer.NEEDED else emptyList()) + (if (to.reply) listOf(permission.SEND_SMS) else emptyList())
         val lacking = need.filterNot { has(c, it) }
         if (lacking.isEmpty()) return Hub.setCover(to)
         coverWanted = to
@@ -163,9 +163,9 @@ fun CallsPage(s: WatchState, back: () -> Unit) {
     }
     var writing by remember { mutableStateOf(false) }
     val usual = stringResource(R.string.call_reply_default)
-    val cover = s.cover ?: Cover(reject = false, reply = false)
+    val cover = s.cover ?: Cover(silence = false, reply = false)
     val denied = stringResource(R.string.permission_denied)
-    val lacks = (s.calls.log && !log) || (s.calls.names && !names) || (s.calls.dial && !dial) || (cover.reject && (!covers || (cover.reply && !texts)))
+    val lacks = (s.calls.log && !log) || (s.calls.names && !names) || (s.calls.dial && !dial) || (s.cover != null && ((cover.silence && !covers) || (cover.reply && !(covers && texts))))
     Page(stringResource(R.string.calls), back) {
         Scrolling {
             Toggle(stringResource(R.string.call_log), s.calls.log, if (s.calls.log && !log) denied else "") { on ->
@@ -177,8 +177,8 @@ fun CallsPage(s: WatchState, back: () -> Unit) {
             Toggle(stringResource(R.string.dial_from_watch), s.calls.dial, if (s.calls.dial && !dial) denied else "", s.calls.log) { on ->
                 change(on, dial, Talks.NEEDED) { Hub.setCalls(Hub.state.value.calls.copy(dial = on)) }
             }
-            Toggle(stringResource(R.string.cover_reject), cover.reject, if (cover.reject && !covers) denied else "", s.ready && s.cover != null) { cover(cover.copy(reject = it)) }
-            Toggle(stringResource(R.string.call_reply), cover.reply, if (cover.reject && cover.reply && !texts) denied else "", s.ready && cover.reject) { cover(cover.copy(reply = it)) }
+            Toggle(stringResource(R.string.cover_silence), cover.silence, if (cover.silence && !covers) denied else "", s.ready && s.cover != null) { cover(cover.copy(silence = it)) }
+            Toggle(stringResource(R.string.call_reply), cover.reply, if (cover.reply && !(covers && texts)) denied else "", s.ready && s.cover != null) { cover(cover.copy(reply = it)) }
             Entry(stringResource(R.string.call_reply_text), s.reply ?: usual) { writing = true }
             if (s.ready && s.callsSent != null) Entry(stringResource(R.string.calls_on_watch), "${s.callsSent}")
             if (lacks) LinkButton(stringResource(R.string.open_settings)) { openApp(c) }

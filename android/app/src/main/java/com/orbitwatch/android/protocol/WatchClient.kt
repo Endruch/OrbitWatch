@@ -25,6 +25,7 @@ interface FrameLink {
 sealed interface WatchEvent {
     data class Dial(val request: DialRequest) : WatchEvent
     data class Reject(val request: RejectRequest) : WatchEvent
+    data class Ringing(val request: RingRequest) : WatchEvent
     data class Hangup(val request: HangupRequest) : WatchEvent
     data class CoverNow(val cover: Cover) : WatchEvent
     data object TimeAsk : WatchEvent
@@ -62,6 +63,7 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         when {
             op == Op.DIAL -> dial(f)?.let { happened.trySend(WatchEvent.Dial(it)) }
             op == Op.REJECT -> reject(f)?.let { happened.trySend(WatchEvent.Reject(it)) }
+            op == Op.CALL_DO -> ringRequest(f)?.let { happened.trySend(WatchEvent.Ringing(it)) }
             op == Op.HANGUP -> if (f.size == 10) Reader(f, 2).let { happened.trySend(WatchEvent.Hangup(HangupRequest(it.u32(), it.u32().toInt()))) }
             op == Op.COVER_NOW -> if (f.size == 3) happened.trySend(WatchEvent.CoverNow(Cover.of(f[2].toInt())))
             op == Op.TIME_ASK -> happened.trySend(WatchEvent.TimeAsk)
@@ -82,6 +84,15 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         if (f.size != 11) return null
         val r = Reader(f, 2)
         return RejectRequest(r.u32(), r.u32().toInt(), r.u8() != 0)
+    }
+
+    private fun ringRequest(f: ByteArray): RingRequest? {
+        if (f.size != 11) return null
+        val r = Reader(f, 2)
+        val id = r.u32()
+        val call = r.u32().toInt()
+        val code = r.u8()
+        return RingDo.entries.find { it.code == code }?.let { RingRequest(id, call, it) }
     }
 
     private fun noteRequest(f: ByteArray): NoteRequest? {

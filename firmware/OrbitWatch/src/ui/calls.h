@@ -135,7 +135,7 @@ static void draw_calls_set_w() {
   header(tr(L_calls));
   row_toggle(140, tr(L_call_log), set.calls);
   row_toggle(215, tr(L_calling), set.dial);
-  row_toggle(290, tr(L_cover_reject), set.cover);
+  row_toggle(290, tr(L_cover_silence), set.cover);
   row_toggle(365, tr(L_call_reply), set.reply);
 }
 static void tap_calls_set(int, int y) {
