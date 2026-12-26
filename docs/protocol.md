@@ -171,7 +171,7 @@ package like a face: BEGIN with type 2, LIST, USE and REMOVE by its id. FINISH a
 a time (flag 1 in LIST). Removing the worn one, or having none, gives the watch's own colours. It is kept over a restart. Without the last
 two bytes in HELLO the firmware knows no themes. The code: `faces/pack.h` (`theme_read`), `link/theme.h`.
 
-To try it without a phone: `orbit.py install themes/theme-tide`.
+To try it without a phone: `orbit.py install themes/theme-orbit`.
 
 ## Language
 
@@ -246,7 +246,7 @@ The first file is `manifest.json` (up to 1 KB, within the first 4 KB together wi
      "accent": "#3CC8B4", "tint": "#164840", "second": "#FFB86B"}
 
 `off`: what is switched off; `tint`: an accented panel; `second`: the phone app's other accent, the watch does not use it. Green and red (done,
-danger) are not in a theme. The app's own themes are in `themes/`.
+danger) are not in a theme. The app's own theme is in `themes/`.
 
 A picture: `OWI1`, width u16, height u16 (up to 512), kind u8, three zeros; RGB565 pixels, **high byte first**; with kind 1 also one
 byte of opacity per pixel. `orbit.py` makes them from .png by itself.

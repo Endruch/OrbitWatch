@@ -45,7 +45,7 @@ def main():
         ck(w.time_send(), "the time")
         w.ident(orbit.USE, "stopwatch"); w.ident(orbit.REMOVE, "stopwatch"); ck(len(w.faces()) == 3, "an app removed")
         h = w.hello(); ck(h["themes"] == 0 and h["themes_max"] == 16, "no themes")
-        for n in ("tide", "ember"): w.install(*orbit.pack(f"{root}/themes/theme-{n}"))
+        for n in ("tide", "ember"): w.install(*orbit.pack(f"{root}/firmware/tests/themes/theme-{n}"))
         t = lambda: [(x["id"], x["now"]) for x in w.faces() if x["kind"] == 2]
         ck(t() == [("theme-ember", True), ("theme-tide", False)] and w.hello()["themes"] == 2, "themes")
         w.ident(orbit.USE, "theme-tide"); ck(t() == [("theme-ember", False), ("theme-tide", True)], "a theme used")

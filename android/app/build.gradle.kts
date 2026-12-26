@@ -37,7 +37,7 @@ abstract class PackFaces : DefaultTask() {
 }
 
 val packFaces = tasks.register<PackFaces>("packFaces") {
-    sources.from(fileTree(repo.resolve("faces")), fileTree(repo.resolve("apps")), fileTree(repo.resolve("themes")) { exclude("theme-orbit/**") })
+    sources.from(fileTree(repo.resolve("faces")), fileTree(repo.resolve("apps")), fileTree(repo.resolve("themes")))
     packer.set(repo.resolve("tools/orbit.py"))
 }
 

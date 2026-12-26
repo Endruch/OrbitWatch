@@ -2,7 +2,7 @@
 
 The firmware keeps the places of the screens (notifications above the face, apps below, the call log at the left) and the data. The look, the
 positions, the icons and the behaviour of a screen come from the theme. A screen the theme does not draw stays the firmware's own, in the theme's
-colours, so a theme may be colours only (`themes/theme-tide`) or draw everything (`themes/theme-orbit`).
+colours, so a theme may be colours only (`firmware/tests/themes/theme-tide`) or draw everything (`themes/theme-orbit`).
 
 The package is `docs/protocol.md`'s, with `"type": "theme", "engine": 4`:
 

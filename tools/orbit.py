@@ -4,7 +4,7 @@
   orbit.py list                     the watch, its faces and apps
   orbit.py install faces/dial       a package's folder (or an .owp file): installed and shown at once
   orbit.py install apps/stopwatch   an app: installed, it is in the grid of the apps
-  orbit.py install themes/theme-tide  a theme: installed and worn at once
+  orbit.py install themes/theme-orbit  a theme: installed and worn at once
   orbit.py use dial                 another face or theme; an app is opened
   orbit.py remove dial              its file is erased, an app's data too
   orbit.py format                   the flash's place for packages made ready, if something else is in it (it is lost)
@@ -118,7 +118,7 @@ def pack(path):
     if os.path.isdir(path):
         kind = json.load(open(os.path.join(path, "manifest.json"))).get("type")
         first = ["manifest.json", "theme.json" if kind == "theme" else "main.lua"]
-        names = sorted(n for n in os.listdir(path) if not n.startswith(".") and n not in first)
+        names = sorted(n for n in os.listdir(path) if not n.startswith(".") and n not in first and not n.endswith(".owp") and os.path.isfile(os.path.join(path, n)))
         files = []
         for n in first + names:
             full = os.path.join(path, n)

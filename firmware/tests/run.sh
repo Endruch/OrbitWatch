@@ -7,7 +7,7 @@ for f in $W/src/lua/*.c; do
   [ "$O/lua/$n" -nt "$f" ] && [ "$O/lua/$n" -nt $W/src/lua/luaconf.h ] || clang $CF -DLUAI_ASSERT -c "$f" -o "$O/lua/$n" &
   [ "$O/lua2/$n" -nt "$f" ] && [ "$O/lua2/$n" -nt $W/src/lua/luaconf.h ] || clang -Os -w -c "$f" -o "$O/lua2/$n" &
 done; wait
-for f in faces/digital faces/dial faces/orbit faces/afterglow faces/bauhaus faces/fuji faces/matrix faces/redline faces/eclipse faces/blank apps/stopwatch $(cd $R; ls -d themes/*/manifest.json); do f=${f%/manifest.json}; python3 $R/tools/orbit.py pack $R/$f -o $O/pk/$(basename $f).owp >/dev/null || exit 1; done
+for f in faces/digital faces/dial faces/orbit faces/afterglow faces/bauhaus faces/fuji faces/matrix faces/redline faces/eclipse faces/blank apps/stopwatch $(cd $R; ls -d themes/*/manifest.json firmware/tests/themes/*/manifest.json); do f=${f%/manifest.json}; python3 $R/tools/orbit.py pack $R/$f -o $O/pk/$(basename $f).owp >/dev/null || exit 1; done
 for f in t1 t2 t3 broken; do
   mkdir -p $O/pk/$f
   echo "{\"id\": \"$f\", \"name\": \"Test face $f WWW\", \"version\": 1, \"type\": \"face\", \"engine\": 1}" > $O/pk/$f/manifest.json

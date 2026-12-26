@@ -68,10 +68,10 @@ int main(int, char **v) {
   face_now(), sheet_set(apps, LCD_H, true), run(100), shot("theme_apps", false); CK(seen(0x0B1312));
   theme_begin(); CK(worn("theme-tide", 0x3CC8B4));
   CK(put("theme-tide") && !theme_changed);
-  for (const char *n : {"orbit", "ember", "taiga", "peony", "dusk", "mono"}) CK(put((std::string("theme-") + n).c_str()));
-  run(50); CK(worn("theme-mono", 0x8E99A6) && themes_n == 7);
+  for (const char *n : {"orbit", "ember"}) CK(put((std::string("theme-") + n).c_str()));
+  run(50); CK(worn("theme-ember", 0xFF7A45) && themes_n == 3);
   face_ask(OP_USE, "theme-tide"), run(50); CK(worn("theme-tide", 0x3CC8B4));
-  sheet_set(apps, 0, true), go(W_SETTINGS), run(400); face_ask(OP_REMOVE, "theme-tide"), run(100); CK(worn("", 0x4C8DFF) && seen(0x1E3358) && !seen(0x164840) && themes_n == 6);
+  sheet_set(apps, 0, true), go(W_SETTINGS), run(400); face_ask(OP_REMOVE, "theme-tide"), run(100); CK(worn("", 0x4C8DFF) && seen(0x1E3358) && !seen(0x164840) && themes_n == 2);
   face_ask(OP_USE, "theme-orbit"), run(50); CK(worn("theme-orbit", 0x4C8DFF) && !pal[TH_BG] && !pal[TH_SHADE] && theme_has);
   Preferences::bytes["theme"] = "short", theme_begin(); CK(worn("", 0x4C8DFF));
   host_wipe(), printf("themes: %d checks, %d failed\n", checks, fails);
