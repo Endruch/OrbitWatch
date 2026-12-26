@@ -33,6 +33,13 @@ static int app_taps_n;
 static volatile bool app_asked, app_fresh, app_dirty, app_hit;
 static volatile uint32_t app_wake_at, app_calls;
 static char app_called[ID_MAX + 1];
+static Runtime *rt_theme;
+static Surf *surf_front[SURF_N], *surf_tried[SURF_N], *surf_back;
+static ThemeState theme_want;
+static ThemeAct theme_acts[8];
+static int theme_acts_n;
+static volatile uint32_t theme_has, theme_wake_at;
+static volatile bool theme_asked, theme_fresh, theme_drawn;
 static FaceState face_want;
 static volatile bool face_asked;
 static volatile bool face_dirty;
@@ -61,7 +68,7 @@ static void guard_poll() {
   if (guard.crashes && millis() > 60000) guard.crashes = 0;
 }
 
-enum JobKind : uint8_t { J_RUN, J_TRY, J_TAKE, J_DROP, J_UNLOAD, J_PREVIEW, J_APP_RUN, J_APP_UNLOAD };
+enum JobKind : uint8_t { J_RUN, J_TRY, J_TAKE, J_DROP, J_UNLOAD, J_PREVIEW, J_APP_RUN, J_APP_UNLOAD, J_THEME_RUN, J_THEME_UNLOAD };
 struct Job {
   JobKind kind;
   uint8_t *blob;
@@ -93,6 +100,42 @@ static void app_change(Runtime *r) {
   faces_unlock();
   app_fresh = app_dirty = true;
   rt_close(old);
+}
+static void theme_change(Runtime *r) {
+  faces_lock();
+  Runtime *old = rt_theme;
+  rt_theme = r, theme_acts_n = 0, theme_wake_at = 0, theme_has = r ? r->has : 0;
+  if (r) std::swap(surf_front, surf_tried);
+  faces_unlock();
+  theme_fresh = theme_drawn = true;
+  rt_close(old);
+}
+static bool theme_run(char *err, size_t cap) {
+  static ThemeState s;
+  ThemeAct acts[8];
+  faces_lock();
+  s = theme_want;
+  const int n = theme_acts_n;
+  memcpy(acts, theme_acts, sizeof acts), theme_acts_n = 0;
+  faces_unlock();
+  rt_theme->wake = 0;
+  for (int i = 0; i < n; i++)
+    if (!rt_call(rt_theme, rt_act, &acts[i], DRAW_OPS, DRAW_MS, err, cap)) return false;
+  if (!rt_surface(rt_theme, s, surf_back, err, cap)) return false;
+  faces_lock(), std::swap(surf_front[s.surf], surf_back), faces_unlock();
+  theme_wake_at = rt_theme->wake ? (millis() + rt_theme->wake) | 1 : 0;
+  return true;
+}
+static bool theme_tryout(Runtime *r, char *err, size_t cap) {
+  static ThemeState s;
+  faces_lock(), s = theme_want, faces_unlock();
+  s.fresh = true;
+  if (!s.n) s.n = 1, strcpy(s.items[0].id, "settings"), snprintf(s.items[0].name, sizeof s.items[0].name, "%s", en(L_settings));
+  for (int i = 0; i < SURF_N; i++) {
+    s.surf = i;
+    if (!rt_surface(r, s, surf_tried[i], err, cap)) return false;
+  }
+  return true;
 }
 static bool app_run(char *err, size_t cap) {
   AppTap taps[8];
@@ -133,12 +176,20 @@ static void job_do(Job &j) {
       guard_set(j.who);
       tried_state = face_state();
       rt_tried = rt_open(j.blob, j.n, j.err, sizeof j.err, j.data, j.style);
+      if (rt_tried && rt_tried->man.kind == K_THEME) {
+        if (!(j.ok = theme_tryout(rt_tried, j.err, sizeof j.err))) rt_close(rt_tried), rt_tried = nullptr;
+        break;
+      }
       j.ok = rt_tried && rt_run(rt_tried, tried_state, face_back, true, j.err, sizeof j.err) &&
              rt_run(rt_tried, tried_state, face_tried, false, j.err, sizeof j.err);
       if (!j.ok) rt_close(rt_tried), rt_tried = nullptr;
       else Serial.printf("face: %s started in %lu us\n", rt_tried->man.id, (unsigned long)(micros() - t0));
       break;
     case J_TAKE: {
+      if (rt_tried->man.kind == K_THEME) {
+        theme_change(rt_tried), rt_tried = nullptr;
+        break;
+      }
       if (rt_tried->man.app) {
         app_change(rt_tried), rt_tried = nullptr;
         break;
@@ -152,6 +203,17 @@ static void job_do(Job &j) {
     case J_DROP: rt_close(rt_tried), rt_tried = nullptr; break;
     case J_UNLOAD: rt_change(nullptr); break;
     case J_APP_UNLOAD: app_change(nullptr); break;
+    case J_THEME_UNLOAD: theme_change(nullptr); break;
+    case J_THEME_RUN:
+      theme_asked = false;
+      if (!rt_theme) break;
+      guard_set(rt_theme->man.id);
+      if (!theme_run(j.err, sizeof j.err)) {
+        Serial.printf("theme: %s closed: %s\n", rt_theme->man.id, j.err);
+        face_err(rt_theme->man.id, j.err), theme_change(nullptr);
+      }
+      theme_drawn = true;
+      break;
     case J_APP_RUN:
       app_asked = false;
       if (!rt_app) break;
@@ -207,6 +269,8 @@ static void lua_task(void *) {
         Job face = {J_RUN}, app = {J_APP_RUN};
         if (face_asked) job_do(face);
         if (app_asked) job_do(app);
+        Job theme = {J_THEME_RUN};
+        if (theme_asked) job_do(theme);
       }
     }
 }
@@ -232,6 +296,10 @@ static void face_take(bool show) {
 }
 static void face_unload() {
   Job j = {J_UNLOAD};
+  lua_do(j);
+}
+static void theme_unload() {
+  Job j = {J_THEME_UNLOAD};
   lua_do(j);
 }
 static bool app_loaded(const char *id) {
@@ -300,6 +368,7 @@ static void previews_make(bool app = false) {
     heap_caps_free(m.list), heap_caps_free(m.blob);
   }
   face_dirty = true;
+  if (app) theme_fresh = true;
 }
 static const Mini *mini_in(const Mini *v, int n, const char *id) {
   for (int i = 0; i < n; i++)
@@ -308,6 +377,13 @@ static const Mini *mini_in(const Mini *v, int n, const char *id) {
 }
 static const Mini *mini_of(const char *id) { return mini_in(minis, minis_n, id); }
 static const Mini *icon_of(const char *id) { return mini_in(icons, icons_n, id); }
+static bool app_icon_copy(const char *id, ShapeList &out) {
+  faces_lock();
+  const Mini *m = icon_of(id);
+  if (m) out = *m->list;
+  faces_unlock();
+  return m;
+}
 static bool own_op(const uint8_t *b, size_t n) {
   char id[ID_MAX + 1], err[80];
   if (b[0] == OP_PREVIEWS || b[0] == OP_ICONS) return previews_make(b[0] == OP_ICONS), true;
@@ -443,6 +519,40 @@ static void app_update(const FaceState &s) {
   if (xQueueSend(job_q, &none, 0) != pdTRUE) app_asked = false, app_fresh = true;
 #endif
 }
+static void theme_act(const char *name, const char *arg) {
+  faces_lock();
+  if (theme_acts_n < 8) {
+    ThemeAct &a = theme_acts[theme_acts_n++];
+    snprintf(a.name, sizeof a.name, "%s", name), snprintf(a.arg, sizeof a.arg, "%s", arg);
+  }
+  faces_unlock();
+}
+static bool theme_update(const ThemeState &s) {
+  const bool due = theme_wake_at && (int32_t)(millis() - theme_wake_at) >= 0;
+  if (theme_asked || (!due && !theme_acts_n && !theme_fresh && !memcmp(&s, &theme_want, sizeof s))) return false;
+  theme_fresh = false;
+  faces_lock(), theme_want = s, faces_unlock();
+  theme_asked = true;
+#ifdef ORBIT_HOST
+  Job run = {J_THEME_RUN};
+  job_do(run);
+#else
+  Job *none = nullptr;
+  if (xQueueSend(job_q, &none, 0) != pdTRUE) return theme_asked = false, theme_fresh = true, false;
+#endif
+  return true;
+}
+static bool zone_at(Surface f, int x, int y, bool hold, Zone &out) {
+  bool hit = false;
+  faces_lock();
+  const Surf &s = *surf_front[f];
+  for (int i = 0; theme_has >> f & 1 && i < s.zones_n; i++) {
+    const Zone &z = s.zones[i];
+    if (z.hold == hold && x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) out = z, hit = true;
+  }
+  faces_unlock();
+  return hit;
+}
 static bool face_ask(uint8_t op, const char *id) {
   uint8_t b[3 + ID_MAX] = {op, 0, (uint8_t)strlen(id)};
   memcpy(b + 3, id, b[2]);
@@ -466,6 +576,9 @@ static int face_key_at(int x, int y, bool app = false) {
 static void faces_begin(const FaceState &s) {
   face_want = s;
   for (ShapeList **l : {&face_front, &face_back, &face_tried, &app_front, &app_back}) *l = (ShapeList *)psram(sizeof(ShapeList)), (*l)->clear();
+  auto surf = [] { Surf *s = (Surf *)psram(sizeof(Surf)); return memset(s, 0, sizeof *s), s; };
+  surf_back = surf();
+  for (int i = 0; i < SURF_N; i++) surf_front[i] = surf(), surf_tried[i] = surf();
 #ifndef ORBIT_HOST
   guard_begin();
   faces_mx = xSemaphoreCreateRecursiveMutex(), job_done = xSemaphoreCreateBinary();

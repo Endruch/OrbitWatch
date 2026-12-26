@@ -7,7 +7,7 @@
 #define SHAPES_ADDS 24
 #define TEXT_ADDS 512
 #define SHAPES_COST 1500000
-enum ShapeKind : uint8_t { SH_RECT, SH_RING, SH_LINE, SH_TEXT, SH_IMAGE, SH_BT, SH_BATTERY };
+enum ShapeKind : uint8_t { SH_RECT, SH_RING, SH_LINE, SH_TEXT, SH_IMAGE, SH_BT, SH_BATTERY, SH_ARC };
 struct Shape {
   uint8_t kind, a, b;
   uint32_t c, c2;
@@ -27,6 +27,25 @@ struct ShapeList {
 static const Font *const SHAPE_FONTS[] = {&f_small, &f_tile, &f_mid, &f_big, &f_clock, &f_dial};
 static const char *const SHAPE_FONT_S[] = {"small", "tile", "mid", "big", "clock", "dial"};
 #define SHAPE_FONT_N 6
+
+#define FONT_HEAD 12
+#define SPANS_N (sizeof SPANS / sizeof SPANS[0])
+static uint32_t font_glyphs(int spans) { return spans ? SPANS[SPANS_N - 1].at + SPANS[SPANS_N - 1].to - SPANS[SPANS_N - 1].from + 1 : 95; }
+static Font font_at(const uint8_t *p) {
+  Font f = {};
+  f.g = (const Glyph *)(p + FONT_HEAD), f.first = 32, f.last = 126, f.h = p[4], f.base = p[5], f.cap = p[6], f.spans = p[7];
+  f.bits = p + FONT_HEAD + font_glyphs(f.spans) * sizeof(Glyph);
+  return f;
+}
+static const char *font_check(const uint8_t *p, uint32_t n) {
+  if (n < FONT_HEAD || !p[4] || p[5] > p[4] || p[6] > p[5] || (p[7] && p[7] != SPANS_N)) return "bad font";
+  const uint32_t all = font_glyphs(p[7]), head = FONT_HEAD + all * sizeof(Glyph);
+  if (n < head) return "bad font";
+  const Font f = font_at(p);
+  for (uint32_t i = 0; i < all; i++)
+    if (f.g[i].at > n - head || (f.g[i].w * f.h + 1u) / 2 > n - head - f.g[i].at) return "bad font";
+  return nullptr;
+}
 
 static uint32_t blend_rgb(uint32_t a, uint32_t b, int k) {
   uint32_t out = 0;
@@ -104,7 +123,13 @@ static void shapes_draw(const ShapeList &l, const uint8_t *pack, int ox = 0, int
       case SH_RECT: rrect(x, y, (int)s.x1, (int)s.y1, (int)s.r, s.c); break;
       case SH_RING: ring(x, y, (int)s.r, (int)s.y1, s.c, s.c2); break;
       case SH_LINE: stroke(s.x + ox, s.y + oy, s.x1 + ox, s.y1 + oy, s.r, s.c); break;
+      case SH_ARC: arc(s.x + ox, s.y + oy, s.r, s.k, s.x1, s.y1, s.c); break;
       case SH_TEXT: {
+        if (s.c2) {
+          const Font own = font_at(pack + s.c2);
+          s.k == 1 ? text(own, l.text + s.at, x, y, s.c, s.b) : text_scaled(own, l.text + s.at, x, y, s.c, s.b, s.k);
+          break;
+        }
         float k = s.k;
         const Font &f = k == 1 ? *SHAPE_FONTS[s.a] : font_near(s.a, k);
         if (k == 1) text(f, l.text + s.at, x, y, s.c, s.b);

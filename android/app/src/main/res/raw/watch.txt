@@ -85,6 +85,7 @@ dial_error=Phone could not call
 clear=Clear
 note_gone=Changed on the phone
 note_error=Phone could not do it
+remove=Remove
 sun=Sun
 mon=Mon
 tue=Tue

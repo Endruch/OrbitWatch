@@ -57,6 +57,7 @@ static void theme_wear(const char *id, const ThemeColors *c);
 static void app_call(const char *id);
 static void face_take(bool show);
 static void face_unload();
+static void theme_unload();
 static void store_room(uint32_t &total, uint32_t &free_);
 static bool store_format();
 static void *store_mem(size_t n);
@@ -190,15 +191,26 @@ static const char *theme_open(const uint8_t *b, size_t n, Manifest &m, ThemeColo
   if (m.engine > ENGINE_V) return "needs a newer firmware";
   return theme_read(b, k, c);
 }
+static bool theme_scripted;
+static bool theme_try(uint8_t *b, size_t n, const char *who, char *err, size_t cap) {
+  Pack k;
+  Manifest m;
+  pack_head(b, n, n, k, m);
+  if ((theme_scripted = pack_find(k, "main.lua"))) return face_try(b, n, who, err, cap);
+  return store_mem_free(b), true;
+}
+static void theme_take() { theme_scripted ? face_take(true) : theme_unload(); }
 static bool theme_show(const char *id, char *err, size_t cap) {
   size_t n;
   uint8_t *b = file_blob(path("p", id), n);
   Manifest m;
   ThemeColors c;
   const char *bad = b ? theme_open(b, n, m, c) : "cannot be read";
-  store_mem_free(b);
-  face_err(id, bad ? bad : "");
-  if (bad) return snprintf(err, cap, "%s", bad), false;
+  if (bad) snprintf(err, cap, "%s", bad), store_mem_free(b);
+  const bool ok = !bad && theme_try(b, n, id, err, cap);
+  face_err(id, ok ? "" : err);
+  if (!ok) return Serial.printf("theme: %s: %s\n", id, err), false;
+  theme_take();
   return theme_wear(id, &c), rev_up(K_THEME), true;
 }
 static void face_any() {
@@ -247,6 +259,9 @@ static void store_start(const char *crashed) {
   store_mem_free(head);
   up_resume(), lang_load();
   if (*theme_id() && info_find(themes, themes_n, theme_id()) < 0) theme_wear("", nullptr);
+  char why[80], worn[ID_MAX + 1];
+  strcpy(worn, theme_id());
+  if (*worn && !store_safe && strcmp(crashed, worn)) theme_show(worn, why, sizeof why);
   store_ok = true;
   char cur[ID_MAX + 1] = {}, err[80];
   const size_t n = file_get(path("cur"), cur, ID_MAX);
@@ -336,6 +351,20 @@ static void do_data(Answer &a, const uint8_t *p, size_t n) {
   }
   a.u32(up.got);
 }
+#define OWN_FACE "up/face"
+static bool own_face(const uint8_t *p, size_t n, Manifest &m, char *err, size_t cap) {
+  Pack k;
+  const char *bad = pack_head(p, n, n, k, m);
+  if (!bad && m.kind != K_FACE) bad = "its face is not a face";
+  if (!bad && item_kind(m.id) > K_FACE) bad = "its face has a taken id";
+  if (!bad && !up_fits(K_FACE, m.id)) bad = "no place for its face";
+  uint8_t *b = bad ? nullptr : (uint8_t *)store_mem(n);
+  if (!bad && (!b || !file_put(OWN_FACE, p, n))) bad = "its face is not kept";
+  if (bad) return store_mem_free(b), snprintf(err, cap, "%s", bad), false;
+  memcpy(b, p, n);
+  if (!face_try(b, n, "install", err, cap, nullptr, style_get(m.id))) return remove(path(OWN_FACE)), false;
+  return face_take(false), true;
+}
 static void do_finish(Answer &a) {
   if (!up.on) return up_done_set ? a.u32(0) : a.fail(ST_NO_UPLOAD, "");
   if (up.got != up.size) return a.b[2] = ST_INCOMPLETE, a.u32(up.got);
@@ -358,14 +387,22 @@ static void do_finish(Answer &a) {
   if (bad) return store_mem_free(b), up_close(true), a.fail(ST_BAD_PACKAGE, bad);
   char err[80];
   if (m.app) app_flush();
-  if (m.kind == K_THEME) store_mem_free(b);
-  else if (!face_try(b, n, "install", err, sizeof err, m.app ? app_data(m.id) : nullptr, m.app ? nullptr : style_get(m.id))) return up_close(true), a.fail(ST_BAD_PACKAGE, err);
+  Manifest fm = {};
+  const PackFile *const own = m.kind == K_THEME ? pack_find(k, "face.owp") : nullptr;
+  const size_t own_n = own ? own->size : 0;
+  if (own && !own_face(b + own->at, own_n, fm, err, sizeof err)) return store_mem_free(b), up_close(true), a.fail(ST_BAD_PACKAGE, err);
+  if (m.kind == K_THEME) {
+    if (!theme_try(b, n, "install", err, sizeof err)) return remove(path(OWN_FACE)), up_close(true), a.fail(ST_BAD_PACKAGE, err);
+  } else if (!face_try(b, n, "install", err, sizeof err, m.app ? app_data(m.id) : nullptr, m.app ? nullptr : style_get(m.id))) return up_close(true), a.fail(ST_BAD_PACKAGE, err);
   if (rename(path("up/data"), path("p", up.id)) != 0) {
-    if (m.kind != K_THEME) face_take(false);
+    if (m.kind != K_THEME || theme_scripted) face_take(false);
     return up_close(true), a.fail(ST_IO, "");
   }
   face_put(m, n);
-  if (m.kind == K_THEME) theme_wear(m.id, &colors);
+  if (m.kind == K_THEME) {
+    theme_take(), theme_wear(m.id, &colors);
+    if (own_n && rename(path(OWN_FACE), path("p", fm.id)) == 0) face_put(fm, own_n), face_show(fm.id, err, sizeof err);
+  }
   else if (m.app) face_take(app_loaded(m.id));
   else face_take(true), cur_set(m.id);
   Serial.printf("store: %s %lu installed, %lu bytes\n", m.id, (unsigned long)m.version, (unsigned long)n);
@@ -391,7 +428,7 @@ static void do_remove(Answer &a, const uint8_t *p, size_t n) {
   if (remove(path("p", id)) != 0) return a.fail(ST_IO, "");
   info_drop(k, i);
   if (k != K_FACE) {
-    if (k == K_THEME && !strcmp(theme_id(), id)) theme_wear("", nullptr);
+    if (k == K_THEME && !strcmp(theme_id(), id)) theme_wear("", nullptr), theme_unload();
     if (k == K_APP && app_loaded(id)) app_unload();
     if (k == K_APP) remove(path(data_name(id)));
     Serial.printf("store: %s removed\n", id);

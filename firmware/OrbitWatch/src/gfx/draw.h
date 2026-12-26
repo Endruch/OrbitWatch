@@ -233,5 +233,29 @@ static void stroke(float x0, float y0, float x1, float y1, float hw, uint32_t c)
     }
   }
 }
+static void arc(float cx, float cy, float r, float hw, float from, float turn, uint32_t c) {
+  cx += draw_dx;
+  const uint16_t v = rgb(c);
+  const float out = r + hw + 0.5f, in = fmaxf(0, r - hw - 0.5f), mid = from + turn / 2, half = cosf(turn / 2);
+  const float mx = sinf(mid), my = -cosf(mid), ax = sinf(from) * r, ay = -cosf(from) * r, bx = sinf(from + turn) * r, by = -cosf(from + turn) * r;
+  for (int j = max(clip0, (int)floorf(cy - out)); j < min(clip1, (int)ceilf(cy + out)); j++) {
+    uint16_t *row = ROW(j);
+    const float py = j + 0.5f - cy, o = out * out - py * py, i2 = in * in - py * py;
+    if (o <= 0) continue;
+    const float wide = sqrtf(o), hole = i2 > 0 ? sqrtf(i2) : 0;
+    const int xb = min(LCD_W, (int)ceilf(cx + wide)), h0 = (int)ceilf(cx - hole), h1 = (int)floorf(cx + hole);
+    for (int i = max(0, (int)floorf(cx - wide)); i < xb; i++) {
+      if (i > h0 && i < h1) {
+        i = h1 - 1;
+        continue;
+      }
+      const float px = i + 0.5f - cx, d = sqrtf(px * px + py * py);
+      float off = fabsf(d - r);
+      if (off >= hw + 0.5f) continue;
+      if (px * mx + py * my < half * d) off = sqrtf(fminf((px - ax) * (px - ax) + (py - ay) * (py - ay), (px - bx) * (px - bx) + (py - by) * (py - by)));
+      cover(row + i, v, hw + 0.5f - off);
+    }
+  }
+}
 #pragma GCC pop_options
 

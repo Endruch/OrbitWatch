@@ -7,6 +7,7 @@ extern "C" {
 #include <esp_heap_caps.h>
 #include "../gfx/shapes.h"
 #include "style.h"
+#include "../lang.h"
 
 #define ENGINE_MEM (1024 * 1024)
 #define LOAD_OPS 3000000
@@ -32,6 +33,31 @@ struct AppTap { int16_t x, y; bool hit; FaceState w; };
 static void faces_lock();
 static void faces_unlock();
 
+enum Surface : uint8_t { SURF_MENU, SURF_N };
+static const char *const SURF_NAMES[SURF_N] = {"menu"};
+enum ZoneAct : uint8_t { Z_OWN, Z_OPEN, Z_REMOVE, Z_SCROLL, Z_BACK, ZONE_ACTS };
+static const char *const ZONE_NAMES[ZONE_ACTS] = {nullptr, "open", "remove", "scroll", "back"};
+#define ZONES_MAX 32
+#define ZONE_NAME 15
+struct Zone { uint8_t act; bool hold; int16_t x, y, w, h; float to; char name[ZONE_NAME + 1], arg[ID_MAX + 1]; };
+struct Surf {
+  ShapeList list;
+  Zone zones[ZONES_MAX];
+  int zones_n;
+  float end, snap;
+};
+#define MENU_MAX 24
+struct MenuItem { char id[ID_MAX + 1], name[40]; };
+struct ThemeState {
+  FaceState w;
+  uint8_t surf, n;
+  bool fresh;
+  float at;
+  MenuItem items[MENU_MAX];
+};
+struct ThemeAct { char name[ZONE_NAME + 1], arg[ID_MAX + 1]; };
+static bool app_icon_copy(const char *id, ShapeList &out);
+
 struct PartInfo { char name[STYLE_NAME + 1]; const StylePart *look; bool fixed, drawn; float x0, y0, x1, y1; };
 struct ColorInfo { char name[STYLE_NAME + 1]; uint32_t own, now; };
 #define PARTS_ALL (STYLE_PARTS + STYLE_ADDS)
@@ -52,6 +78,8 @@ struct Runtime {
   int parts_n, colors_n, part;
   float ax, ay, k, dx, dy;
   bool hidden;
+  Surf *surf;
+  uint32_t has;
 };
 
 static void *psram(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
@@ -109,8 +137,9 @@ static void shape_place(Runtime *r, Shape &s) {
     }
     case SH_LINE: s.x = at_x(r, s.x), s.y = at_y(r, s.y), s.x1 = at_x(r, s.x1), s.y1 = at_y(r, s.y1), s.r = fmaxf(0.25f, s.r * r->k); break;
     case SH_RING: s.x = floorf(at_x(r, s.x)), s.y = floorf(at_y(r, s.y)), s.r = floorf(s.r * r->k), s.y1 = floorf(s.y1 * r->k); break;
+    case SH_ARC: s.x = at_x(r, s.x), s.y = at_y(r, s.y), s.r *= r->k, s.k = fmaxf(0.25f, s.k * r->k); break;
     case SH_IMAGE: s.x = floorf(s.x + r->dx), s.y = floorf(s.y + r->dy); break;
-    default: s.x = floorf(at_x(r, s.x)), s.y = floorf(at_y(r, s.y)), s.k = r->k; break;
+    default: s.x = floorf(at_x(r, s.x)), s.y = floorf(at_y(r, s.y)), s.k *= r->k; break;
   }
 }
 
@@ -163,17 +192,36 @@ static int l_line(lua_State *L) {
   s.c = arg_c(L, 6);
   return shape_done(L, fminf(s.x, s.x1) - s.r, fminf(s.y, s.y1) - s.r, fmaxf(s.x, s.x1) + s.r, fmaxf(s.y, s.y1) + s.r, 1);
 }
+static float arg_scale(lua_State *L, int i) { return lua_isnoneornil(L, i) ? 1 : arg_n(L, i, 0.1f, 4); }
+static int l_arc(lua_State *L) {
+  Shape &s = shape_add(L, SH_ARC);
+  s.x = arg_xy(L, 1), s.y = arg_xy(L, 2), s.r = arg_n(L, 3, 0, 1000), s.k = arg_n(L, 4, 0.25f, 200);
+  const float from = arg_n(L, 5, -3600, 3600), to = arg_n(L, 6, -3600, 3600);
+  s.x1 = from * (float)PI / 180, s.y1 = fminf(fmaxf(0, to - from), 360) * (float)PI / 180, s.c = arg_c(L, 7);
+  const float out = s.r + s.k;
+  return shape_done(L, s.x - out, s.y - out, s.x + out, s.y + out, 1);
+}
 static int arg_font(lua_State *L, int i) {
   const char *f = luaL_checkstring(L, i);
   for (int k = 0; k < SHAPE_FONT_N; k++)
     if (!strcmp(f, SHAPE_FONT_S[k])) return k;
   return luaL_argerror(L, i, "no such font");
 }
+static Font arg_face(lua_State *L, int i, uint32_t &own) {
+  Runtime *r = rt_of(L);
+  char file[32];
+  snprintf(file, sizeof file, "%s.owf", luaL_checkstring(L, i));
+  const PackFile *f = pack_find(r->pack, file);
+  if (f && f->size >= FONT_HEAD && !memcmp(r->blob + f->at, "OWF1", 4)) return own = f->at, font_at(r->blob + f->at);
+  return own = 0, *SHAPE_FONTS[arg_font(L, i)];
+}
 static int l_text(lua_State *L) {
   Shape &s = shape_add(L, SH_TEXT);
   Runtime *r = rt_of(L);
   size_t n;
-  s.a = arg_font(L, 1);
+  const Font f = arg_face(L, 1, s.c2);
+  if (!s.c2) s.a = arg_font(L, 1);
+  s.k = r->man.engine >= 4 ? arg_scale(L, 7) : 1;
   const char *w = luaL_checklstring(L, 2, &n), *al = luaL_optstring(L, 6, "center");
   s.x = arg_px(L, 3), s.y = arg_px(L, 4), s.c = arg_c(L, 5);
   if (strlen(w) != n) luaL_argerror(L, 2, "a zero in the words");
@@ -183,14 +231,14 @@ static int l_text(lua_State *L) {
   else if (!strcmp(al, "right")) s.b = RIGHT;
   else luaL_argerror(L, 6, "left, center or right");
   s.at = r->out->text_n, memcpy(r->out->text + s.at, w, n + 1), r->out->text_n += n + 1;
-  const Font &f = *SHAPE_FONTS[s.a];
-  const int tw = text_w(f, w);
-  const float x0 = s.b == LEFT ? s.x : s.b == CENTER ? s.x - tw / 2 : s.x - tw;
-  return shape_done(L, x0, s.y - f.cap / 2, x0 + tw, s.y + f.cap / 2, 2);
+  const float tw = s.k == 1 ? text_w(f, w) : text_w(f, w) * s.k, half = s.k == 1 ? f.cap / 2 : f.cap * s.k / 2;
+  const float x0 = s.b == LEFT ? s.x : s.b == CENTER ? s.x - floorf(tw / 2) : s.x - tw;
+  return shape_done(L, x0, s.y - half, x0 + tw, s.y + half, s.k == 1 ? 2 : 6);
 }
 static int l_width(lua_State *L) {
-  const int f = arg_font(L, 1);
-  lua_pushinteger(L, text_w(*SHAPE_FONTS[f], luaL_checkstring(L, 2)));
+  uint32_t own;
+  const Font f = arg_face(L, 1, own);
+  lua_pushinteger(L, text_w(f, luaL_checkstring(L, 2)));
   return 1;
 }
 static int l_image(lua_State *L) {
@@ -280,6 +328,71 @@ static int l_load(lua_State *L) {
   return 1;
 }
 static int l_wake(lua_State *L) { return rt_of(L)->wake = arg_n(L, 1, WAKE_MIN, 60000), 0; }
+static Surf *surf_of(lua_State *L) {
+  Runtime *r = rt_of(L);
+  if (!r->surf) luaL_error(L, "only while a screen is drawn");
+  return r->surf;
+}
+static void copy_arg(lua_State *L, int i, char *to, size_t cap) {
+  const char *s = luaL_optstring(L, i, "");
+  if (strlen(s) >= cap) luaL_argerror(L, i, "too long");
+  strcpy(to, s);
+}
+static int zone_add(lua_State *L, bool hold) {
+  Surf *f = surf_of(L);
+  if (f->zones_n >= ZONES_MAX) luaL_error(L, "too many zones");
+  Zone &z = f->zones[f->zones_n];
+  memset(&z, 0, sizeof z), z.hold = hold;
+  copy_arg(L, 1, z.name, sizeof z.name);
+  for (int i = 1; i < ZONE_ACTS; i++)
+    if (!strcmp(z.name, ZONE_NAMES[i])) z.act = i;
+  z.x = arg_px(L, 2), z.y = arg_px(L, 3), z.w = arg_n(L, 4, 0, 4000), z.h = arg_n(L, 5, 0, 4000);
+  if (z.act == Z_SCROLL) z.to = arg_n(L, 6, 0, 100000);
+  else copy_arg(L, 6, z.arg, sizeof z.arg);
+  if ((z.act == Z_OPEN || z.act == Z_REMOVE) && !id_ok(z.arg, strlen(z.arg))) luaL_argerror(L, 6, "a bad id");
+  return f->zones_n++, 0;
+}
+static int l_zone(lua_State *L) { return zone_add(L, false); }
+static int l_hold(lua_State *L) { return zone_add(L, true); }
+static int l_scroll(lua_State *L) {
+  Surf *f = surf_of(L);
+  return f->end = arg_n(L, 1, 0, 100000), f->snap = lua_isnoneornil(L, 2) ? 0 : arg_n(L, 2, 0, 1000), 0;
+}
+static int l_word(lua_State *L) {
+  const char *k = luaL_checkstring(L, 1);
+  for (int i = 0; i < L_N; i++)
+    if (!strcmp(k, WORD_KEY[i])) {
+      char s[128];
+      faces_lock(), snprintf(s, sizeof s, "%s", tr((Word)i)), faces_unlock();
+      return lua_pushstring(L, s), 1;
+    }
+  return luaL_argerror(L, 1, "no such word");
+}
+static int l_appicon(lua_State *L) {
+  static ShapeList *from = (ShapeList *)psram(sizeof(ShapeList));
+  Runtime *r = rt_of(L);
+  if (!r->out) luaL_error(L, "draws only in draw() and preview()");
+  const char *id = luaL_checkstring(L, 1);
+  const float x = arg_xy(L, 2), y = arg_xy(L, 3), k = arg_n(L, 4, 0.1f, 10), light = arg_n(L, 5, 0, 1);
+  if (!from || !app_icon_copy(id, *from) || !from->n) return lua_pushboolean(L, false), 1;
+  for (int i = 0; i < from->n; i++)
+    if (from->s[i].kind == SH_IMAGE || (from->s[i].kind == SH_TEXT && from->s[i].c2)) return lua_pushboolean(L, false), 1;
+  auto dim = [&](uint32_t c) { return (uint32_t)((c >> 16) * light) << 16 | (uint32_t)((c >> 8 & 255) * light) << 8 | (uint32_t)((c & 255) * light); };
+  part_set(r, -1, 0, 0), r->k = k, r->dx = x, r->dy = y;
+  for (int i = 0; i < from->n; i++) {
+    Shape &s = shape_add(L, (ShapeKind)from->s[i].kind);
+    s = from->s[i], s.c = dim(s.c), s.c2 = dim(s.c2);
+    if (s.kind == SH_TEXT) {
+      const char *w = from->text + s.at;
+      const size_t n = strlen(w) + 1;
+      if (r->out->text_n + n > SHAPES_TEXT) luaL_error(L, "too much text");
+      s.at = r->out->text_n, memcpy(r->out->text + s.at, w, n), r->out->text_n += n;
+    }
+    shape_done(L, x - 22 * k, y - 22 * k, x + 22 * k, y + 22 * k, 1);
+  }
+  part_set(r, -1, 0, 0);
+  return lua_pushboolean(L, true), 1;
+}
 static int l_rep(lua_State *L) {
   size_t n;
   const char *s = luaL_checklstring(L, 1, &n);
@@ -313,11 +426,12 @@ static int rt_setup(lua_State *L) {
   static const char *const STR[] = {"byte", "char", "format", "len", "lower", "reverse", "sub", "upper", nullptr};
   static const char *const TAB[] = {"concat", "insert", "remove", "sort", "unpack", nullptr};
   static const luaL_Reg OURS[] = {{"rect", l_rect}, {"circle", l_circle}, {"ring", l_ring}, {"line", l_line}, {"text", l_text},
-                                  {"width", l_width}, {"image", l_image}, {"icon", l_icon}, {"key", l_key}, {nullptr, nullptr}};
+                                  {"width", l_width}, {"image", l_image}, {"icon", l_icon}, {"key", l_key}, {"arc", l_arc}, {nullptr, nullptr}};
   static const luaL_Reg FACE[] = {{"part", l_part}, {"color", l_color}, {nullptr, nullptr}};
   static const luaL_Reg APP[] = {{"save", l_save}, {"load", l_load}, {"wake", l_wake}, {nullptr, nullptr}};
   luaL_requiref(L, "_G", luaopen_base, 0), keep_only(L, BASE), luaL_setfuncs(L, OURS, 0);
-  luaL_setfuncs(L, rt_of(L)->man.app ? APP : FACE, 0);
+  static const luaL_Reg THEME[] = {{"zone", l_zone}, {"hold", l_hold}, {"scroll", l_scroll}, {"word", l_word}, {"appicon", l_appicon}, {"wake", l_wake}, {nullptr, nullptr}};
+  luaL_setfuncs(L, rt_of(L)->man.app ? APP : rt_of(L)->man.kind == K_THEME ? THEME : FACE, 0);
   lua_pop(L, 1);
   luaL_requiref(L, "string", luaopen_string, 1), keep_only(L, STR);
   lua_pushcfunction(L, l_rep), lua_setfield(L, -2, "rep"), lua_pop(L, 1);
@@ -333,6 +447,10 @@ static int rt_main(lua_State *L) {
   const PackFile *f = pack_find(r->pack, "main.lua");
   if (luaL_loadbufferx(L, (const char *)r->blob + f->at, f->size, "=main.lua", "t") != LUA_OK) return lua_error(L);
   lua_call(L, 0, 0);
+  if (r->man.kind == K_THEME) {
+    for (int i = 0; i < SURF_N; i++) r->has |= (lua_getglobal(L, SURF_NAMES[i]) == LUA_TFUNCTION) << i;
+    return 0;
+  }
   if (lua_getglobal(L, "draw") != LUA_TFUNCTION) luaL_error(L, "no draw()");
   return 0;
 }
@@ -359,6 +477,26 @@ static int rt_tap(lua_State *L) {
   lua_pushinteger(L, t.x), lua_pushinteger(L, t.y), push_w(L, t.w), lua_call(L, 3, 1);
   t.hit = lua_toboolean(L, -1);
   return 0;
+}
+static int rt_surf(lua_State *L) {
+  const ThemeState &s = *(const ThemeState *)lua_touserdata(L, 1);
+  if (lua_getglobal(L, SURF_NAMES[s.surf]) != LUA_TFUNCTION) return 0;
+  push_w(L, s.w);
+  lua_newtable(L);
+  lua_pushnumber(L, s.at), lua_setfield(L, -2, "at"), lua_pushboolean(L, s.fresh), lua_setfield(L, -2, "fresh");
+  lua_newtable(L);
+  for (int i = 0; i < s.n; i++) {
+    lua_newtable(L);
+    lua_pushstring(L, s.items[i].id), lua_setfield(L, -2, "id"), lua_pushstring(L, s.items[i].name), lua_setfield(L, -2, "name");
+    lua_pushboolean(L, i > 0), lua_setfield(L, -2, "removable"), lua_rawseti(L, -2, i + 1);
+  }
+  lua_setfield(L, -2, "items");
+  return lua_call(L, 2, 0), 0;
+}
+static int rt_act(lua_State *L) {
+  const ThemeAct &a = *(const ThemeAct *)lua_touserdata(L, 1);
+  if (lua_getglobal(L, "act") != LUA_TFUNCTION) return 0;
+  return lua_pushstring(L, a.name), lua_pushstring(L, a.arg), lua_call(L, 2, 0), 0;
 }
 static bool rt_call(Runtime *r, lua_CFunction f, void *arg, uint32_t ops, uint32_t ms, char *err, size_t cap) {
   lua_State *L = r->L;
@@ -431,10 +569,19 @@ static bool rt_run(Runtime *r, const FaceState &w, ShapeList *out, bool preview,
   if (!ok) out->clear();
   return ok;
 }
+static bool rt_surface(Runtime *r, const ThemeState &s, Surf *out, char *err, size_t cap) {
+  out->list.clear(), out->zones_n = 0, out->end = out->snap = 0;
+  r->out = &out->list, r->surf = out, r->small = false, r->parts_n = 0, part_set(r, -1, 0, 0);
+  const bool ok = rt_call(r, rt_surf, (void *)&s, DRAW_OPS, DRAW_MS, err, cap);
+  r->out = nullptr, r->surf = nullptr;
+  return ok;
+}
 static const char *pictures_check(const uint8_t *b, const Pack &k) {
   for (int i = 0; i < k.n; i++) {
     const uint8_t *p = b + k.f[i].at;
     const uint32_t n = k.f[i].size;
+    if (n >= 4 && !memcmp(p, "OWF1", 4))
+      if (const char *e = font_check(p, n)) return e;
     if (n < 4 || memcmp(p, "OWI1", 4)) continue;
     if (n < 12) return "bad picture";
     const uint32_t w = get16(p + 4), h = get16(p + 6);
@@ -447,7 +594,7 @@ static Runtime *rt_open(uint8_t *blob, size_t n, char *err, size_t cap, AppData 
   if (!r) return heap_caps_free(blob), heap_caps_free(data), heap_caps_free(style), snprintf(err, cap, "out of memory"), nullptr;
   memset(r, 0, sizeof *r), r->blob = blob, r->blob_n = n, r->data = data, r->style = style;
   const char *e = pack_head(blob, n, n, r->pack, r->man);
-  if (!e && r->man.kind == K_THEME) e = "not a face or an app";
+  if (!e && !pack_find(r->pack, "main.lua")) e = "no main.lua";
   if (!e && r->man.engine > ENGINE_V) e = "needs a newer firmware";
   if (!e) e = pictures_check(blob, r->pack);
   if (!e && !(r->L = lua_newstate(rt_alloc, r))) e = "out of memory";
