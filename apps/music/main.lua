@@ -52,7 +52,6 @@ end
 function draw(w)
   line(60, 44, 49, 55, 2.4, BLUE)
   line(49, 55, 60, 66, 2.4, BLUE)
-  put("title", word("music"), 205, 57, INK, 160, 1)
   local hour = w.h24 and string.format("%02d", w.hour) or tostring((w.hour + 11) % 12 + 1)
   put("body", string.format("%s:%02d", hour, w.min), 350, 57, DIM, 60, 0.8, "right")
 
