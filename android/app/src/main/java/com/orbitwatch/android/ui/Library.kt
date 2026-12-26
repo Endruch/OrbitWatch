@@ -46,6 +46,7 @@ import com.orbitwatch.android.Hub
 import com.orbitwatch.android.R
 import com.orbitwatch.android.WatchState
 import com.orbitwatch.android.data.Package
+import com.orbitwatch.android.data.themes
 import com.orbitwatch.android.engine.PackageError
 import com.orbitwatch.android.protocol.Hello
 import com.orbitwatch.android.protocol.Installed
@@ -200,7 +201,7 @@ fun ItemPage(id: String, kind: Kind, s: WatchState, packages: List<Package>, ope
                 if (same || pack == null) BigButton(stringResource(if (app) R.string.open_on_watch else R.string.apply), free) { Hub.use(id) }
                 else LinkButton(stringResource(if (app) R.string.open_on_watch else R.string.apply), enabled = free) { Hub.use(id) }
             }
-            if (on != null) LinkButton(stringResource(R.string.remove_from_watch), Ink.orange, free) { asked = true }
+            if (on != null && (!theme || s.of(kind).any { it.id != id && it.error.isEmpty() })) LinkButton(stringResource(R.string.remove_from_watch), Ink.orange, free) { asked = true }
             if (pack?.styled == true) LinkButton(stringResource(R.string.make_copy)) {
                 scope.launch {
                     try {
@@ -214,7 +215,7 @@ fun ItemPage(id: String, kind: Kind, s: WatchState, packages: List<Package>, ope
                     }
                 }
             }
-            if (pack != null && !pack.deleted) LinkButton(stringResource(R.string.delete_from_phone), Ink.orange) { deleting = true }
+            if (pack != null && !pack.deleted && (!theme || packages.themes() > 1)) LinkButton(stringResource(R.string.delete_from_phone), Ink.orange) { deleting = true }
         }
     }
     LaunchedEffect(id) { Hub.troubleSeen() }

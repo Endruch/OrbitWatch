@@ -68,6 +68,8 @@ private suspend fun packed(bytes: ByteArray, imported: Boolean, deleted: Set<Str
     return Package(about, bytes, imported, look, about.id in deleted)
 }
 
+fun List<Package>.themes() = count { it.kind == Kind.THEME && !it.deleted }
+
 class Library(private val context: Context, private val store: Store) {
     private val dir = File(context.filesDir, "packages")
     private val all = MutableStateFlow<List<Package>>(emptyList())
@@ -92,7 +94,8 @@ class Library(private val context: Context, private val store: Store) {
 
     private fun join(ours: List<Package>, added: List<Package>): List<Package> {
         val ids = added.map { it.id }.toSet()
-        return (ours.filter { it.id !in ids } + added).sortedBy { it.name.lowercase() }
+        val whole = (ours.filter { it.id !in ids } + added).sortedBy { it.name.lowercase() }
+        return if (whole.themes() > 0) whole else whole.map { if (it.kind == Kind.THEME) Package(it.about, it.bytes, it.imported, it.look) else it }
     }
 
     fun of(i: Installed) = all.value.firstOrNull { it.same(i) }
@@ -125,6 +128,7 @@ class Library(private val context: Context, private val store: Store) {
     }
 
     suspend fun forget(p: Package) = withContext(Dispatchers.IO) {
+        if (p.kind == Kind.THEME && all.value.themes() < 2) return@withContext
         if ("${p.id}.owp" in context.assets.list("packages").orEmpty()) store.deleted += p.id
         File(dir, "${p.id}.owp").delete()
         load()

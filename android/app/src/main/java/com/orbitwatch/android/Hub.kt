@@ -211,7 +211,16 @@ object Hub {
 
     fun use(id: String) = command(id) { it.use(id) }
 
-    fun remove(id: String) = command(id) { it.remove(id) }
+    fun remove(id: String) {
+        val themes = state.value.of(Kind.THEME)
+        val theme = themes.firstOrNull { it.id == id }
+        val next = themes.firstOrNull { it.id != id && it.error.isEmpty() }
+        if (theme != null && next == null) return
+        command(id) {
+            if (theme?.shown == true && next != null) it.use(next.id)
+            it.remove(id)
+        }
+    }
 
     fun delete(p: Package) {
         scope.launch { library.forget(p) }

@@ -197,7 +197,7 @@ static int l_arc(lua_State *L) {
   Shape &s = shape_add(L, SH_ARC);
   s.x = arg_xy(L, 1), s.y = arg_xy(L, 2), s.r = arg_n(L, 3, 0, 1000), s.k = arg_n(L, 4, 0.25f, 200);
   const float from = arg_n(L, 5, -3600, 3600), to = arg_n(L, 6, -3600, 3600);
-  s.x1 = from * (float)PI / 180, s.y1 = fminf(fmaxf(0, to - from), 360) * (float)PI / 180, s.c = arg_c(L, 7);
+  s.x1 = from * (float)M_PI / 180, s.y1 = fminf(fmaxf(0, to - from), 360) * (float)M_PI / 180, s.c = arg_c(L, 7);
   const float out = s.r + s.k;
   return shape_done(L, s.x - out, s.y - out, s.x + out, s.y + out, 1);
 }
