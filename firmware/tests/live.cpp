@@ -25,6 +25,7 @@ static void order(char *s) {
   int a, b, x, y, ms; char f[300];
   if (sscanf(s, "tap %d %d", &a, &b) == 2) drag_(a, b, a, b, 60);
   else if (sscanf(s, "drag %d %d %d %d %d", &a, &b, &x, &y, &ms) == 5) drag_(a, b, x, y, ms);
+  else if (!strcmp(s, "palm")) tp_send(T_PALM, ++id, 0, 0, T);
   else if (sscanf(s, "shot %299s", f) == 1) {
     FILE *o = fopen(f, "wb"); fprintf(o, "P6 %d %d 255\n", LCD_W, LCD_H);
     for (auto p : scr) { p = p >> 8 | p << 8; uint8_t c[3] = {(uint8_t)((p >> 11) << 3), (uint8_t)((p >> 5 & 63) << 2), (uint8_t)((p & 31) << 3)}; fwrite(c, 1, 3, o); }
