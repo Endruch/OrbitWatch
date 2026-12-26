@@ -7,6 +7,29 @@ static void faces_unlock() {}
 static uint16_t frame[LCD_W * LCD_H];
 static ShapeList shapes;
 
+static void tell(JNIEnv *env, jobjectArray about, const Manifest &m) {
+  char version[12], engine[12];
+  snprintf(version, sizeof version, "%u", m.version), snprintf(engine, sizeof engine, "%u", m.engine);
+  const char *const words[] = {"", m.id, m.name, m.type, version, engine};
+  for (int i = 1; i < 6; i++) env->SetObjectArrayElement(about, i, env->NewStringUTF(words[i]));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_orbitwatch_android_engine_Engine_theme(JNIEnv *env, jobject, jbyteArray pack, jobjectArray about) {
+  const jsize n = env->GetArrayLength(pack);
+  jbyte *blob = env->GetByteArrayElements(pack, nullptr);
+  Pack k;
+  Manifest m = {};
+  ThemeColors colors;
+  const char *err = pack_head((uint8_t *)blob, n, n, k, m);
+  const bool yes = m.kind == K_THEME;
+  if (yes && !err) err = m.engine > ENGINE_V ? "needs a newer firmware" : theme_read((uint8_t *)blob, k, colors);
+  env->ReleaseByteArrayElements(pack, blob, JNI_ABORT);
+  if (!yes) return false;
+  if (err) env->SetObjectArrayElement(about, 0, env->NewStringUTF(err));
+  else tell(env, about, m);
+  return true;
+}
+
 extern "C" JNIEXPORT jlong JNICALL Java_com_orbitwatch_android_engine_Engine_open(JNIEnv *env, jobject, jbyteArray pack, jbyteArray look, jobjectArray about) {
   const jsize n = env->GetArrayLength(pack);
   uint8_t *blob = (uint8_t *)malloc(n ? n : 1);
@@ -21,10 +44,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_orbitwatch_android_engine_Engine_ope
   }
   Runtime *r = rt_open(blob, n, err, sizeof err, nullptr, style);
   if (!r) return env->SetObjectArrayElement(about, 0, env->NewStringUTF(err)), 0;
-  char version[12], engine[12];
-  snprintf(version, sizeof version, "%u", r->man.version), snprintf(engine, sizeof engine, "%u", r->man.engine);
-  const char *const words[] = {"", r->man.id, r->man.name, r->man.type, version, engine};
-  for (int i = 1; i < 6; i++) env->SetObjectArrayElement(about, i, env->NewStringUTF(words[i]));
+  tell(env, about, r->man);
   return (jlong)r;
 }
 

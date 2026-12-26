@@ -24,8 +24,6 @@ object Op {
     const val TIME_ASK = 0x31
     const val STYLE = 0x40
     const val STYLE_GET = 0x41
-    const val THEME = 0x50
-    const val THEME_SET = 0x51
     const val LANG_BEGIN = 0x60
     const val LANG_PUT = 0x61
     const val LANG_END = 0x62
@@ -70,6 +68,8 @@ data class Hello(
     val firmware: String,
     val apps: Int,
     val appsMost: Int,
+    val themes: Int,
+    val themesMost: Int,
 ) {
     val ready get() = flags and 1 != 0
     val styles get() = engine >= 3
@@ -77,17 +77,17 @@ data class Hello(
     val safeMode get() = flags and 4 != 0
 }
 
+enum class Kind { FACE, APP, THEME }
+
 data class Installed(
     val id: String,
     val name: String,
     val version: Long,
     val size: Long,
-    val app: Boolean,
+    val kind: Kind,
     val shown: Boolean,
     val error: String,
 )
-
-data class WatchTheme(val id: String, val colors: List<Int>)
 
 data class DialRequest(val id: Long, val number: String)
 
@@ -165,7 +165,9 @@ internal fun hello(b: ByteArray): Hello {
     val firmware = r.string()
     val apps = if (r.left >= 2) r.u8() else 0
     val appsMost = if (r.left >= 1) r.u8() else 0
-    return Hello(protocol, engine, flags, frame, window, total, free, most, faces, facesMost, firmware, apps, appsMost)
+    val themes = if (r.left >= 2) r.u8() else 0
+    val themesMost = if (r.left >= 1) r.u8() else 0
+    return Hello(protocol, engine, flags, frame, window, total, free, most, faces, facesMost, firmware, apps, appsMost, themes, themesMost)
 }
 
 internal class ListEntry(val total: Int, val revision: Int, val item: Installed)
@@ -180,5 +182,6 @@ internal fun listEntry(b: ByteArray): ListEntry {
     val id = r.string()
     val name = r.string()
     val error = if (r.left > 0) r.string() else ""
-    return ListEntry(total, revision, Installed(id, name, version, size, flags and 4 != 0, flags and 1 != 0, if (flags and 2 != 0) error.ifEmpty { "error" } else ""))
+    val kind = if (flags and 8 != 0) Kind.THEME else if (flags and 4 != 0) Kind.APP else Kind.FACE
+    return ListEntry(total, revision, Installed(id, name, version, size, kind, flags and 1 != 0, if (flags and 2 != 0) error.ifEmpty { "error" } else ""))
 }

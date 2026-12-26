@@ -10,13 +10,13 @@ import com.orbitwatch.android.Transfer
 import com.orbitwatch.android.Trouble
 import com.orbitwatch.android.phone.Calls
 import com.orbitwatch.android.phone.Dialer
+import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.Status
 import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WatchClient
 import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
-import com.orbitwatch.android.protocol.WatchTheme
 import com.orbitwatch.android.protocol.Words
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -67,7 +67,6 @@ class Session private constructor(private val context: Context, private val scop
         scope.launch { for (u in wordsWanted) quietly("language") { work.withLock { sendWords() } } }
         wordsWanted.trySend(Unit)
         refresh()
-        quietly("theme") { readTheme() }
         Hub.update { it.copy(link = Link.READY) }
         scope.launch {
             for (u in callsWanted) {
@@ -159,21 +158,6 @@ class Session private constructor(private val context: Context, private val scop
 
     private suspend fun refresh() = Hub.learned(client.hello(), client.list())
 
-    private suspend fun readTheme() {
-        val theme = try {
-            client.theme()
-        } catch (e: WatchRefused) {
-            if (e.status != Status.BAD_OP) throw e
-            null
-        }
-        Hub.update { it.copy(theme = theme) }
-    }
-
-    suspend fun setTheme(t: WatchTheme) = work.withLock {
-        client.setTheme(t)
-        readTheme()
-    }
-
     fun callsChanged() {
         callsWanted.trySend(Unit)
     }
@@ -190,7 +174,6 @@ class Session private constructor(private val context: Context, private val scop
         work.withLock {
             sendTime()
             refresh()
-            readTheme()
         }
         wordsWanted.trySend(Unit)
         callsWanted.trySend(Unit)
@@ -218,12 +201,12 @@ class Session private constructor(private val context: Context, private val scop
             val now = s.transfer
             if (now?.pack !== p) s else s.copy(transfer = now.copy(phase = phase, sent = sent ?: now.sent, trouble = trouble))
         }
-        val shown = { Hub.state.value.items.any { p.same(it) && (it.app || it.shown) } }
+        val shown = { Hub.state.value.items.any { p.same(it) && (it.kind == Kind.APP || it.shown) } }
         if (t.phase == Phase.CHECKING && shown()) return phase(Phase.DONE, p.bytes.size)
         val hello = Hub.state.value.hello ?: return
         try {
             phase(Phase.SENDING)
-            client.install(p.id, p.app, p.bytes, hello, { phase(Phase.SENDING, it) }, { phase(Phase.CHECKING) })
+            client.install(p.id, p.kind, p.bytes, hello, { phase(Phase.SENDING, it) }, { phase(Phase.CHECKING) })
             refresh()
             stylesWanted.trySend(Unit)
             phase(Phase.DONE, p.bytes.size)

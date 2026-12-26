@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import com.orbitwatch.android.protocol.Hello
 import com.orbitwatch.android.protocol.Installed
+import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.Style
-import com.orbitwatch.android.protocol.WatchTheme
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -47,69 +47,37 @@ class Store(context: Context) {
             p.getString("snapshot", null)?.let { read(JSONObject(it)) }
         } catch (_: JSONException) {
             null
+        } catch (_: IllegalArgumentException) {
+            null
         }
         set(v) = p.edit { putString("snapshot", v?.let { write(it).toString() }) }
 
-    var phoneTheme: Choice
-        get() = choice(p.getString("theme", null)) ?: Choice(THEMES[0].id)
-        set(v) = p.edit { putString("theme", write(v).toString()) }
-
-    var themeEdits: Map<String, Choice>
-        get() = THEMES.mapNotNull { t -> choice(p.getString("theme_${t.id}", null))?.let { t.id to it } }.toMap()
-        set(v) = p.edit { THEMES.forEach { t -> putString("theme_${t.id}", v[t.id]?.let { write(it).toString() }) } }
-
-    var before: Before?
+    var look: Look?
         get() = try {
-            p.getString("theme_before", null)?.let { text ->
-                val o = JSONObject(text)
-                val colors = o.optJSONArray("colors")
-                Before(
-                    if (o.has("phone")) choice(o.getString("phone")) else null,
-                    colors?.let { c -> WatchTheme(o.getString("watch"), List(c.length()) { c.getInt(it) }) },
-                    o.optString("face").ifEmpty { null },
-                )
-            }
+            p.getString("look", null)?.let { Look.read(it) }
         } catch (_: JSONException) {
             null
         }
-        set(v) = p.edit {
-            putString("theme_before", v?.let { b ->
-                JSONObject().apply {
-                    b.phone?.let { put("phone", write(it).toString()) }
-                    b.watch?.let { put("watch", it.id).put("colors", JSONArray(it.colors)) }
-                    b.face?.let { put("face", it) }
-                }.toString()
-            })
-        }
-
-    private fun write(c: Choice) = JSONObject().put("id", c.id).putOpt("accent", c.accent).putOpt("second", c.second)
-
-    private fun choice(s: String?): Choice? = try {
-        s?.let { JSONObject(it) }?.let { o ->
-            Choice(o.getString("id"), if (o.has("accent")) o.getInt("accent") else null, if (o.has("second")) o.getInt("second") else null)
-        }?.takeIf { c -> THEMES.any { it.id == c.id } }
-    } catch (_: JSONException) {
-        null
-    }
+        set(v) = p.edit { putString("look", v?.written()) }
 
     private fun write(s: Snapshot) = JSONObject().apply {
         put("at", s.at)
         with(s.hello) {
-            put("hello", JSONArray(listOf(protocol, engine, flags, frame, window, total, free, packageMost, faces, facesMost, firmware, apps, appsMost)))
+            put("hello", JSONArray(listOf(protocol, engine, flags, frame, window, total, free, packageMost, faces, facesMost, firmware, apps, appsMost, themes, themesMost)))
         }
-        put("items", JSONArray(s.items.map { JSONArray(listOf(it.id, it.name, it.version, it.size, it.app, it.shown, it.error)) }))
+        put("items", JSONArray(s.items.map { JSONArray(listOf(it.id, it.name, it.version, it.size, it.kind.name, it.shown, it.error)) }))
     }
 
     private fun read(o: JSONObject): Snapshot {
         val h = o.getJSONArray("hello")
         val hello = Hello(
             h.getInt(0), h.getInt(1), h.getInt(2), h.getInt(3), h.getInt(4), h.getLong(5), h.getLong(6), h.getLong(7),
-            h.getInt(8), h.getInt(9), h.getString(10), h.getInt(11), h.getInt(12),
+            h.getInt(8), h.getInt(9), h.getString(10), h.getInt(11), h.getInt(12), h.getInt(13), h.getInt(14),
         )
         val l = o.getJSONArray("items")
         val items = List(l.length()) {
             val i = l.getJSONArray(it)
-            Installed(i.getString(0), i.getString(1), i.getLong(2), i.getLong(3), i.getBoolean(4), i.getBoolean(5), i.getString(6))
+            Installed(i.getString(0), i.getString(1), i.getLong(2), i.getLong(3), Kind.valueOf(i.getString(4)), i.getBoolean(5), i.getString(6))
         }
         return Snapshot(hello, items, o.getLong("at"))
     }

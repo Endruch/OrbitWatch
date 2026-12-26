@@ -7,7 +7,7 @@ for f in $W/src/lua/*.c; do
   [ "$O/lua/$n" -nt "$f" ] && [ "$O/lua/$n" -nt $W/src/lua/luaconf.h ] || clang $CF -DLUAI_ASSERT -c "$f" -o "$O/lua/$n" &
   [ "$O/lua2/$n" -nt "$f" ] && [ "$O/lua2/$n" -nt $W/src/lua/luaconf.h ] || clang -Os -w -c "$f" -o "$O/lua2/$n" &
 done; wait
-for f in faces/digital faces/dial faces/orbit apps/stopwatch; do python3 $R/tools/orbit.py pack $R/$f -o $O/pk/$(basename $f).owp >/dev/null || exit 1; done
+for f in faces/digital faces/dial faces/orbit apps/stopwatch $R/themes/*; do f=${f#$R/}; python3 $R/tools/orbit.py pack $R/$f -o $O/pk/$(basename $f).owp >/dev/null || exit 1; done
 for f in t1 t2 t3 broken; do
   mkdir -p $O/pk/$f
   echo "{\"id\": \"$f\", \"name\": \"Test face $f WWW\", \"version\": 1, \"type\": \"face\", \"engine\": 1}" > $O/pk/$f/manifest.json
@@ -32,7 +32,7 @@ $O/calls $O & P="$P $!"
 $O/clock $O & P="$P $!"
 $O/style & P="$P $!"
 $O/aod $O $O/pk & P="$P $!"
-$O/theme $O & P="$P $!"
+$O/theme $O $O/pk & P="$P $!"
 A=$R/android/app/src/main/res; $O/lang $O $A/raw/watch.txt $A/raw-ru/watch.txt & P="$P $!"
 $O/pairing & P="$P $!"
 $O/touch & P="$P $!"

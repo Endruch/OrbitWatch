@@ -447,6 +447,7 @@ static Runtime *rt_open(uint8_t *blob, size_t n, char *err, size_t cap, AppData 
   if (!r) return heap_caps_free(blob), heap_caps_free(data), heap_caps_free(style), snprintf(err, cap, "out of memory"), nullptr;
   memset(r, 0, sizeof *r), r->blob = blob, r->blob_n = n, r->data = data, r->style = style;
   const char *e = pack_head(blob, n, n, r->pack, r->man);
+  if (!e && r->man.kind == K_THEME) e = "not a face or an app";
   if (!e && r->man.engine > ENGINE_V) e = "needs a newer firmware";
   if (!e) e = pictures_check(blob, r->pack);
   if (!e && !(r->L = lua_newstate(rt_alloc, r))) e = "out of memory";

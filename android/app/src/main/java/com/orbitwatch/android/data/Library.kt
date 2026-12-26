@@ -7,11 +7,13 @@ import com.orbitwatch.android.engine.About
 import com.orbitwatch.android.engine.Engine
 import com.orbitwatch.android.engine.PackageError
 import com.orbitwatch.android.protocol.Installed
+import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.PACKAGE_MOST
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -19,32 +21,34 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-class Package(val about: About, val bytes: ByteArray, val imported: Boolean) {
+class Package(val about: About, val bytes: ByteArray, val imported: Boolean, val look: Look? = null) {
     val id get() = about.id
     val name get() = about.name
-    val app get() = about.app
-    val styled get() = !about.app && about.engine >= 3
+    val kind get() = about.kind
+    val styled get() = kind == Kind.FACE && about.engine >= 3
 
-    fun same(i: Installed) = i.id == id && i.app == app && i.version == about.version && i.size == bytes.size.toLong()
+    fun same(i: Installed) = i.id == id && i.kind == kind && i.version == about.version && i.size == bytes.size.toLong()
+}
+
+private fun files(pack: ByteArray): List<Pair<String, ByteArray>> {
+    val b = ByteBuffer.wrap(pack, 4, pack.size - 4).order(ByteOrder.LITTLE_ENDIAN)
+    val files = List(b.getShort().toInt()) { String(ByteArray(b.get().toInt()).also { n -> b.get(n) }) to b.getInt() }
+    var at = b.position()
+    return files.map { (file, size) ->
+        at = at + 3 and 3.inv()
+        file to pack.copyOfRange(at, at + size).also { at += size }
+    }
 }
 
 fun renamed(pack: ByteArray, id: String, name: String): ByteArray {
-    val b = ByteBuffer.wrap(pack, 4, pack.size - 4).order(ByteOrder.LITTLE_ENDIAN)
-    val files = List(b.getShort().toInt()) { ByteArray(b.get().toInt()).also { n -> b.get(n) } to b.getInt() }
-    var at = b.position()
-    val whole = files.mapIndexed { i, (file, size) ->
-        at = at + 3 and 3.inv()
-        val body = pack.copyOfRange(at, at + size)
-        at += size
-        file to if (i == 0) JSONObject(String(body)).put("id", id).put("name", name).toString().toByteArray() else body
-    }
+    val whole = files(pack).mapIndexed { i, (file, body) -> file to if (i == 0) JSONObject(String(body)).put("id", id).put("name", name).toString().toByteArray() else body }
     val out = ByteArrayOutputStream()
     fun number(v: Int, n: Int) = repeat(n) { out.write(v shr 8 * it and 0xFF) }
     out.write(pack, 0, 4)
     number(whole.size, 2)
     for ((file, body) in whole) {
-        out.write(file.size)
-        out.write(file)
+        out.write(file.length)
+        out.write(file.toByteArray())
         number(body.size, 4)
     }
     for ((_, body) in whole) {
@@ -52,6 +56,16 @@ fun renamed(pack: ByteArray, id: String, name: String): ByteArray {
         out.write(body)
     }
     return out.toByteArray()
+}
+
+private suspend fun packed(bytes: ByteArray, imported: Boolean): Package {
+    val about = Engine.check(bytes)
+    val look = if (about.kind == Kind.THEME) try {
+        Look.read(String(files(bytes).first { it.first == "theme.json" }.second))
+    } catch (_: JSONException) {
+        throw PackageError("bad theme.json")
+    } else null
+    return Package(about, bytes, imported, look)
 }
 
 class Library(private val context: Context) {
@@ -67,7 +81,7 @@ class Library(private val context: Context) {
 
     private suspend fun read(name: String, imported: Boolean, bytes: () -> ByteArray): Package? = try {
         val b = bytes()
-        Package(Engine.check(b), b, imported)
+        packed(b, imported)
     } catch (e: PackageError) {
         Log.w("OrbitWatch", "package $name: ${e.reason}")
         null
@@ -86,7 +100,7 @@ class Library(private val context: Context) {
     suspend fun import(uri: Uri): Package = withContext(Dispatchers.IO) {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readNBytes(PACKAGE_MOST + 1) } ?: throw IOException("no file")
         if (bytes.size > PACKAGE_MOST) throw PackageError("package too big")
-        val p = Package(Engine.check(bytes), bytes, true)
+        val p = packed(bytes, true)
         save(p)
         p
     }
@@ -97,7 +111,7 @@ class Library(private val context: Context) {
         val name = p.name.replace(Regex(" \\d+$"), "")
         val n = (2..999).first { "${id.take(20)}-$it" !in ids }
         val bytes = renamed(p.bytes, "${id.take(20)}-$n", "${name.take(16)} $n")
-        val made = Package(Engine.check(bytes), bytes, true)
+        val made = packed(bytes, true)
         save(made)
         made
     }

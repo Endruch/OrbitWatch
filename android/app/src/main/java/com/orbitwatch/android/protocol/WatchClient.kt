@@ -159,11 +159,11 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         call(Op.ABORT)
     }
 
-    suspend fun install(id: String, app: Boolean, pack: ByteArray, hello: Hello, progress: (Int) -> Unit, checking: () -> Unit) = turn.withLock {
+    suspend fun install(id: String, kind: Kind, pack: ByteArray, hello: Hello, progress: (Int) -> Unit, checking: () -> Unit) = turn.withLock {
         val one = setOf(Status.OK)
         val name = id(id)
         val begin = ByteBuffer.allocate(37 + name.size).order(ByteOrder.LITTLE_ENDIAN)
-            .put(if (app) 1 else 0).putInt(pack.size).put(MessageDigest.getInstance("SHA-256").digest(pack)).put(name).array()
+            .put(kind.ordinal.toByte()).putInt(pack.size).put(MessageDigest.getInstance("SHA-256").digest(pack)).put(name).array()
         var at = Reader(ask(Op.BEGIN, begin, 4000, 4, one).second).u32().toInt()
         progress(at)
         while (true) {
@@ -215,17 +215,6 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
             }
         }
         return at
-    }
-
-    suspend fun theme(): WatchTheme {
-        val r = Reader(call(Op.THEME).second)
-        r.u8()
-        return WatchTheme(r.string(), List(r.u8()) { r.u8() shl 16 or (r.u8() shl 8) or r.u8() })
-    }
-
-    suspend fun setTheme(t: WatchTheme) {
-        val colors = t.colors.flatMap { listOf((it shr 16).toByte(), (it shr 8).toByte(), it.toByte()) }.toByteArray()
-        call(Op.THEME_SET, if (t.id.isEmpty()) ByteArray(2) else id(t.id) + t.colors.size.toByte() + colors)
     }
 
     suspend fun callsInfo(): CallsInfo {

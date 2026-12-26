@@ -49,6 +49,7 @@ import com.orbitwatch.android.R
 import com.orbitwatch.android.Transfer
 import com.orbitwatch.android.Trouble
 import com.orbitwatch.android.WatchState
+import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.Status
 import java.util.Locale
 
@@ -87,7 +88,11 @@ fun TransferPage(t: Transfer, s: WatchState) {
         Column(Modifier.fillMaxSize().padding(EDGE), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                 Progress(part, Modifier.fillMaxWidth().aspectRatio(1f))
-                if (t.pack.app) AppIcon(t.pack, t.pack.name, faceInput(s), 112.dp) else Face(t.pack, t.pack.name, 150.dp, faceInput(s))
+                when (t.pack.kind) {
+                    Kind.APP -> AppIcon(t.pack, t.pack.name, faceInput(s), 112.dp)
+                    Kind.THEME -> ThemePicture(t.pack, t.pack.name, s, 150.dp)
+                    Kind.FACE -> Face(t.pack, t.pack.name, 150.dp, faceInput(s))
+                }
             }
             Text(if (t.phase == Phase.DONE || t.phase == Phase.FAILED) t.pack.name else "${(part * 100).toInt()}%", style = Words.title)
             Spacer(Modifier.height(8.dp))
@@ -171,7 +176,8 @@ fun DevicePage(s: WatchState, back: () -> Unit) {
                 Entry(stringResource(R.string.protocol), "${h.protocol}")
                 if (h.ready) Entry(stringResource(R.string.storage), stringResource(R.string.storage_of, bytes(c, h.free), bytes(c, h.total)))
                 Entry(stringResource(R.string.tab_faces), stringResource(R.string.storage_of, "${s.faces.size}", "${h.facesMost}"))
-                Entry(stringResource(R.string.tab_apps), stringResource(R.string.storage_of, "${s.apps.size}", "${h.appsMost}"))
+                Entry(stringResource(R.string.tab_apps), stringResource(R.string.storage_of, "${s.of(Kind.APP).size}", "${h.appsMost}"))
+                if (h.themesMost > 0) Entry(stringResource(R.string.tab_themes), stringResource(R.string.storage_of, "${s.of(Kind.THEME).size}", "${h.themesMost}"))
             }
             Entry(stringResource(R.string.last_sync), if (s.syncedAt > 0) whenWords(s.syncedAt) else stringResource(R.string.never))
             s.trouble?.let { Text(troubleWords(it), Modifier.padding(vertical = 12.dp), style = Words.small, color = Ink.orange) }

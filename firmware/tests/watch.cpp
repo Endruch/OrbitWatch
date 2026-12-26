@@ -20,7 +20,7 @@ int main(int c, char **v) {
     if (ch != '\n') { if (n < (int)sizeof line) line[n++] = ch; continue; }
     const size_t k = line_read(line, n, f); n = -1;
     if (!k || (lose && rand() % lose == 0)) continue;
-    const size_t m = calls_op(f[0]) ? calls_handle(CH_USB, f, k, out) : time_op(f[0]) ? time_handle(CH_USB, f, k, out) : theme_op(f[0]) ? theme_handle(CH_USB, f, k, out) : lang_op(f[0]) ? lang_handle(CH_USB, f, k, out) : store_handle(f, k, out);
+    const size_t m = calls_op(f[0]) ? calls_handle(CH_USB, f, k, out) : time_op(f[0]) ? time_handle(CH_USB, f, k, out) : lang_op(f[0]) ? lang_handle(CH_USB, f, k, out) : store_handle(f, k, out);
     if (crash && up.on && up.got >= crash) _exit(9);
     if (rand() % 5 == 0) dprintf(1, "loop: longest gap 15 ms (rest 15); heap 1, least 1\n");
     if (!m || (lose && rand() % lose == 0)) continue;

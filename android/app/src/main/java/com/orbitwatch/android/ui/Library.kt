@@ -47,21 +47,44 @@ import com.orbitwatch.android.R
 import com.orbitwatch.android.WatchState
 import com.orbitwatch.android.data.Package
 import com.orbitwatch.android.engine.PackageError
+import com.orbitwatch.android.protocol.Hello
 import com.orbitwatch.android.protocol.Installed
+import com.orbitwatch.android.protocol.Kind
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.util.Locale
+
+val Kind.page get() = name.lowercase(Locale.ROOT) + ":"
 
 private class Item(val id: String, val name: String, val pack: Package?, val installed: Installed?)
 
+private val Kind.tab get() = when (this) {
+    Kind.FACE -> R.string.tab_faces
+    Kind.APP -> R.string.tab_apps
+    Kind.THEME -> R.string.tab_themes
+}
+
+private val Kind.empty get() = when (this) {
+    Kind.FACE -> R.string.faces_empty
+    Kind.APP -> R.string.apps_empty
+    Kind.THEME -> R.string.themes_empty
+}
+
+private fun Hello.most(kind: Kind) = when (kind) {
+    Kind.FACE -> facesMost
+    Kind.APP -> appsMost
+    Kind.THEME -> themesMost
+}
+
 @Composable
-fun LibraryPage(apps: Boolean, s: WatchState, packages: List<Package>, open: (String) -> Unit) {
+fun LibraryPage(kind: Kind, s: WatchState, packages: List<Package>, open: (String) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(if (s.paired) 0 else 1) }
-    val installed = if (apps) s.apps else s.faces
+    val apps = kind == Kind.APP
+    val installed = s.of(kind)
     val list = if (tab == 0) installed.map { i -> Item(i.id, i.name, packages.firstOrNull { it.same(i) }, i) }
-    else packages.filter { it.app == apps }.map { p -> Item(p.id, p.name, p, installed.firstOrNull { it.id == p.id }) }
-    val kind = if (apps) "app:" else "face:"
+    else packages.filter { it.kind == kind }.map { p -> Item(p.id, p.name, p, installed.firstOrNull { it.id == p.id }) }
     val input = faceInput(s)
-    Page(stringResource(if (apps) R.string.tab_apps else R.string.tab_faces), action = { OpenFile(open) }) {
+    Page(stringResource(kind.tab), action = { OpenFile(open) }) {
         Tabs(listOf(stringResource(R.string.on_watch), stringResource(R.string.on_phone)), tab) { tab = it }
         LazyVerticalGrid(
             GridCells.Fixed(if (apps) 1 else 2), Modifier.weight(1f), contentPadding = PaddingValues(EDGE, 12.dp),
@@ -70,16 +93,16 @@ fun LibraryPage(apps: Boolean, s: WatchState, packages: List<Package>, open: (St
             val h = s.hello
             if (tab == 0) item("count", { GridItemSpan(maxLineSpan) }) {
                 if (list.isEmpty()) Text(
-                    stringResource(if (!s.paired) R.string.no_watch else if (apps) R.string.apps_empty else R.string.faces_empty),
+                    stringResource(if (!s.paired) R.string.no_watch else kind.empty),
                     Modifier.fillMaxWidth().padding(vertical = 64.dp), style = Words.small, textAlign = TextAlign.Center,
                 )
-                else if (h != null) Text(stringResource(R.string.installed_of, list.size, if (apps) h.appsMost else h.facesMost), style = Words.small, color = Ink.link)
+                else if (h != null) Text(stringResource(R.string.installed_of, list.size, h.most(kind)), style = Words.small, color = Ink.link)
             }
             items(list, { it.id }) { i ->
-                if (apps) Entry(i.name, if (tab == 0) "" else status(i), { AppIcon(i.pack, i.name, input) }) { open(kind + i.id) }
-                else Column(Modifier.fillMaxWidth().clickable { open(kind + i.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (apps) Entry(i.name, if (tab == 0) "" else status(i), { AppIcon(i.pack, i.name, input) }) { open(kind.page + i.id) }
+                else Column(Modifier.fillMaxWidth().clickable { open(kind.page + i.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     val shown = i.installed?.shown == true
-                    Face(i.pack, i.name, 138.dp, input, chosen = shown)
+                    if (kind == Kind.THEME) ThemePicture(i.pack, i.name, s, 138.dp, shown) else Face(i.pack, i.name, 138.dp, input, chosen = shown)
                     Spacer(Modifier.height(10.dp))
                     Text(i.name, style = Words.row, textAlign = TextAlign.Center)
                     Text(status(i), style = Words.small, color = if (shown) Ink.orange else Ink.dim)
@@ -92,11 +115,12 @@ fun LibraryPage(apps: Boolean, s: WatchState, packages: List<Package>, open: (St
 @Composable
 private fun status(i: Item): String {
     val on = i.installed
+    val theme = (on?.kind ?: i.pack?.kind) == Kind.THEME
     return when {
-        on == null -> stringResource(R.string.not_installed)
+        on == null -> stringResource(if (theme) R.string.theme_not_installed else R.string.not_installed)
         on.error.isNotEmpty() -> on.error
         i.pack != null && !i.pack.same(on) -> stringResource(R.string.update_available)
-        on.shown && !on.app -> stringResource(R.string.active)
+        on.shown && on.kind != Kind.APP -> stringResource(if (theme) R.string.theme_active else R.string.active)
         else -> stringResource(R.string.on_watch)
     }
 }
@@ -109,7 +133,7 @@ private fun OpenFile(open: (String) -> Unit) {
         if (uri != null) scope.launch {
             val words = try {
                 val p = Hub.library.import(uri)
-                open((if (p.app) "app:" else "face:") + p.id)
+                open(p.kind.page + p.id)
                 return@launch
             } catch (e: PackageError) {
                 context.getString(R.string.error_file, e.reason)
@@ -135,9 +159,11 @@ private fun OpenFile(open: (String) -> Unit) {
 }
 
 @Composable
-fun ItemPage(id: String, app: Boolean, s: WatchState, packages: List<Package>, open: (String) -> Unit, back: () -> Unit) {
-    val on = s.items.firstOrNull { it.id == id && it.app == app }
-    val pack = packages.firstOrNull { it.id == id && it.app == app }
+fun ItemPage(id: String, kind: Kind, s: WatchState, packages: List<Package>, open: (String) -> Unit, back: () -> Unit) {
+    val app = kind == Kind.APP
+    val theme = kind == Kind.THEME
+    val on = s.items.firstOrNull { it.id == id && it.kind == kind }
+    val pack = packages.firstOrNull { it.id == id && it.kind == kind }
     val name = pack?.name ?: on?.name
     if (name == null) return LaunchedEffect(id) { back() }
     val same = on != null && pack?.same(on) == true
@@ -153,18 +179,21 @@ fun ItemPage(id: String, app: Boolean, s: WatchState, packages: List<Package>, o
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth(), Alignment.Center) {
                 val shownPack = if (on != null && !same && pack == null) null else pack
-                if (app) AppIcon(shownPack, name, input, 112.dp) else Face(shownPack, name, 220.dp, input, live = true)
+                if (theme) { if (shownPack != null) ThemePictures(shownPack, s) else ThemePicture(null, name, s, 170.dp) }
+                else if (app) AppIcon(shownPack, name, input, 112.dp) else Face(shownPack, name, 220.dp, input, live = true)
             }
             Spacer(Modifier.height(24.dp))
-            Entry(stringResource(R.string.on_watch), if (on == null) stringResource(R.string.not_installed) else if (on.shown && !app) stringResource(R.string.active) else "v${on.version}")
+            Entry(stringResource(R.string.on_watch), if (on == null) stringResource(if (theme) R.string.theme_not_installed else R.string.not_installed) else if (on.shown && !app) stringResource(if (theme) R.string.theme_active else R.string.active) else "v${on.version}")
             if (pack != null) Entry(stringResource(R.string.on_phone), (if (pack.imported) stringResource(R.string.imported) + " · " else "") + "v${pack.about.version}")
             Entry(stringResource(R.string.size), bytes(context, on?.size ?: pack!!.bytes.size.toLong()))
             if (pack?.styled == true) Entry(stringResource(R.string.style), if (on != null && id in unsent) stringResource(R.string.not_sent) else if (id in styles) stringResource(R.string.customized) else "") { open("edit:$id") }
             on?.error?.takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(vertical = 12.dp), style = Words.small, color = Ink.orange) }
             s.trouble?.let { Text(troubleWords(it), Modifier.padding(vertical = 12.dp), style = Words.small, color = Ink.orange) }
+            val taken = s.hello?.most(kind) != 0
+            if (!taken) Text(stringResource(R.string.theme_unsupported), Modifier.padding(vertical = 12.dp), style = Words.small, color = Ink.orange)
             Spacer(Modifier.height(24.dp))
             if (pack != null && !same) BigButton(
-                stringResource(if (on != null) R.string.update_available else if (app) R.string.install else R.string.install_face), s.paired && s.busy == null,
+                stringResource(if (on != null) R.string.update_available else if (app) R.string.install else R.string.install_face), s.paired && s.busy == null && taken,
             ) { Hub.install(pack) }
             if (on != null && (app || !on.shown)) {
                 if (same || pack == null) BigButton(stringResource(if (app) R.string.open_on_watch else R.string.apply), free) { Hub.use(id) }
@@ -176,7 +205,7 @@ fun ItemPage(id: String, app: Boolean, s: WatchState, packages: List<Package>, o
                     try {
                         val made = Hub.library.copy(pack, s.items.map { it.id }.toSet())
                         Hub.setStyle(made.id, Hub.styleOf(id))
-                        open("face:${made.id}")
+                        open(Kind.FACE.page + made.id)
                     } catch (e: PackageError) {
                         Toast.makeText(context, e.reason, Toast.LENGTH_LONG).show()
                     } catch (_: IOException) {

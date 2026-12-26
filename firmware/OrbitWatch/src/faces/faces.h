@@ -375,7 +375,6 @@ static void store_task(void *) {
         }
         if (m.ch == CH_WATCH) store_quiet();
         const size_t n = calls_op(m.b[0]) ? calls_handle(m.ch, m.b, m.n, out) : time_op(m.b[0]) ? time_handle(m.ch, m.b, m.n, out)
-                       : theme_op(m.b[0]) ? theme_handle(m.ch, m.b, m.n, out)
                        : lang_op(m.b[0]) ? lang_handle(m.ch, m.b, m.n, out) : store_handle(m.b, m.n, out);
         if (m.ch != CH_WATCH && n) {
           if (m.b[0] >= OP_FINISH) memcpy(last[m.ch], out, n), last_n[m.ch] = n, last_h[m.ch] = h, last_ms[m.ch] = millis();

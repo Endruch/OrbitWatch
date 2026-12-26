@@ -12,19 +12,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 import com.orbitwatch.android.data.Look
-import com.orbitwatch.android.data.THEMES
 
 object Ink {
-    private var chosen by mutableStateOf(THEMES[0].look)
-    private var tried by mutableStateOf<Look?>(null)
-    private val look get() = tried ?: chosen
+    private var look by mutableStateOf(Look.OWN)
 
     fun wear(l: Look) {
-        chosen = l
-    }
-
-    fun tryOn(l: Look?) {
-        tried = l
+        look = l
     }
 
     val black get() = Color(look.bg)

@@ -2,28 +2,29 @@ package com.orbitwatch.android
 
 import android.annotation.SuppressLint
 import android.content.Context
-import com.orbitwatch.android.data.Before
 import com.orbitwatch.android.data.CallSettings
-import com.orbitwatch.android.data.Choice
 import com.orbitwatch.android.data.Library
+import com.orbitwatch.android.data.Look
 import com.orbitwatch.android.data.Package
 import com.orbitwatch.android.data.Snapshot
 import com.orbitwatch.android.data.Store
-import com.orbitwatch.android.data.THEMES
 import com.orbitwatch.android.link.Session
 import com.orbitwatch.android.link.WatchService
 import com.orbitwatch.android.protocol.Hello
 import com.orbitwatch.android.protocol.Installed
+import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WatchRefused
-import com.orbitwatch.android.protocol.WatchTheme
 import com.orbitwatch.android.ui.Ink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -53,15 +54,13 @@ data class WatchState(
     val transfer: Transfer? = null,
     val busy: String? = null,
     val trouble: Trouble? = null,
-    val theme: WatchTheme? = null,
-    val phoneTheme: Choice = Choice(THEMES[0].id),
-    val themeEdits: Map<String, Choice> = emptyMap(),
-    val before: Before? = null,
 ) {
     val ready get() = link == Link.READY
-    val face get() = items.firstOrNull { it.shown && !it.app }
-    val faces get() = items.filter { !it.app }
-    val apps get() = items.filter { it.app }
+    val face get() = items.firstOrNull { it.shown && it.kind == Kind.FACE }
+    val theme get() = items.firstOrNull { it.shown && it.kind == Kind.THEME }
+    val faces get() = of(Kind.FACE)
+
+    fun of(kind: Kind) = items.filter { it.kind == kind }
 }
 
 @SuppressLint("StaticFieldLeak")
@@ -95,16 +94,23 @@ object Hub {
             items = s?.items.orEmpty(),
             syncedAt = s?.at ?: 0,
             calls = store.calls,
-            phoneTheme = store.phoneTheme,
-            themeEdits = store.themeEdits,
-            before = store.before,
         )
-        Ink.wear(store.phoneTheme.look)
-        scope.launch { library.load() }
+        store.look?.let { Ink.wear(it) }
+        scope.launch {
+            library.load()
+            combine(now.map { it.theme?.id }.distinctUntilChanged(), library.packages) { id, all ->
+                if (id == null) Look.OWN else all.firstOrNull { it.kind == Kind.THEME && it.id == id }?.look
+            }.collect { if (it != null) wear(it) }
+        }
         WatchService.start(context)
     }
 
-    private fun WatchState.unpaired() = WatchState(calls = calls, phoneTheme = phoneTheme, themeEdits = themeEdits)
+    private fun WatchState.unpaired() = WatchState(calls = calls)
+
+    private fun wear(look: Look) {
+        store.look = look
+        Ink.wear(look)
+    }
 
     fun update(f: (WatchState) -> WatchState) = now.update(f)
 
@@ -165,7 +171,7 @@ object Hub {
 
     fun install(p: Package) {
         if (state.value.transfer?.going == true) return
-        if (!p.app && p.id in looks.value) unsent(waiting.value + p.id)
+        if (p.kind == Kind.FACE && p.id in looks.value) unsent(waiting.value + p.id)
         update { it.copy(transfer = Transfer(p, Phase.WAITING)) }
         session?.transferWanted()
     }
@@ -184,55 +190,6 @@ object Hub {
     fun use(id: String) = command(id) { it.use(id) }
 
     fun remove(id: String) = command(id) { it.remove(id) }
-
-    fun editTheme(c: Choice) {
-        val edits = if (c == Choice(c.id)) state.value.themeEdits - c.id else state.value.themeEdits + (c.id to c)
-        store.themeEdits = edits
-        update { it.copy(themeEdits = edits) }
-    }
-
-    fun applyTheme(c: Choice, watch: Boolean, phone: Boolean, face: Package?) {
-        val s = state.value
-        if (s.busy != null || s.transfer?.going == true) return
-        val before = Before(if (phone) s.phoneTheme else null, if (watch) s.theme else null, if (face != null) s.face?.id else null)
-        val finish = {
-            if (phone) wear(c)
-            remember(before)
-        }
-        if (!watch && face == null) return finish()
-        command(c.id) { session ->
-            if (watch) session.setTheme(WatchTheme(c.id, c.look.forWatch))
-            finish()
-            if (face == null) return@command
-            if (state.value.items.any { face.same(it) }) session.use(face.id) else install(face)
-        }
-    }
-
-    fun themeBack() {
-        val s = state.value
-        val b = s.before ?: return
-        val finish = {
-            b.phone?.let { wear(it) }
-            remember(null)
-        }
-        if (b.watch == null && b.face == null) return finish()
-        command("") { session ->
-            b.watch?.let { session.setTheme(it) }
-            b.face?.takeIf { f -> state.value.faces.any { it.id == f } }?.let { session.use(it) }
-            finish()
-        }
-    }
-
-    private fun wear(c: Choice) {
-        store.phoneTheme = c
-        update { it.copy(phoneTheme = c) }
-        Ink.wear(c.look)
-    }
-
-    private fun remember(b: Before?) {
-        store.before = b
-        update { it.copy(before = b) }
-    }
 
     fun sync() = command("") { it.syncAll() }
 

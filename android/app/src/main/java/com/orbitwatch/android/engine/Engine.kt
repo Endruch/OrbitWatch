@@ -1,15 +1,17 @@
 package com.orbitwatch.android.engine
 
 import android.graphics.Bitmap
+import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.Style
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class PackageError(val reason: String) : Exception(reason)
 
-data class About(val id: String, val name: String, val app: Boolean, val version: Long, val engine: Int)
+data class About(val id: String, val name: String, val kind: Kind, val version: Long, val engine: Int)
 
 data class FaceInput(val at: ZonedDateTime, val battery: Int, val hours24: Boolean, val connected: Boolean) {
     fun packed() = intArrayOf(
@@ -41,6 +43,7 @@ object Engine {
     }
 
     private external fun open(pack: ByteArray, style: ByteArray, about: Array<String?>): Long
+    private external fun theme(pack: ByteArray, about: Array<String?>): Boolean
     private external fun parts(handle: Long): Array<String>
     private external fun close(handle: Long)
     private external fun draw(handle: Long, state: IntArray, preview: Boolean, background: Int, out: IntArray): String?
@@ -62,7 +65,14 @@ object Engine {
         }
     }
 
-    suspend fun check(pack: ByteArray): About = once(pack) { it.about }
+    suspend fun check(pack: ByteArray): About {
+        val words = arrayOfNulls<String>(6)
+        if (!withContext(thread) { theme(pack, words) }) return once(pack) { it.about }
+        words[0]?.let { throw PackageError(it) }
+        return about(words)
+    }
+
+    private fun about(words: Array<String?>) = About(words[1]!!, words[2]!!, Kind.valueOf(words[3]!!.uppercase(Locale.ROOT)), words[4]!!.toLong(), words[5]!!.toInt())
 
     suspend fun face(pack: ByteArray, style: Style, input: FaceInput): Bitmap = once(pack, style) { faceNow(it, input) }
 
@@ -87,7 +97,7 @@ object Engine {
         val words = arrayOfNulls<String>(6)
         val handle = open(pack, style.packed(), words)
         if (handle == 0L) throw PackageError(words[0].orEmpty())
-        return Running(handle, About(words[1]!!, words[2]!!, words[3] == "app", words[4]!!.toLong(), words[5]!!.toInt()))
+        return Running(handle, about(words))
     }
 
     private fun stopNow(running: Running) {

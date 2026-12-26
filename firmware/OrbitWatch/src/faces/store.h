@@ -15,6 +15,7 @@
 #define PROTO_V 1
 #define FACES_MAX 16
 #define PROGS_MAX 16
+#define THEMES_MAX 16
 #define SYNC_BYTES 32768
 
 enum Op : uint8_t { OP_HELLO = 1, OP_LIST, OP_BEGIN, OP_DATA, OP_FINISH, OP_ABORT, OP_REMOVE, OP_USE, OP_FORMAT, OP_STYLE = 0x40, OP_STYLE_GET };
@@ -32,8 +33,12 @@ static FaceInfo faces[FACES_MAX];
 static int faces_n;
 static FaceInfo progs[PROGS_MAX];
 static int progs_n;
+static FaceInfo themes[THEMES_MAX];
+static int themes_n;
 static char face_cur[ID_MAX + 1];
-static volatile uint32_t faces_rev, progs_rev;
+static volatile uint32_t faces_rev, progs_rev, themes_rev;
+struct Shelf { FaceInfo *v; int *n; int max; volatile uint32_t *rev; };
+static const Shelf SHELF[KINDS] = {{faces, &faces_n, FACES_MAX, &faces_rev}, {progs, &progs_n, PROGS_MAX, &progs_rev}, {themes, &themes_n, THEMES_MAX, &themes_rev}};
 static bool store_ok, store_needs_format, store_safe;
 static char store_dir[96] = "/fs";
 
@@ -47,6 +52,8 @@ static bool app_open(const char *id, char *err, size_t cap);
 static void app_unload();
 static void app_flush();
 static void lang_load();
+static const char *theme_id();
+static void theme_wear(const char *id, const ThemeColors *c);
 static void app_call(const char *id);
 static void face_take(bool show);
 static void face_unload();
@@ -56,7 +63,8 @@ static void *store_mem(size_t n);
 static void store_mem_free(void *p);
 
 static struct {
-  bool on, app;
+  bool on;
+  uint8_t kind;
   FILE *f;
   char id[ID_MAX + 1];
   uint32_t size, got, synced, ms;
@@ -121,18 +129,27 @@ static int info_find(const FaceInfo *v, int n, const char *id) {
 }
 static int face_find(const char *id) { return info_find(faces, faces_n, id); }
 static int prog_find(const char *id) { return info_find(progs, progs_n, id); }
-static void rev_up(bool app) { app ? progs_rev = progs_rev + 1 : faces_rev = faces_rev + 1; }
-static void info_drop(bool app, int i) {
-  FaceInfo *v = app ? progs : faces;
-  int &n = app ? progs_n : faces_n;
+static int item_kind(const char *id, int *at = nullptr) {
+  for (int k = 0; k < KINDS; k++) {
+    const int i = info_find(SHELF[k].v, *SHELF[k].n, id);
+    if (i < 0) continue;
+    if (at) *at = i;
+    return k;
+  }
+  return -1;
+}
+static void rev_up(int kind) { *SHELF[kind].rev = *SHELF[kind].rev + 1; }
+static void info_drop(int kind, int i) {
+  FaceInfo *v = SHELF[kind].v;
+  int &n = *SHELF[kind].n;
   faces_lock();
   for (n--; i < n; i++) v[i] = v[i + 1];
-  rev_up(app);
+  rev_up(kind);
   faces_unlock();
 }
 static void face_put(const Manifest &m, uint32_t size) {
-  FaceInfo *v = m.app ? progs : faces;
-  int &n = m.app ? progs_n : faces_n;
+  FaceInfo *v = SHELF[m.kind].v;
+  int &n = *SHELF[m.kind].n;
   faces_lock();
   int i = info_find(v, n, m.id);
   if (i < 0) {
@@ -141,13 +158,14 @@ static void face_put(const Manifest &m, uint32_t size) {
   FaceInfo &f = v[i];
   memset(&f, 0, sizeof f);
   strcpy(f.id, m.id), strcpy(f.name, m.name), f.version = m.version, f.size = size;
-  rev_up(m.app);
+  rev_up(m.kind);
   faces_unlock();
 }
 static void face_err(const char *id, const char *err) {
   faces_lock();
-  const int i = face_find(id), k = prog_find(id);
-  if (i >= 0 || k >= 0) snprintf(i >= 0 ? faces[i].err : progs[k].err, sizeof faces[0].err, "%s", err), rev_up(i < 0);
+  int i;
+  const int k = item_kind(id, &i);
+  if (k >= 0) snprintf(SHELF[k].v[i].err, sizeof faces[0].err, "%s", err), rev_up(k);
   faces_unlock();
 }
 static void cur_set(const char *id, bool keep = true) {
@@ -164,6 +182,24 @@ static bool face_show(const char *id, char *err, size_t cap) {
   face_take(true), face_err(id, "");
   if (strcmp(face_cur, id)) cur_set(id);
   return true;
+}
+static const char *theme_open(const uint8_t *b, size_t n, Manifest &m, ThemeColors &c) {
+  Pack k;
+  if (const char *e = pack_head(b, n, n, k, m)) return e;
+  if (m.kind != K_THEME) return "not a theme";
+  if (m.engine > ENGINE_V) return "needs a newer firmware";
+  return theme_read(b, k, c);
+}
+static bool theme_show(const char *id, char *err, size_t cap) {
+  size_t n;
+  uint8_t *b = file_blob(path("p", id), n);
+  Manifest m;
+  ThemeColors c;
+  const char *bad = b ? theme_open(b, n, m, c) : "cannot be read";
+  store_mem_free(b);
+  face_err(id, bad ? bad : "");
+  if (bad) return snprintf(err, cap, "%s", bad), false;
+  return theme_wear(id, &c), rev_up(K_THEME), true;
 }
 static void face_any() {
   char err[80];
@@ -183,8 +219,8 @@ static void up_resume() {
   struct stat st;
   if (file_get(path("up/meta"), m, sizeof m) != sizeof m || stat(path("up/data"), &st) != 0) return up_close(true);
   m[UP_META - 1] = 0;
-  memcpy(up.sha, m, 32), up.size = get32(m + 32), up.app = m[36], strcpy(up.id, (char *)m + 37);
-  if (!id_ok(up.id, strlen(up.id)) || !up.size || up.size > PACK_MAX || st.st_size > up.size) return up_close(true);
+  memcpy(up.sha, m, 32), up.size = get32(m + 32), up.kind = m[36], strcpy(up.id, (char *)m + 37);
+  if (up.kind >= KINDS || !id_ok(up.id, strlen(up.id)) || !up.size || up.size > PACK_MAX || st.st_size > up.size) return up_close(true);
   up.on = true, up.f = nullptr, up.got = up.synced = st.st_size, up.ms = millis();
 }
 static void store_start(const char *crashed) {
@@ -203,13 +239,14 @@ static void store_start(const char *crashed) {
     const char *err = pack_head(head, n, size, k, m);
     if (!err && strcmp(m.id, id)) err = "bad id";
     if (err) memset(&m, 0, sizeof m), strcpy(m.id, id), snprintf(m.name, sizeof m.name, "%s", id);
-    if (m.app ? progs_n >= PROGS_MAX : faces_n >= FACES_MAX) continue;
+    if (*SHELF[m.kind].n >= SHELF[m.kind].max) continue;
     face_put(m, size);
     if (err) face_err(id, err);
   }
   if (d) closedir(d);
   store_mem_free(head);
   up_resume(), lang_load();
+  if (*theme_id() && info_find(themes, themes_n, theme_id()) < 0) theme_wear("", nullptr);
   store_ok = true;
   char cur[ID_MAX + 1] = {}, err[80];
   const size_t n = file_get(path("cur"), cur, ID_MAX);
@@ -219,7 +256,7 @@ static void store_start(const char *crashed) {
     cur_set(cur, false);
     if (!store_safe && strcmp(crashed, cur)) face_show(cur, err, sizeof err);
   } else if (!store_safe && !*crashed && faces_n) face_any();
-  Serial.printf("store: %d apps, %d faces, now %s%s\n", progs_n, faces_n, *face_cur ? face_cur : "none", store_safe ? " (not started: the watch kept crashing)" : "");
+  Serial.printf("store: %d themes, %d apps, %d faces, now %s%s\n", themes_n, progs_n, faces_n, *face_cur ? face_cur : "none", store_safe ? " (not started: the watch kept crashing)" : "");
 }
 
 struct Answer {
@@ -240,41 +277,44 @@ static void do_hello(Answer &a) {
   if (store_ok) store_room(total, free_);
   a.u8(PROTO_V), a.u8(ENGINE_V), a.u8(store_ok | store_needs_format << 1 | store_safe << 2);
   a.u16(FRAME_MAX), a.u8(WINDOW), a.u32(total), a.u32(free_), a.u32(PACK_MAX), a.u8(faces_n), a.u8(FACES_MAX), a.str(FIRMWARE);
-  a.u8(progs_n), a.u8(PROGS_MAX);
+  a.u8(progs_n), a.u8(PROGS_MAX), a.u8(themes_n), a.u8(THEMES_MAX);
 }
 static void do_list(Answer &a, const uint8_t *p, size_t n) {
   if (n != 1) return a.fail(ST_BAD_REQUEST, "");
-  if (p[0] >= faces_n + progs_n) return a.fail(ST_NOT_FOUND, "");
-  const bool app = p[0] >= faces_n;
-  const FaceInfo &f = app ? progs[p[0] - faces_n] : faces[p[0]];
-  a.u8(faces_n + progs_n), a.u8(faces_rev + progs_rev);
-  a.u8((!app && !strcmp(f.id, face_cur)) | (*f.err ? 2 : 0) | (app ? 4 : 0)), a.u32(f.version), a.u32(f.size);
+  int k = K_FACE, i = p[0];
+  while (k < KINDS && i >= *SHELF[k].n) i -= *SHELF[k++].n;
+  if (k == KINDS) return a.fail(ST_NOT_FOUND, "");
+  const FaceInfo &f = SHELF[k].v[i];
+  const bool shown = k != K_APP && !strcmp(f.id, k == K_FACE ? face_cur : theme_id());
+  a.u8(faces_n + progs_n + themes_n), a.u8(faces_rev + progs_rev + themes_rev);
+  a.u8(shown | (*f.err ? 2 : 0) | (k == K_APP ? 4 : k == K_THEME ? 8 : 0)), a.u32(f.version), a.u32(f.size);
   a.str(f.id), a.str(f.name), a.str(f.err);
 }
 static bool up_open() {
   if (!up.f) up.f = fopen(path("up/data"), up.got ? "ab" : "wb");
   return up.f;
 }
-static bool up_fits(bool app, const char *id) {
-  return app ? prog_find(id) >= 0 || progs_n < PROGS_MAX : face_find(id) >= 0 || faces_n < FACES_MAX;
+static bool up_fits(int kind, const char *id) {
+  return info_find(SHELF[kind].v, *SHELF[kind].n, id) >= 0 || *SHELF[kind].n < SHELF[kind].max;
 }
 static void do_begin(Answer &a, const uint8_t *p, size_t n) {
-  if (n < 38 || p[0] > 1 || p[37] != n - 38 || !id_ok((const char *)p + 38, n - 38)) return a.fail(ST_BAD_REQUEST, "");
+  if (n < 38 || p[0] >= KINDS || p[37] != n - 38 || !id_ok((const char *)p + 38, n - 38)) return a.fail(ST_BAD_REQUEST, "");
   const uint32_t size = get32(p + 1);
   char id[ID_MAX + 1] = {};
   memcpy(id, p + 38, n - 38);
-  const bool app = p[0];
-  if (up.on && up.app == app && up.size == size && !memcmp(up.sha, p + 5, 32) && !strcmp(up.id, id)) return a.u32(up.got);
+  const uint8_t kind = p[0];
+  if (up.on && up.kind == kind && up.size == size && !memcmp(up.sha, p + 5, 32) && !strcmp(up.id, id)) return a.u32(up.got);
   if (!size || size > PACK_MAX) return a.fail(ST_TOO_BIG, "");
-  if ((app ? face_find(id) : prog_find(id)) >= 0) return a.fail(ST_BAD_PACKAGE, app ? "a face has this id" : "an app has this id");
-  if (!up_fits(app, id)) return a.fail(ST_FULL, "");
+  const int other = item_kind(id);
+  if (other >= 0 && other != kind) return a.fail(ST_BAD_PACKAGE, other == K_FACE ? "a face has this id" : other == K_APP ? "an app has this id" : "a theme has this id");
+  if (!up_fits(kind, id)) return a.fail(ST_FULL, "");
   up_close(true);
   uint32_t total, free_;
   store_room(total, free_);
   if (free_ < size + 65536) return a.fail(ST_NO_SPACE, "");
   uint8_t m[UP_META] = {};
-  memcpy(m, p + 5, 32), put32(m + 32, size), m[36] = app, strcpy((char *)m + 37, id);
-  memcpy(up.sha, p + 5, 32), up.app = app, up.size = size, up.got = up.synced = 0, strcpy(up.id, id), up.ms = millis();
+  memcpy(m, p + 5, 32), put32(m + 32, size), m[36] = kind, strcpy((char *)m + 37, id);
+  memcpy(up.sha, p + 5, 32), up.kind = kind, up.size = size, up.got = up.synced = 0, strcpy(up.id, id), up.ms = millis();
   if (!file_put("up/meta", m, sizeof m) || !up_open()) return up_close(true), a.fail(ST_IO, "");
   up.on = true;
   Serial.printf("store: receiving %s, %lu bytes\n", id, (unsigned long)size);
@@ -309,17 +349,24 @@ static void do_finish(Answer &a) {
   if (n != up.size || memcmp(sha, up.sha, 32)) return store_mem_free(b), up_close(true), a.fail(ST_BAD_SUM, "");
   Pack k;
   Manifest m;
-  if (!up_fits(up.app, up.id)) return store_mem_free(b), a.fail(ST_FULL, "");
+  if (!up_fits(up.kind, up.id)) return store_mem_free(b), a.fail(ST_FULL, "");
   const char *bad = pack_head(b, n, n, k, m);
   if (!bad && strcmp(m.id, up.id)) bad = "another id";
-  if (!bad && m.app != up.app) bad = "another type";
+  if (!bad && m.kind != up.kind) bad = "another type";
+  ThemeColors colors;
+  if (!bad && m.kind == K_THEME) bad = theme_open(b, n, m, colors);
   if (bad) return store_mem_free(b), up_close(true), a.fail(ST_BAD_PACKAGE, bad);
   char err[80];
   if (m.app) app_flush();
-  if (!face_try(b, n, "install", err, sizeof err, m.app ? app_data(m.id) : nullptr, m.app ? nullptr : style_get(m.id))) return up_close(true), a.fail(ST_BAD_PACKAGE, err);
-  if (rename(path("up/data"), path("p", up.id)) != 0) return face_take(false), up_close(true), a.fail(ST_IO, "");
+  if (m.kind == K_THEME) store_mem_free(b);
+  else if (!face_try(b, n, "install", err, sizeof err, m.app ? app_data(m.id) : nullptr, m.app ? nullptr : style_get(m.id))) return up_close(true), a.fail(ST_BAD_PACKAGE, err);
+  if (rename(path("up/data"), path("p", up.id)) != 0) {
+    if (m.kind != K_THEME) face_take(false);
+    return up_close(true), a.fail(ST_IO, "");
+  }
   face_put(m, n);
-  if (m.app) face_take(app_loaded(m.id));
+  if (m.kind == K_THEME) theme_wear(m.id, &colors);
+  else if (m.app) face_take(app_loaded(m.id));
   else face_take(true), cur_set(m.id);
   Serial.printf("store: %s %lu installed, %lu bytes\n", m.id, (unsigned long)m.version, (unsigned long)n);
   memcpy(up_done, up.sha, 32), up_done_set = true, up_close(true);
@@ -338,13 +385,15 @@ static bool arg_id(const uint8_t *p, size_t n, char *id) {
 static void do_remove(Answer &a, const uint8_t *p, size_t n) {
   char id[ID_MAX + 1];
   if (!arg_id(p, n, id)) return a.fail(ST_BAD_REQUEST, "");
-  const int i = face_find(id), k = prog_find(id);
-  if (i < 0 && k < 0) return a.fail(ST_NOT_FOUND, "");
+  int i;
+  const int k = item_kind(id, &i);
+  if (k < 0) return a.fail(ST_NOT_FOUND, "");
   if (remove(path("p", id)) != 0) return a.fail(ST_IO, "");
-  info_drop(i < 0, i < 0 ? k : i);
-  if (i < 0) {
-    if (app_loaded(id)) app_unload();
-    remove(path(data_name(id)));
+  info_drop(k, i);
+  if (k != K_FACE) {
+    if (k == K_THEME && !strcmp(theme_id(), id)) theme_wear("", nullptr);
+    if (k == K_APP && app_loaded(id)) app_unload();
+    if (k == K_APP) remove(path(data_name(id)));
     Serial.printf("store: %s removed\n", id);
     return;
   }
@@ -358,6 +407,10 @@ static void do_use(Answer &a, const uint8_t *p, size_t n) {
   if (prog_find(id) >= 0) {
     if (!app_open(id, err, sizeof err)) return a.fail(ST_BAD_PACKAGE, err);
     return app_call(id);
+  }
+  if (info_find(themes, themes_n, id) >= 0) {
+    if (!theme_show(id, err, sizeof err)) a.fail(ST_BAD_PACKAGE, err);
+    return;
   }
   if (face_find(id) < 0) return a.fail(ST_NOT_FOUND, "");
   if (!face_show(id, err, sizeof err)) a.fail(ST_BAD_PACKAGE, err);
@@ -392,7 +445,7 @@ static void do_style(Answer &a, const uint8_t *p, size_t n) {
   if (!size) remove(path(style_name(id)));
   else if (!file_put(style_name(id), look.b, size)) return a.fail(ST_IO, "");
   if (!strcmp(face_cur, id) && !store_safe && !face_show(id, err, sizeof err)) return a.fail(ST_BAD_PACKAGE, err);
-  faces_lock(), rev_up(false), faces_unlock();
+  faces_lock(), rev_up(K_FACE), faces_unlock();
   a.u16(size);
 }
 static void do_style_get(Answer &a, const uint8_t *p, size_t n) {

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.orbitwatch.android.Hub
 import com.orbitwatch.android.R
+import com.orbitwatch.android.protocol.Kind
 
 const val WATCH = 0
 const val FACES = 1
@@ -67,19 +68,18 @@ fun Main() {
                 page == null -> holder.SaveableStateProvider(tab) {
                     when (tab) {
                         WATCH -> WatchPage(s, packages, open) { tab = FACES }
-                        FACES -> LibraryPage(false, s, packages, open)
-                        THEMES_TAB -> ThemesPage(s, open)
-                        else -> LibraryPage(true, s, packages, open)
+                        FACES -> LibraryPage(Kind.FACE, s, packages, open)
+                        THEMES_TAB -> LibraryPage(Kind.THEME, s, packages, open)
+                        else -> LibraryPage(Kind.APP, s, packages, open)
                     }
                 }
                 page == "pair" -> PairPage(back)
                 page == "calls" -> CallsPage(s, back)
                 page == "device" -> DevicePage(s, back)
-                page.startsWith("theme:") -> ThemePage(page.substringAfter(':'), s, packages, back)
                 page == "settings" -> SettingsPage(back) { open("language") }
                 page == "language" -> LanguagePage(back)
-                page.startsWith("edit:") -> packages.firstOrNull { !it.app && it.id == page.substringAfter(':') }?.let { EditorPage(it, s, back) } ?: LaunchedEffect(page) { back() }
-                else -> ItemPage(page.substringAfter(':'), page.startsWith("app:"), s, packages, open, back)
+                page.startsWith("edit:") -> packages.firstOrNull { it.kind == Kind.FACE && it.id == page.substringAfter(':') }?.let { EditorPage(it, s, back) } ?: LaunchedEffect(page) { back() }
+                else -> ItemPage(page.substringAfter(':'), Kind.entries.first { page.startsWith(it.page) }, s, packages, open, back)
             }
         }
         if (page == null && s.transfer == null) Row(Modifier.fillMaxWidth().background(Ink.bar).navigationBarsPadding()) {

@@ -39,15 +39,17 @@ static int data(const Bytes &p, uint32_t at, uint32_t n) {
   put32(&b[0], at), n = min<size_t>(n, p.size() - at), b.insert(b.end(), p.begin() + at, p.begin() + at + n);
   return ask(OP_DATA, b);
 }
-static int install(std::string id, const Bytes &p) {
-  if (int s = ask(OP_BEGIN, begin(id, p))) return s;
+static int install(std::string id, const Bytes &p, uint8_t kind = K_FACE) {
+  Bytes b = begin(id, p);
+  b[0] = kind;
+  if (int s = ask(OP_BEGIN, b)) return s;
   for (uint32_t at = val(); at < p.size(); at = val())
     if (int s = data(p, at, 247)) return s;
   return ask(OP_FINISH);
 }
 static void restart(const char *crashed = "") {
   if (up.f) fclose(up.f);
-  rt_close(rt_now), rt_now = nullptr, memset(&up, 0, sizeof up), faces_n = 0, *face_cur = 0, up_done_set = false, store_ok = false;
+  rt_close(rt_now), rt_now = nullptr, memset(&up, 0, sizeof up), faces_n = themes_n = 0, *face_cur = 0, up_done_set = false, store_ok = false;
   store_start(crashed);
 }
 static bool on(const char *id) { return rt_now && !strcmp(rt_now->man.id, id) && !strcmp(face_cur, id); }
@@ -175,6 +177,41 @@ int main(int c, char **v) {
   CK(faces_n == 0 && !rt_now && !*face_cur && ask(OP_REMOVE, ident("dial")) == ST_NOT_FOUND); restart(); CK(faces_n == 0 && !rt_now);
   for (int i = 0; i < FACES_MAX; i++) CK(install("f" + std::to_string(i), script("f" + std::to_string(i), "function draw() end")) == 0);
   CK(install("more", script("more", "function draw() end")) == ST_FULL && install("f3", script("f3", "function draw() end", 2)) == 0);
+
+  auto theme = [](std::string id, std::string acc = "#3CC8B4", std::string more = "") {
+    std::string j = "{", m = mani(id);
+    for (const char *k : THEME_KEYS) j += std::string(j.size() > 1 ? ", \"" : "\"") + k + "\": \"" + (!strcmp(k, "accent") ? acc : "#102030") + "\"";
+    return pack_make({{"manifest.json", m.replace(m.find("\"face\""), 6, "\"theme\"")}, {"theme.json", j + more + "}"}});
+  };
+  auto worn = [](const char *id, uint32_t acc) { const uint8_t *c = theme_next.rgb[TH_ACC]; return !strcmp(theme_id(), id) && (uint32_t)(c[0] << 16 | c[1] << 8 | c[2]) == acc; };
+  const std::string was = face_cur; const uint32_t drawn = face_shown;
+  CK(install("tide", theme("tide"), K_THEME) == 0 && worn("tide", 0x3CC8B4) && themes_n == 1);
+  CK(install("ember", theme("ember", "#ff7A45", ", \"second\": \"#FFD166\", \"face\": \"dial\", \"x\": [1, {}]"), K_THEME) == 0 && worn("ember", 0xFF7A45) && themes_n == 2);
+  CK(ask(OP_HELLO) == 0 && out[out_n - 2] == 2 && out[out_n - 1] == THEMES_MAX);
+  CK(ask(OP_LIST, {(uint8_t)faces_n}) == 0 && out[3] == faces_n + 2 && out[5] == 9 && ask(OP_LIST, {(uint8_t)(faces_n + 1)}) == 0 && out[5] == 8 && ask(OP_LIST, {(uint8_t)(faces_n + 2)}) == ST_NOT_FOUND);
+  CK(ask(OP_USE, ident("tide")) == 0 && worn("tide", 0x3CC8B4)); restart(); CK(themes_n == 2 && worn("tide", 0x3CC8B4));
+  auto no = [&](const Bytes &p, const char *say, uint8_t kind = K_THEME) { const int r = install("ember", p, kind); const bool ok = r == ST_BAD_PACKAGE && words().find(say) != std::string::npos && worn("tide", 0x3CC8B4) && themes_n == 2 && access(path("up/data"), 0) != 0; if (!ok) printf("  got %d \"%s\", wanted \"%s\"\n", r, words().c_str(), say); return ok; };
+  for (const char *a : {"3CC8B4", "#3CC8B", "#3CC8BG", "#-1C8B4", "", "#3CC8B44", "# 3CC8B"}) CK(no(theme("ember", a), ""));
+  CK(no(theme("ember", "#000000", ", "), "bad theme.json") && no(theme("ember", "#000000", "} x"), "bad theme.json") && no(theme("ember", "#000000", ", \"off\": 5"), "#rrggbb"));
+  { std::string j = mani("ember"); j.replace(j.find("\"face\""), 6, "\"theme\"");
+    CK(no(pack_make({{"manifest.json", j}, {"theme.json", "{}"}}), "bad theme.json") && no(pack_make({{"manifest.json", j}, {"theme.json", ""}}), "bad theme.json") && no(pack_make({{"manifest.json", j}, {"theme.json", "{\"accent\": \"#000000\"}"}}), "not all"));
+    CK(no(pack_make({{"manifest.json", j}, {"main.lua", "function draw() end"}}), "no theme.json"));
+    j.replace(j.find("\"engine\": 1"), 11, "\"engine\": 4"); CK(no(pack_make({{"manifest.json", j}, {"theme.json", "{}"}}), "newer firmware")); }
+  CK(no(script("ember", "function draw() end"), "another type") && no(theme("ember"), "a theme has this id", K_FACE) && no(theme("ember"), "a theme has this id", K_APP));
+  CK(install("f3", theme("f3"), K_THEME) == ST_BAD_PACKAGE && words() == "a face has this id" && install("x", theme("x"), KINDS) == ST_BAD_REQUEST);
+  { const Bytes t = theme("ember", "#010203"); Bytes b = begin("ember", t); b[0] = K_THEME; CK(ask(OP_BEGIN, b) == 0 && data(t, 0, 50) == 0); restart(); CK(ask(OP_BEGIN, b) == 0 && val() == 50 && install("ember", t, K_THEME) == 0 && worn("ember", 0x010203)); }
+  CK(ask(OP_REMOVE, ident("tide")) == 0 && worn("ember", 0x010203) && themes_n == 1 && access(path("p", "tide"), 0) != 0 && ask(OP_USE, ident("tide")) == ST_NOT_FOUND);
+  CK(ask(OP_REMOVE, ident("ember")) == 0 && worn("", 0x4C8DFF) && themes_n == 0);
+  CK(install("tide", theme("tide"), K_THEME) == 0 && worn("tide", 0x3CC8B4)); remove(path("p", "tide")); restart(); CK(worn("", 0x4C8DFF) && themes_n == 0);
+  for (int i = 0; i < THEMES_MAX; i++) CK(install("t" + std::to_string(i), theme("t" + std::to_string(i)), K_THEME) == 0);
+  CK(install("more", theme("more"), K_THEME) == ST_FULL && install("t3", theme("t3", "#111111"), K_THEME) == 0 && worn("t3", 0x111111));
+  { std::ofstream(path("p", "t4")) << "junk"; } CK(ask(OP_USE, ident("t4")) == ST_BAD_PACKAGE && worn("t3", 0x111111) && *themes[info_find(themes, themes_n, "t4")].err);
+  for (int i = 0; i < 20000; i++) {
+    Bytes p = theme("t3"); for (int k = 1 + rand() % 3; k--;) p[rand() % p.size()] = rand();
+    uint8_t *b = (uint8_t *)malloc(p.size()); memcpy(b, p.data(), p.size()); Manifest m; ThemeColors q; theme_open(b, p.size(), m, q); free(b);
+  }
+  for (int i = 0; i < THEMES_MAX; i++) CK(ask(OP_REMOVE, ident("t" + std::to_string(i))) == 0);
+  CK(themes_n == 0 && worn("", 0x4C8DFF) && was == face_cur && faces_n == FACES_MAX);
 
   uint8_t f[FRAME_MAX], g[FRAME_MAX + 2]; char line[LINE_MAX_];
   for (int n = 2; n <= FRAME_MAX; n++) { for (int i = 0; i < n; i++) f[i] = rand(); const size_t k = line_make(f, n, line);

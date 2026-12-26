@@ -3,13 +3,11 @@ package com.orbitwatch.android
 import com.orbitwatch.android.protocol.ADDED_MOST
 import com.orbitwatch.android.protocol.AddKind
 import com.orbitwatch.android.protocol.Added
-import com.orbitwatch.android.data.ACCENTS
-import com.orbitwatch.android.data.Choice
-import com.orbitwatch.android.data.THEMES
 import com.orbitwatch.android.protocol.CallEntry
 import com.orbitwatch.android.protocol.CallKind
 import com.orbitwatch.android.protocol.DialResult
 import com.orbitwatch.android.protocol.FrameLink
+import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.Look
 import com.orbitwatch.android.protocol.STYLE_MOST
@@ -18,7 +16,6 @@ import com.orbitwatch.android.protocol.WORDS_MOST
 import com.orbitwatch.android.protocol.WatchClient
 import com.orbitwatch.android.protocol.WatchEvent
 import com.orbitwatch.android.protocol.WatchRefused
-import com.orbitwatch.android.protocol.WatchTheme
 import com.orbitwatch.android.protocol.Words
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,11 +88,11 @@ class WatchClientTest {
 
     private fun watch(lose: Int = 0, crash: Int = 0) = Watch(firmware, store, lose, crash).also { open += it }
 
-    private fun pack(id: String, type: String, script: String): ByteArray {
-        val files = listOf(
-            "manifest.json" to """{"id": "$id", "name": "Test $id", "version": 3, "type": "$type", "engine": 2}""".toByteArray(),
-            "main.lua" to script.toByteArray(),
-        )
+    private fun manifest(id: String, type: String) = """{"id": "$id", "name": "Test $id", "version": 3, "type": "$type", "engine": 2}""".toByteArray()
+
+    private fun pack(id: String, type: String, script: String) = build("manifest.json" to manifest(id, type), "main.lua" to script.toByteArray())
+
+    private fun build(vararg files: Pair<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
         out.write("OWP1".toByteArray())
         out.write(byteArrayOf(files.size.toByte(), 0))
@@ -113,8 +110,8 @@ class WatchClientTest {
 
     private val simple = "function draw(w) text('mid', 'x', 205, 251, 0xFFFFFF) end"
 
-    private suspend fun Watch.install(id: String, app: Boolean, b: ByteArray, progress: (Int) -> Unit = {}) =
-        client.install(id, app, b, client.hello(), progress) {}
+    private suspend fun Watch.install(id: String, kind: Kind, b: ByteArray, progress: (Int) -> Unit = {}) =
+        client.install(id, kind, b, client.hello(), progress) {}
 
     @Before
     fun before() {
@@ -141,13 +138,13 @@ class WatchClientTest {
         assertEquals(3, h.engine)
         assertEquals(16, h.appsMost)
         assertTrue(w.client.list().isEmpty())
-        w.install("one", false, pack("one", "face", simple))
-        w.install("two", false, pack("two", "face", simple))
-        w.install("tool", true, pack("tool", "app", simple))
+        w.install("one", Kind.FACE, pack("one", "face", simple))
+        w.install("two", Kind.FACE, pack("two", "face", simple))
+        w.install("tool", Kind.APP, pack("tool", "app", simple))
         val l = w.client.list()
         assertEquals(listOf("one", "two", "tool"), l.map { it.id })
         assertEquals(listOf(false, true, false), l.map { it.shown })
-        assertEquals(listOf(false, false, true), l.map { it.app })
+        assertEquals(listOf(Kind.FACE, Kind.FACE, Kind.APP), l.map { it.kind })
         assertEquals("Test one", l[0].name)
         assertEquals(3L, l[0].version)
         w.client.use("one")
@@ -167,7 +164,7 @@ class WatchClientTest {
     fun refusesBrokenScript() = checked {
         val w = watch()
         try {
-            w.install("bad", false, pack("bad", "face", "function draw() while true do end end"))
+            w.install("bad", Kind.FACE, pack("bad", "face", "function draw() while true do end end"))
             fail()
         } catch (e: WatchRefused) {
             assertEquals(10, e.status)
@@ -181,13 +178,13 @@ class WatchClientTest {
         val big = pack("big", "face", simple + " --" + "x".repeat(150_000))
         val first = watch(crash = 90_000)
         try {
-            first.install("big", false, big)
+            first.install("big", Kind.FACE, big)
             fail()
         } catch (_: LinkLost) {
         }
         val second = watch()
         var from = -1
-        second.install("big", false, big) { if (from < 0) from = it }
+        second.install("big", Kind.FACE, big) { if (from < 0) from = it }
         assertTrue("$from", from > 60_000)
         assertEquals(big.size.toLong(), second.client.list().single().size)
     }
@@ -196,7 +193,7 @@ class WatchClientTest {
     fun installsOverLossyLink() = checked {
         val big = pack("big", "face", simple + " --" + "x".repeat(20_000))
         val w = watch(lose = 40)
-        w.install("big", false, big)
+        w.install("big", Kind.FACE, big)
         assertEquals("big", w.client.list().single().id)
     }
 
@@ -220,7 +217,7 @@ class WatchClientTest {
     @Test
     fun stylesFaces() = checked {
         val w = watch(lose = 15)
-        w.install("one", false, pack("one", "face", "function draw(w) part('time', 205, 251) text('mid', 'x', 205, 251, color('time', 1)) end"))
+        w.install("one", Kind.FACE, pack("one", "face", "function draw(w) part('time', 205, 251) text('mid', 'x', 205, 251, color('time', 1)) end"))
         assertEquals(0, w.client.style("one").size)
         val style = Style(
             mapOf("time" to Look(true, 150, -40, 300), "same" to Look()), mapOf("time" to 0xFF9F43, "sky.stars" to 0),
@@ -256,24 +253,32 @@ class WatchClientTest {
         }
     }
 
+    private fun colors(theme: File) = Regex("\"(\\w+)\": \"#([0-9A-F]{6})\"").findAll(theme.readText()).associate { it.groupValues[1] to it.groupValues[2].toInt(16) }
+
+    private val themes = repo.resolve("themes").listFiles().orEmpty().sortedBy { it.name }
+
     @Test
-    fun setsTheme() = checked {
+    fun wearsThemes() = checked {
         val w = watch()
-        val own = w.client.theme()
-        assertEquals("", own.id)
-        assertEquals(THEMES[0].look.forWatch, own.colors)
-        for (t in THEMES) {
-            val theme = WatchTheme(t.id, t.look.forWatch)
-            w.client.setTheme(theme)
-            assertEquals(theme, w.client.theme())
-        }
-        w.client.setTheme(own)
-        assertEquals(own, w.client.theme())
+        assertEquals(16, w.client.hello().themesMost)
+        assertEquals(7, themes.size)
+        w.install("one", Kind.FACE, pack("one", "face", simple))
+        for (t in themes) w.install(t.name, Kind.THEME, build("manifest.json" to t.resolve("manifest.json").readBytes(), "theme.json" to t.resolve("theme.json").readBytes()))
+        val l = w.client.list()
+        assertEquals(listOf("one") + themes.map { it.name }, l.map { it.id })
+        assertEquals(7, l.count { it.kind == Kind.THEME })
+        assertEquals(listOf("one", themes.last().name), l.filter { it.shown }.map { it.id })
+        w.client.use("theme-tide")
+        assertEquals("theme-tide", w.client.list().single { it.shown && it.kind == Kind.THEME }.id)
+        w.client.remove("theme-tide")
+        assertTrue(w.client.list().none { it.shown && it.kind == Kind.THEME })
+        assertEquals(6, w.client.hello().themes)
         try {
-            w.client.setTheme(WatchTheme("short", listOf(1, 2)))
+            w.install("half", Kind.THEME, build("manifest.json" to manifest("half", "theme"), "theme.json" to "{\"accent\": \"#102030\"}".toByteArray()))
             fail()
         } catch (e: WatchRefused) {
-            assertEquals(1, e.status)
+            assertEquals(10, e.status)
+            assertTrue(e.reason, "not all the colors" in e.reason)
         }
     }
 
@@ -284,13 +289,15 @@ class WatchClientTest {
             k * if (v <= 0.04045) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
         }
         fun contrast(a: Int, b: Int) = (maxOf(light(a), light(b)) + 0.05) / (minOf(light(a), light(b)) + 0.05)
-        for (t in THEMES) for (accent in ACCENTS + null) with(Choice(t.id, accent).look) {
-            for (under in listOf(bg, pane, shade)) {
-                assertTrue("${t.id} text", contrast(ink, under) > 7)
-                assertTrue("${t.id} dim ${contrast(dim, under)}", contrast(dim, under) > 4.5)
+        for (t in themes) {
+            val c = colors(t.resolve("theme.json"))
+            assertEquals(t.name, 9, c.size)
+            for (under in listOf("background", "panel", "sheet")) {
+                assertTrue("${t.name} text", contrast(c["text"]!!, c[under]!!) > 7)
+                assertTrue("${t.name} dim", contrast(c["dim"]!!, c[under]!!) > 4.5)
             }
-            assertTrue("${t.id} on accent", contrast(0, this.accent) > 4.5)
-            assertTrue("${t.id} accent on tint ${contrast(this.accent, tint)}", contrast(this.accent, tint) > 3)
+            assertTrue("${t.name} on accent", contrast(0, c["accent"]!!) > 4.5)
+            assertTrue("${t.name} accent on tint", contrast(c["accent"]!!, c["tint"]!!) > 3)
         }
     }
 

@@ -4,7 +4,8 @@
   orbit.py list                     the watch, its faces and apps
   orbit.py install faces/dial       a package's folder (or an .owp file): installed and shown at once
   orbit.py install apps/stopwatch   an app: installed, it is in the grid of the apps
-  orbit.py use dial                 another face; an app is opened
+  orbit.py install themes/theme-tide  a theme: installed and worn at once
+  orbit.py use dial                 another face or theme; an app is opened
   orbit.py remove dial              its file is erased, an app's data too
   orbit.py format                   the flash's place for packages made ready, if something else is in it (it is lost)
   orbit.py pack faces/dial -o x.owp the package's file only, no watch
@@ -27,6 +28,7 @@ STATUS = ["ok", "bad request", "no such command", "the storage is not ready", "n
 CALLS_INFO, CALLS_BEGIN, CALLS_PUT, CALLS_END, DIAL, DIAL_RESULT = 0x20, 0x21, 0x22, 0x23, 0x28, 0x29
 TIME = 0x30
 STYLE, STYLE_GET = 0x40, 0x41
+KINDS = ["face", "app", "theme"]
 ADDS = ["time", "seconds", "date", "weekday", "day", "battery", "bluetooth", "text"]
 LANG_BEGIN, LANG_PUT, LANG_END = 0x60, 0x61, 0x62
 CALL_KINDS = {"in": 1, "out": 2, "missed": 3, "rejected": 4}
@@ -114,9 +116,11 @@ def build(files):
 
 def pack(path):
     if os.path.isdir(path):
-        names = sorted(n for n in os.listdir(path) if not n.startswith(".") and n not in ("manifest.json", "main.lua"))
+        kind = json.load(open(os.path.join(path, "manifest.json"))).get("type")
+        first = ["manifest.json", "theme.json" if kind == "theme" else "main.lua"]
+        names = sorted(n for n in os.listdir(path) if not n.startswith(".") and n not in first)
         files = []
-        for n in ["manifest.json", "main.lua"] + names:
+        for n in first + names:
             full = os.path.join(path, n)
             if n.endswith(".png"):
                 files.append((n[:-4], picture(full)))
@@ -135,7 +139,9 @@ def pack(path):
         at += 5 + k
     at += -at % 4
     man = json.loads(blob[at:at + sizes[0]])
-    return man["id"], blob, man.get("type") == "app"
+    if man.get("type") not in KINDS:
+        raise SystemExit(f"{path}: the type is {man.get('type')}, not one of {', '.join(KINDS)}")
+    return man["id"], blob, KINDS.index(man["type"])
 
 
 def crc16(b):
@@ -313,6 +319,7 @@ class Watch:
         h["firmware"] = b[at + 1:at + 1 + b[at]].decode()
         at += 1 + b[at]
         h["apps"], h["apps_max"] = b[at:at + 2] if len(b) >= at + 2 else (0, 0)
+        h["themes"], h["themes_max"] = b[at + 2:at + 4] if len(b) >= at + 4 else (0, 0)
         return h
 
     def faces(self):
@@ -327,17 +334,17 @@ class Watch:
                 words.append(b[at + 1:at + 1 + b[at]].decode() if at < len(b) else "")
                 at += 1 + (b[at] if at < len(b) else 0)
             out.append(dict(id=words[0], name=words[1], error=words[2], version=version, size=size, now=bool(flags & 1),
-                            app=bool(flags & 4)))
+                            kind=2 if flags & 8 else 1 if flags & 4 else 0))
             i += 1
 
     def ident(self, op, id_):
         self.call(op, bytes([len(id_)]) + id_.encode(), timeout=6)
 
-    def install(self, id_, blob, app=False, progress=None):
+    def install(self, id_, blob, kind=0, progress=None):
         h = self.hello()
-        if app and not h["apps_max"]:
-            raise WatchError(f"firmware {h['firmware']} takes no apps yet")
-        body = struct.pack("<BI", app, len(blob)) + hashlib.sha256(blob).digest() + bytes([len(id_)]) + id_.encode()
+        if kind and not h[KINDS[kind] + "s_max"]:
+            raise WatchError(f"firmware {h['firmware']} takes no {KINDS[kind]}s yet")
+        body = struct.pack("<BI", kind, len(blob)) + hashlib.sha256(blob).digest() + bytes([len(id_)]) + id_.encode()
         at = first = struct.unpack("<I", self.call(BEGIN, body, timeout=4)[1])[0]
         room = min(h["frame"], self.link.mtu) - 6
         sent, back, quiet = at, None, 0
@@ -464,13 +471,13 @@ def calls(args, w):
 
 
 def install(args, connect):
-    id_, blob, app = pack(args.what)
+    id_, blob, kind = pack(args.what)
     t0, lost = time.time(), 0
     while True:
         w = None
         try:
             w = connect()
-            n = w.install(id_, blob, app, lambda a, b: print(f"\r{id_}: {a * 100 // b} %", end="", flush=True))
+            n = w.install(id_, blob, kind, lambda a, b: print(f"\r{id_}: {a * 100 // b} %", end="", flush=True))
             break
         except LinkLost as e:
             lost += 1
@@ -513,7 +520,7 @@ def main():
             print(f"{h['firmware']}, engine {h['engine']}; storage {state}, {h['free'] // 1024} of {h['total'] // 1024} KB free"
                   + ("; the watch kept crashing, no face is started by itself" if h["flags"] & 4 else ""))
             for f in w.faces() if h["flags"] & 1 else []:
-                print(f"{'*' if f['now'] else ' '} {f['id']:16} {f['name']:20} v{f['version']}  {'app ' if f['app'] else 'face'}  {f['size']} bytes  {f['error']}")
+                print(f"{'*' if f['now'] else ' '} {f['id']:16} {f['name']:20} v{f['version']}  {KINDS[f['kind']]:5}  {f['size']} bytes  {f['error']}")
         elif args.do == "calls":
             try:
                 calls(args, w)

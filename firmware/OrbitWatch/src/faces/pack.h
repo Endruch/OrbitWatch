@@ -12,7 +12,12 @@
 
 struct PackFile { char name[32]; uint32_t at, size; };
 struct Pack { int n; PackFile f[PACK_FILES]; };
-struct Manifest { char id[ID_MAX + 1], name[NAME_MAX_ + 1], type[12]; uint32_t version, engine; bool app; };
+enum Kind : uint8_t { K_FACE, K_APP, K_THEME, KINDS };
+static const char *const KIND_NAMES[KINDS] = {"face", "app", "theme"};
+struct Manifest { char id[ID_MAX + 1], name[NAME_MAX_ + 1], type[12]; uint32_t version, engine; uint8_t kind; bool app; };
+enum { TH_BG, TH_PANE, TH_SHADE, TH_OFF, TH_INK, TH_DIM, TH_ACC, TH_TINT, THEME_COLORS };
+static const char *const THEME_KEYS[THEME_COLORS] = {"background", "panel", "sheet", "off", "text", "dim", "accent", "tint"};
+typedef uint8_t ThemeColors[THEME_COLORS][3];
 
 static uint32_t get32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint16_t get16(const uint8_t *p) { return p[0] | p[1] << 8; }
@@ -135,8 +140,9 @@ static const char *manifest_read(const uint8_t *s, size_t n, Manifest &m) {
   if (j.p != j.end) return "bad manifest";
   if (!id_ok(m.id, strlen(m.id))) return "bad id";
   if (!m.name[0] || m.name[0] == ' ') return "bad name";
-  m.app = !strcmp(m.type, "app");
-  if (!m.app && strcmp(m.type, "face")) return "not a face or an app";
+  while (m.kind < KINDS && strcmp(m.type, KIND_NAMES[m.kind])) m.kind++;
+  if (m.kind == KINDS) return m.kind = K_FACE, "not a face, an app or a theme";
+  m.app = m.kind == K_APP;
   if (!m.engine) return "bad manifest";
   return nullptr;
 }
@@ -146,5 +152,28 @@ static const char *pack_head(const uint8_t *p, size_t have, size_t size, Pack &k
   if (strcmp(f.name, "manifest.json")) return "manifest.json is not first";
   if (f.size > 1024 || f.at + f.size > have) return "manifest too big";
   if (const char *e = manifest_read(p + f.at, f.size, m)) return e;
+  if (m.kind == K_THEME) return pack_find(k, "theme.json") ? nullptr : "no theme.json";
   return pack_find(k, "main.lua") ? nullptr : "no main.lua";
+}
+static const char *theme_read(const uint8_t *p, const Pack &k, ThemeColors &out) {
+  const PackFile &f = *pack_find(k, "theme.json");
+  Json j = {(const char *)p + f.at, (const char *)p + f.at + f.size};
+  uint32_t have = 0;
+  if (!j.is('{')) return "bad theme.json";
+  do {
+    char key[24], v[8];
+    if (!j.str(key, sizeof key) || !j.is(':')) return "bad theme.json";
+    int i = 0;
+    while (i < THEME_COLORS && strcmp(key, THEME_KEYS[i])) i++;
+    if (i == THEME_COLORS) {
+      if (!j.skip()) return "bad theme.json";
+      continue;
+    }
+    if (!j.str(v, sizeof v) || v[0] != '#' || strlen(v) != 7 || strspn(v + 1, "0123456789abcdefABCDEF") != 6) return "a color is #rrggbb";
+    unsigned c = 0;
+    sscanf(v + 1, "%x", &c);
+    out[i][0] = c >> 16, out[i][1] = c >> 8, out[i][2] = c, have |= 1u << i;
+  } while (j.is(','));
+  if (!j.is('}') || (j.ws(), j.p != j.end)) return "bad theme.json";
+  return have == (1u << THEME_COLORS) - 1 ? nullptr : "not all the colors";
 }
