@@ -32,6 +32,12 @@ import com.orbitwatch.android.engine.Screens
 import com.orbitwatch.android.engine.WatchScreen
 
 @Composable
+fun ThemeCover(pack: Package?, name: String, s: WatchState, width: Dp, chosen: Boolean = false) {
+    val banner = pack?.banner ?: return ThemePicture(pack, name, s, width, chosen)
+    WatchFrame(width, chosen) { Image(banner.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium) }
+}
+
+@Composable
 fun ThemePicture(pack: Package?, name: String, s: WatchState, width: Dp, chosen: Boolean = false, screen: WatchScreen = WatchScreen.DISPLAY) {
     val colors = pack?.look?.forWatch
     var picture by remember { mutableStateOf<Bitmap?>(null) }
@@ -48,5 +54,6 @@ fun ThemePicture(pack: Package?, name: String, s: WatchState, width: Dp, chosen:
 
 @Composable
 fun ThemePictures(pack: Package, s: WatchState) = Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
+    if (pack.banner != null) ThemeCover(pack, pack.name, s, 170.dp)
     for (w in listOf(WatchScreen.DISPLAY, WatchScreen.SETTINGS, WatchScreen.APPS)) ThemePicture(pack, pack.name, s, 170.dp, screen = w)
 }

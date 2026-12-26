@@ -1,6 +1,8 @@
 package com.orbitwatch.android.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import com.orbitwatch.android.engine.About
@@ -21,7 +23,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-class Package(val about: About, val bytes: ByteArray, val imported: Boolean, val look: Look? = null, val deleted: Boolean = false) {
+class Package(val about: About, val bytes: ByteArray, val imported: Boolean, val look: Look? = null, val deleted: Boolean = false, val banner: Bitmap? = null) {
     val id get() = about.id
     val name get() = about.name
     val kind get() = about.kind
@@ -58,6 +60,15 @@ fun renamed(pack: ByteArray, id: String, name: String): ByteArray {
     return out.toByteArray()
 }
 
+private const val BANNER_MOST = 1024
+
+private fun banner(jpg: ByteArray): Bitmap? {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(jpg, 0, jpg.size, size)
+    if (size.outWidth !in 1..BANNER_MOST || size.outHeight !in 1..BANNER_MOST) return null
+    return BitmapFactory.decodeByteArray(jpg, 0, jpg.size)
+}
+
 private suspend fun packed(bytes: ByteArray, imported: Boolean, deleted: Set<String> = emptySet()): Package {
     val about = Engine.check(bytes)
     val look = if (about.kind == Kind.THEME) try {
@@ -65,7 +76,8 @@ private suspend fun packed(bytes: ByteArray, imported: Boolean, deleted: Set<Str
     } catch (_: JSONException) {
         throw PackageError("bad theme.json")
     } else null
-    return Package(about, bytes, imported, look, about.id in deleted)
+    val banner = if (about.kind == Kind.THEME) files(bytes).firstOrNull { it.first == "banner.jpg" }?.second?.let(::banner) else null
+    return Package(about, bytes, imported, look, about.id in deleted, banner)
 }
 
 fun List<Package>.themes() = count { it.kind == Kind.THEME && !it.deleted }
@@ -93,9 +105,11 @@ class Library(private val context: Context, private val store: Store) {
     }
 
     private fun join(ours: List<Package>, added: List<Package>): List<Package> {
-        val ids = added.map { it.id }.toSet()
-        val whole = (ours.filter { it.id !in ids } + added).sortedBy { it.name.lowercase() }
-        return if (whole.themes() > 0) whole else whole.map { if (it.kind == Kind.THEME) Package(it.about, it.bytes, it.imported, it.look) else it }
+        val newer = ours.filter { o -> !o.deleted && added.any { it.id == o.id && it.kind == o.kind && it.about.version < o.about.version } }.map { it.id }.toSet()
+        val kept = added.filter { it.id !in newer }
+        val ids = kept.map { it.id }.toSet()
+        val whole = (ours.filter { it.id !in ids } + kept).sortedBy { it.name.lowercase() }
+        return if (whole.themes() > 0) whole else whole.map { if (it.kind == Kind.THEME) Package(it.about, it.bytes, it.imported, it.look, banner = it.banner) else it }
     }
 
     fun of(i: Installed) = all.value.firstOrNull { it.same(i) }

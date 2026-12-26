@@ -103,7 +103,7 @@ fun LibraryPage(kind: Kind, s: WatchState, packages: List<Package>, open: (Strin
                 if (apps) Entry(i.name, if (tab == 0) "" else status(i), { AppIcon(i.pack, i.name, input) }) { open(kind.page + i.id) }
                 else Column(Modifier.fillMaxWidth().clickable { open(kind.page + i.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     val shown = i.installed?.shown == true
-                    if (kind == Kind.THEME) ThemePicture(i.pack, i.name, s, 138.dp, shown) else Face(i.pack, i.name, 138.dp, input, chosen = shown)
+                    if (kind == Kind.THEME) ThemeCover(i.pack, i.name, s, 138.dp, shown) else Face(i.pack, i.name, 138.dp, input, chosen = shown)
                     Spacer(Modifier.height(10.dp))
                     Text(i.name, style = Words.row, textAlign = TextAlign.Center)
                     Text(status(i), style = Words.small, color = if (shown) Ink.orange else Ink.dim)
