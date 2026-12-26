@@ -58,6 +58,10 @@ class Store(context: Context) {
         get() = p.getStringSet("styles_unsent", null).orEmpty().toSet()
         set(v) = p.edit { putStringSet("styles_unsent", v) }
 
+    var deleted: Set<String>
+        get() = p.getStringSet("packages_deleted", null).orEmpty().toSet()
+        set(v) = p.edit { putStringSet("packages_deleted", v) }
+
     var snapshot: Snapshot?
         get() = try {
             p.getString("snapshot", null)?.let { read(JSONObject(it)) }

@@ -78,7 +78,7 @@ fun Main() {
                 page == "notes" -> NotesPage(s, back, open)
                 page == "phrases" -> PhrasesPage(s, back)
                 page == "device" -> DevicePage(s, back)
-                page == "settings" -> SettingsPage(back) { open("language") }
+                page == "settings" -> SettingsPage(packages, back) { open("language") }
                 page == "language" -> LanguagePage(back)
                 page.startsWith("edit:") -> packages.firstOrNull { it.kind == Kind.FACE && it.id == page.substringAfter(':') }?.let { EditorPage(it, s, back) } ?: LaunchedEffect(page) { back() }
                 else -> ItemPage(page.substringAfter(':'), Kind.entries.first { page.startsWith(it.page) }, s, packages, open, back)

@@ -44,6 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.orbitwatch.android.BuildConfig
 import com.orbitwatch.android.Hub
+import com.orbitwatch.android.data.Package
 import com.orbitwatch.android.Phase
 import com.orbitwatch.android.R
 import com.orbitwatch.android.Transfer
@@ -215,7 +216,7 @@ fun LanguagePage(back: () -> Unit) {
 
 @SuppressLint("BatteryLife")
 @Composable
-fun SettingsPage(back: () -> Unit, language: () -> Unit) {
+fun SettingsPage(packages: List<Package>, back: () -> Unit, language: () -> Unit) {
     val c = LocalContext.current
     var seen by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { seen++ }
@@ -242,6 +243,8 @@ fun SettingsPage(back: () -> Unit, language: () -> Unit) {
                 go(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName))
             }
             Entry(stringResource(R.string.bluetooth_settings)) { go(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            val deleted = packages.count { it.deleted }
+            if (deleted > 0) Entry(stringResource(R.string.restore_bundled), "$deleted") { Hub.restoreBundled() }
             Entry(stringResource(R.string.app_version), BuildConfig.VERSION_NAME)
         }
     }

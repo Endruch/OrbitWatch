@@ -68,6 +68,10 @@
     <string name="apply">Apply</string>
     <string name="open_on_watch">Open on watch</string>
     <string name="remove_from_watch">Remove from watch</string>
+    <string name="phone_empty">Nothing on the phone</string>
+    <string name="delete_question">Delete %1$s from the phone?</string>
+    <string name="delete">Delete</string>
+    <string name="restore_bundled">Restore the built-in</string>
     <string name="delete_from_phone">Delete from phone</string>
     <string name="remove_question">Remove %1$s?</string>
     <string name="remove_app_data">The app\'s data on the watch will be erased.</string>

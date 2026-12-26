@@ -87,7 +87,7 @@ object Hub {
     fun begin(c: Context) {
         context = c.applicationContext
         store = Store(context)
-        library = Library(context)
+        library = Library(context, store)
         looks.value = store.styles
         waiting.value = store.unsent
         val s = store.snapshot
@@ -212,6 +212,14 @@ object Hub {
     fun use(id: String) = command(id) { it.use(id) }
 
     fun remove(id: String) = command(id) { it.remove(id) }
+
+    fun delete(p: Package) {
+        scope.launch { library.forget(p) }
+    }
+
+    fun restoreBundled() {
+        scope.launch { library.restore() }
+    }
 
     fun sync() = command("") { it.syncAll() }
 

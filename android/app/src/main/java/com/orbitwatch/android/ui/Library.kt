@@ -82,7 +82,7 @@ fun LibraryPage(kind: Kind, s: WatchState, packages: List<Package>, open: (Strin
     val apps = kind == Kind.APP
     val installed = s.of(kind)
     val list = if (tab == 0) installed.map { i -> Item(i.id, i.name, packages.firstOrNull { it.same(i) }, i) }
-    else packages.filter { it.kind == kind }.map { p -> Item(p.id, p.name, p, installed.firstOrNull { it.id == p.id }) }
+    else packages.filter { it.kind == kind && !it.deleted }.map { p -> Item(p.id, p.name, p, installed.firstOrNull { it.id == p.id }) }
     val input = faceInput(s)
     Page(stringResource(kind.tab), action = { OpenFile(open) }) {
         Tabs(listOf(stringResource(R.string.on_watch), stringResource(R.string.on_phone)), tab) { tab = it }
@@ -91,9 +91,9 @@ fun LibraryPage(kind: Kind, s: WatchState, packages: List<Package>, open: (Strin
             horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(if (apps) 0.dp else 24.dp),
         ) {
             val h = s.hello
-            if (tab == 0) item("count", { GridItemSpan(maxLineSpan) }) {
+            if (tab == 0 || list.isEmpty()) item("count", { GridItemSpan(maxLineSpan) }) {
                 if (list.isEmpty()) Text(
-                    stringResource(if (!s.paired) R.string.no_watch else kind.empty),
+                    stringResource(if (tab == 1) R.string.phone_empty else if (!s.paired) R.string.no_watch else kind.empty),
                     Modifier.fillMaxWidth().padding(vertical = 64.dp), style = Words.small, textAlign = TextAlign.Center,
                 )
                 else if (h != null) Text(stringResource(R.string.installed_of, list.size, h.most(kind)), style = Words.small, color = Ink.link)
@@ -163,11 +163,12 @@ fun ItemPage(id: String, kind: Kind, s: WatchState, packages: List<Package>, ope
     val app = kind == Kind.APP
     val theme = kind == Kind.THEME
     val on = s.items.firstOrNull { it.id == id && it.kind == kind }
-    val pack = packages.firstOrNull { it.id == id && it.kind == kind }
+    val pack = packages.firstOrNull { it.id == id && it.kind == kind }?.takeIf { !it.deleted || on != null && it.same(on) }
     val name = pack?.name ?: on?.name
     if (name == null) return LaunchedEffect(id) { back() }
     val same = on != null && pack?.same(on) == true
     var asked by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val input = faceInput(s)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -184,7 +185,7 @@ fun ItemPage(id: String, kind: Kind, s: WatchState, packages: List<Package>, ope
             }
             Spacer(Modifier.height(24.dp))
             Entry(stringResource(R.string.on_watch), if (on == null) stringResource(if (theme) R.string.theme_not_installed else R.string.not_installed) else if (on.shown && !app) stringResource(if (theme) R.string.theme_active else R.string.active) else "v${on.version}")
-            if (pack != null) Entry(stringResource(R.string.on_phone), (if (pack.imported) stringResource(R.string.imported) + " · " else "") + "v${pack.about.version}")
+            if (pack != null && !pack.deleted) Entry(stringResource(R.string.on_phone), (if (pack.imported) stringResource(R.string.imported) + " · " else "") + "v${pack.about.version}")
             Entry(stringResource(R.string.size), bytes(context, on?.size ?: pack!!.bytes.size.toLong()))
             if (pack?.styled == true) Entry(stringResource(R.string.style), if (on != null && id in unsent) stringResource(R.string.not_sent) else if (id in styles) stringResource(R.string.customized) else "") { open("edit:$id") }
             on?.error?.takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(vertical = 12.dp), style = Words.small, color = Ink.orange) }
@@ -213,10 +214,14 @@ fun ItemPage(id: String, kind: Kind, s: WatchState, packages: List<Package>, ope
                     }
                 }
             }
-            if (pack?.imported == true) LinkButton(stringResource(R.string.delete_from_phone), Ink.orange) { scope.launch { Hub.library.forget(pack) } }
+            if (pack != null && !pack.deleted) LinkButton(stringResource(R.string.delete_from_phone), Ink.orange) { deleting = true }
         }
     }
     LaunchedEffect(id) { Hub.troubleSeen() }
+    if (deleting && pack != null) Ask(stringResource(R.string.delete_question, name), "", stringResource(R.string.delete), { deleting = false }) {
+        deleting = false
+        Hub.delete(pack)
+    }
     if (asked) Ask(stringResource(R.string.remove_question, name), if (app) stringResource(R.string.remove_app_data) else "", stringResource(R.string.remove), { asked = false }) {
         asked = false
         Hub.remove(id)

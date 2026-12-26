@@ -21,7 +21,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-class Package(val about: About, val bytes: ByteArray, val imported: Boolean, val look: Look? = null) {
+class Package(val about: About, val bytes: ByteArray, val imported: Boolean, val look: Look? = null, val deleted: Boolean = false) {
     val id get() = about.id
     val name get() = about.name
     val kind get() = about.kind
@@ -58,17 +58,17 @@ fun renamed(pack: ByteArray, id: String, name: String): ByteArray {
     return out.toByteArray()
 }
 
-private suspend fun packed(bytes: ByteArray, imported: Boolean): Package {
+private suspend fun packed(bytes: ByteArray, imported: Boolean, deleted: Set<String> = emptySet()): Package {
     val about = Engine.check(bytes)
     val look = if (about.kind == Kind.THEME) try {
         Look.read(String(files(bytes).first { it.first == "theme.json" }.second))
     } catch (_: JSONException) {
         throw PackageError("bad theme.json")
     } else null
-    return Package(about, bytes, imported, look)
+    return Package(about, bytes, imported, look, about.id in deleted)
 }
 
-class Library(private val context: Context) {
+class Library(private val context: Context, private val store: Store) {
     private val dir = File(context.filesDir, "packages")
     private val all = MutableStateFlow<List<Package>>(emptyList())
     val packages: StateFlow<List<Package>> = all
@@ -81,7 +81,7 @@ class Library(private val context: Context) {
 
     private suspend fun read(name: String, imported: Boolean, bytes: () -> ByteArray): Package? = try {
         val b = bytes()
-        packed(b, imported)
+        packed(b, imported, if (imported) emptySet() else store.deleted)
     } catch (e: PackageError) {
         Log.w("OrbitWatch", "package $name: ${e.reason}")
         null
@@ -125,7 +125,13 @@ class Library(private val context: Context) {
     }
 
     suspend fun forget(p: Package) = withContext(Dispatchers.IO) {
+        if ("${p.id}.owp" in context.assets.list("packages").orEmpty()) store.deleted += p.id
         File(dir, "${p.id}.owp").delete()
+        load()
+    }
+
+    suspend fun restore() = withContext(Dispatchers.IO) {
+        store.deleted = emptySet()
         load()
     }
 }
