@@ -22,7 +22,7 @@
   X(dial_off, "Off on the phone") X(dial_no_right, "Phone has no permission") X(dial_not_there, "Not in the phone's log") \
   X(dial_busy, "Phone is busy") X(dial_lost, "Phone disconnected") X(dial_silent, "No reply from the phone")             \
   X(dial_refused, "Not in the log") X(dial_error, "Phone could not call")                                                \
-  X(clear, "Clear") X(note_gone, "Changed on the phone") X(note_error, "Phone could not do it") X(remove, "Remove") X(music, "Music") X(up_next, "Next") X(cover_silence, "Cover to silence") X(call_reply, "Message button") X(reply_unsent, "Message not sent")                          \
+  X(clear, "Clear") X(note_gone, "Changed on the phone") X(note_error, "Phone could not do it") X(remove, "Remove") X(music, "Music") X(nothing_plays, "Nothing is playing") X(cover_silence, "Cover to silence") X(call_reply, "Message button") X(reply_unsent, "Message not sent")                          \
   X(sun, "Sun") X(mon, "Mon") X(tue, "Tue") X(wed, "Wed") X(thu, "Thu") X(fri, "Fri") X(sat, "Sat")                      \
   X(jan, "Jan") X(feb, "Feb") X(mar, "Mar") X(apr, "Apr") X(may, "May") X(jun, "Jun") X(jul, "Jul") X(aug, "Aug")        \
   X(sep, "Sep") X(oct, "Oct") X(nov, "Nov") X(dec, "Dec")

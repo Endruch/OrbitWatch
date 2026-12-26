@@ -1,5 +1,5 @@
 local INK, DIM, BLUE, ORANGE = 0xF1F4EF, 0xA0AABA, 0x4C8DFF, 0xFF9F43
-local OFF, TRACK, DOT = 0x3A3C42, 0x2A3240, 0x565A63
+local OFF, TRACK = 0x3A3C42, 0x2A3240
 local X0, X1, BAR_Y, KEYS_Y = 62, 348, 337, 258
 
 bare = true
@@ -34,54 +34,6 @@ local function skip(x, d, c)
   line(x + 16 * d, KEYS_Y - 14, x + 16 * d, KEYS_Y + 14, 2, c)
 end
 
-local function rings(cx, cy, list)
-  local out = {}
-  for _, ring in ipairs(list) do
-    for i = 0, ring[2] - 1 do
-      local a = i * 2 * math.pi / ring[2]
-      out[#out + 1] = {cx + math.sin(a) * ring[1], cy - math.cos(a) * ring[1], i % 4 == 0 and 2.2 or 1.6, i % 4 == 0 and DIM or DOT}
-    end
-  end
-  return out
-end
-
-local IDLE, LOST = rings(205, KEYS_Y, {{92, 40}, {130, 56}, {168, 72}}), rings(205, 230, {{90, 40}})
-
-local function dots(list)
-  for _, d in ipairs(list) do line(d[1], d[2], d[1], d[2], d[3], d[4]) end
-end
-
-local function comet(x, y, r, degrees, c, size)
-  for i = 8, 0, -1 do
-    local a, k = math.rad(degrees - i * size * 26 / r), (1 - i / 9) ^ 1.6
-    local px, py = x + math.sin(a) * r, y - math.cos(a) * r
-    line(px, py, px, py, size * (1 - i * 0.07), (c >> 16) * k // 1 << 16 | (c >> 8 & 255) * k // 1 << 8 | (c & 255) * k // 1)
-  end
-end
-
-local function rune(x, y, k, c, hw)
-  path(hw, c, {x - 23 * k, y - 21 * k, x + 25 * k, y + 21 * k, x, y + 42 * k, x, y - 42 * k, x + 25 * k, y - 21 * k, x - 23 * k, y + 21 * k})
-end
-
-local function lost(w)
-  dots(LOST)
-  comet(205, 230, 90, w.up % 6000 * 0.06, BLUE, 9)
-  rune(205, 230, 1, OFF, 3.6)
-  line(168, 193, 242, 267, 2.6, DIM)
-  put("body", word("no_phone"), 205, 372, DIM, 320, 1)
-  wake(40)
-end
-
-local function idle(w)
-  dots(IDLE)
-  comet(205, KEYS_Y, 168, w.up % 12000 * 0.03, BLUE, 9)
-  comet(205, KEYS_Y, 130, 140 + w.up % 8000 * 0.045, ORANGE, 8)
-  circle(205, KEYS_Y, 52, BLUE)
-  poly(INK, {192, KEYS_Y - 21, 192, KEYS_Y + 21, 227, KEYS_Y})
-  path(3, INK, {192, KEYS_Y - 21, 192, KEYS_Y + 21, 227, KEYS_Y}, true)
-  wake(40)
-end
-
 local function now(w)
   local p = player()
   if not p then
@@ -105,16 +57,14 @@ function draw(w)
   put("body", string.format("%s:%02d", hour, w.min), 350, 57, DIM, 60, 0.8, "right")
 
   local p = now(w)
-  if not p then return lost(w) end
-  if not p.on then return idle(w) end
-
-  put("body", p.title, 205, 137, INK, 340, 1.25)
-  if p.artist ~= "" then put("body", p.artist, 205, 172, DIM, 340, 0.86) end
-  skip(97, -1, p.prev and INK or OFF)
-  skip(313, 1, p.next and INK or OFF)
+  local on = p and p.on
+  put("body", on and p.title or word(p and "nothing_plays" or "no_phone"), 205, 137, INK, 340, 1.25)
+  if on and p.artist ~= "" then put("body", p.artist, 205, 172, DIM, 340, 0.86) end
+  skip(97, -1, on and not p.prev and OFF or INK)
+  skip(313, 1, on and not p.next and OFF or INK)
 
   circle(205, KEYS_Y, 40, BLUE)
-  if p.playing then
+  if on and p.playing then
     line(196, KEYS_Y - 17, 196, KEYS_Y + 17, 4, INK)
     line(214, KEYS_Y - 17, 214, KEYS_Y + 17, 4, INK)
   else
@@ -122,15 +72,15 @@ function draw(w)
     path(2, INK, {195, KEYS_Y - 17, 195, KEYS_Y + 17, 223, KEYS_Y}, true)
   end
 
-  if p.length > 0 then
-    local x = X0 + (X1 - X0) * p.at / p.length
+  local at, length = on and p.at or 0, on and p.length or 0
+  local known = length > 0 or not on
+  if known then
+    local x = X0 + (X1 - X0) * (length > 0 and at / length or 0)
     line(X0, BAR_Y, X1, BAR_Y, 2.5, TRACK)
     line(X0, BAR_Y, x, BAR_Y, 2.5, BLUE)
-    if p.seek then line(x, BAR_Y, x, BAR_Y, 6.5, ORANGE) end
-    put("body", clock(p.at) .. " / " .. clock(p.length), 205, 371, DIM, 300, 0.8)
-  elseif p.at > 0 then
-    put("body", clock(p.at), 205, 371, DIM, 300, 0.8)
+    if not on or p.seek then line(x, BAR_Y, x, BAR_Y, 6.5, ORANGE) end
   end
+  if known or at > 0 then put("body", known and clock(at) .. " / " .. clock(length) or clock(at), 205, 371, DIM, 300, 0.8) end
 end
 
 local function within(x, y, cx, cy, rx, ry) return math.abs(x - cx) <= rx and math.abs(y - cy) <= ry end
