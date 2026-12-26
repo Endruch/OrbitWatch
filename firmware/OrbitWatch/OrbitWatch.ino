@@ -31,9 +31,14 @@ static void cpu_poll(bool busy, bool work) {
   if (busy) busy_ms = now;
   const int want = busy || work || now - busy_ms < CALM_AFTER_MS ? CPU_FAST : CPU_CALM;
   if (want != mhz) mhz = want, setCpuFrequencyMhz(mhz), cpu_turns++;
+  static uint32_t looks, dozes;
+#ifndef ORBIT_HOST
+  looks++, dozes += esp_bt_controller_is_sleeping();
+#endif
   if (now - at < 10000) return;
-  Serial.printf("cpu: at %d MHz %lu %% of the time, %lu changes\n", CPU_FAST, (unsigned long)(fast_ms * 100 / (now - at)), (unsigned long)cpu_turns);
-  at = now, fast_ms = cpu_turns = 0;
+  Serial.printf("cpu: at %d MHz %lu %% of the time, %lu changes; the radio asleep at %lu of %lu looks\n", CPU_FAST,
+                (unsigned long)(fast_ms * 100 / (now - at)), (unsigned long)cpu_turns, (unsigned long)dozes, (unsigned long)looks);
+  at = now, fast_ms = cpu_turns = looks = dozes = 0;
 }
 static void rest(uint32_t ms) {
 #ifdef ORBIT_HOST

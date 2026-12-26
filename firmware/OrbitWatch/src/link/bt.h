@@ -5,6 +5,9 @@
 #include <BLESecurity.h>
 #include <host/ble_store.h>
 #include <host/ble_hs.h>
+#ifndef ORBIT_HOST
+#include <esp_bt.h>
+#endif
 #include "../settings.h"
 
 #define NAME "OrbitWatch"
@@ -30,6 +33,16 @@ static BLEServer *server;
 static BLEHIDDevice *hid;
 static BLECharacteristic *media_in;
 static BLEAdvertising *adv;
+
+#ifndef ORBIT_HOST
+extern "C" esp_err_t __real_esp_bt_controller_init(esp_bt_controller_config_t *cfg);
+extern "C" esp_err_t __wrap_esp_bt_controller_init(esp_bt_controller_config_t *cfg) {
+  cfg->sleep_mode = ESP_BT_SLEEP_MODE_1, cfg->sleep_clock = ESP_BT_SLEEP_CLOCK_MAIN_XTAL;
+  const esp_err_t e = __real_esp_bt_controller_init(cfg);
+  Serial.printf("bt: the radio's sleep %s\n", e == ESP_OK ? "on" : esp_err_to_name(e));
+  return e;
+}
+#endif
 
 static int bonds() {
   int n = 0;
