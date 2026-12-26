@@ -217,6 +217,13 @@ local function handset(x, y, k, c)
   for i = 1, #v - 3, 2 do line(x + v[i] * k, y + v[i + 1] * k, x + v[i + 2] * k, y + v[i + 3] * k, 2.2, c) end
 end
 
+local function grip(y) rect(179, y, 52, 4, 2, DIM) end
+
+local function side_grip(x)
+  rect(x, 225, 4, 52, 2, DIM)
+  zone("back", x < 205 and 0 or 386, 191, 24, 120)
+end
+
 local function chevron(x, y, d, c)
   line(x + 5 * d, y - 9, x - 4 * d, y, 2, c)
   line(x - 4 * d, y, x + 5 * d, y + 9, 2, c)
@@ -374,6 +381,9 @@ function menu(w, v)
   if v.fresh then editing, asked = false, nil end
   scroll((#v.items - 1) * STEP, STEP)
   wheel(v, v.at / STEP, {0.84, 0.45, 0.36}, function(app, x, y, k, light) icon(app.id, app.name, x, y, k, light) end)
+  rect(0, 0, 410, 26, 0, 0)
+  grip(14)
+  zone("back", 0, 0, 410, 40)
 end
 
 function faces(w, v)
@@ -535,6 +545,7 @@ end
 
 function calls(w, v)
   local n, tall = #v.items, 87
+  side_grip(392)
   if n == 0 then
     header(word("calls"))
     orbit(205, 230, 90, 48, 0x4A5162)
@@ -581,6 +592,7 @@ end
 
 function opened(w, v)
   header(word("open_apps"))
+  side_grip(14)
   if #v.items == 0 then return nothing(v, word("no_open_apps")) end
   for i, app in ipairs(v.items) do
     local y = 66 + i * 86
@@ -660,8 +672,6 @@ local function settle()
   shift = shift * 0.65
   if math.abs(shift) < 2 then card, shift = nil, 0 else wake(16) end
 end
-
-local function grip(y) rect(179, y, 52, 4, 2, DIM) end
 
 local function bell(x, y, c)
   arc(x, y - 7, 27.6, 2.2, 270, 450, c)
