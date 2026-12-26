@@ -196,8 +196,10 @@ local function comet(x, y, r, degrees, c, size)
   end
 end
 
+local turned = 0
 local function around(v, x, y, r, c, size)
-  comet(x, y, r, (47 + v.up % 6000 * 0.06) % 360, c, size)
+  turned = v.up and v.up % 6000 * 0.06 or (turned + 3) % 360
+  comet(x, y, r, (47 + turned) % 360, c, size)
   wake(40)
 end
 
@@ -240,14 +242,21 @@ local function value(y, label, s, c)
   put("body", label, 38, y, INK, "left", 322 - w)
 end
 
-local function scale(y, label, percent, key)
-  value(y, label, percent > 0 and percent .. "%" or word("off"), ACTION)
+local function level(v, key)
+  if not v.up then return v[key .. "_word"] end
+  return v[key] > 0 and v[key] .. "%" or word("off")
+end
+
+local function scale(v, y, label, key)
+  local percent = v.up and v[key] or v[key] * 100 / 3
+  value(y, label, level(v, key), ACTION)
   local at = math.floor(percent * 0.33 + 0.5)
   for i = 0, 33 do
     local x = 40 + i * 10
     if i == at then line(x, y + 25, x, y + 55, 2.6, ORANGE) else line(x, y + 32, x, y + 48, 1.7, i < at and BLUE or 0x2C3038) end
   end
-  zone("slide", 40, y - 24, 330, 100, key)
+  if v.up then return zone("slide", 40, y - 24, 330, 100, key) end
+  for i = 0, 3 do zone("set", 20 + i * 93, y - 24, 93, 100, key .. "=" .. i) end
 end
 
 local function choice(x, y, w, s, on, arg)
@@ -387,8 +396,8 @@ end
 function settings(w, v)
   header(word("settings"))
   local rows = {
-    {"display", "display", v.bright .. "%"}, {"bluetooth", "bluetooth", v.bt_word}, {"clock", "clock", word(v.h24 and "hours_24" or "hours_12")},
-    {"system", "system", w.battery < 0 and "--" or w.battery .. "%"}, {"haptics", "haptics", v.haptic > 0 and v.haptic .. "%" or v.haptic_word}, {"callset", "calls", v.log_word},
+    {"display", "display", level(v, "bright")}, {"bluetooth", "bluetooth", v.bt_word}, {"clock", "clock", word(v.h24 and "hours_24" or "hours_12")},
+    {"system", "system", w.battery < 0 and "--" or w.battery .. "%"}, {"haptics", "haptics", level(v, "haptic")}, {"callset", "calls", v.log_word},
   }
   for i, r in ipairs(rows) do
     local y = 70 + i * 61
@@ -403,7 +412,7 @@ end
 
 function display(w, v)
   header(word("display"))
-  scale(122, word("brightness"), v.bright, "bright")
+  scale(v, 122, word("brightness"), "bright")
   put("body", word("screen_off_after"), 38, 228, DIM, "left", 330, SMALL)
   local times = {"10 " .. word("sec"), "15 " .. word("sec"), "30 " .. word("sec"), "1 " .. word("min"), "5 " .. word("min"), word("never")}
   for i, s in ipairs(times) do
@@ -415,7 +424,7 @@ end
 
 function haptics(w, v)
   header(word("haptics"))
-  scale(130, word("touch"), v.haptic, "haptic")
+  scale(v, 130, word("touch"), "haptic")
 end
 
 function clock(w, v)
