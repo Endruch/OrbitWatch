@@ -171,22 +171,129 @@ function act(name, arg)
   elseif name == "no" then asked = nil end
 end
 
-local function ask(app)
-  for i = 0, 35 do
-    local a = i * math.pi / 18
-    local x, y = 205 + math.sin(a) * 62, 172 - math.cos(a) * 62
-    line(x, y, x, y, 1.6, 0x5C4A38)
+local LINE, OFF, SMALL = 0x23262D, 0x5A606C, 0.86
+
+local function put(font, s, x, y, c, align, room, k)
+  k = k or 1
+  local cut, less = fit(font, s, room / k)
+  text(font, cut, math.floor(x), math.floor(y), c, align or "center", k * less)
+  return width(font, cut) * k * less
+end
+
+local function dot(x, y, r, c) line(x, y, x, y, r, c) end
+
+local function orbit(x, y, r, n, c, size)
+  for i = 0, n - 1 do
+    local a = i * 2 * math.pi / n
+    dot(x + math.sin(a) * r, y - math.cos(a) * r, size or 1.6, c)
   end
-  line(185, 152, 225, 192, 1.5, ORANGE)
-  line(225, 152, 185, 192, 1.5, ORANGE)
-  local s, k = fit("title", app.name, 300)
-  text("title", s, 205, 285, INK, "center", k)
-  rect(36, 380, 338, 2, 0, 0x23262D)
-  rect(204, 404, 2, 46, 0, 0x23262D)
-  text("body", word("cancel"), 117, 427, INK)
-  text("body", word("remove"), 293, 427, ACTION)
-  zone("no", 20, 384, 184, 100)
-  zone("remove", 206, 384, 184, 100, app.id)
+end
+
+local function comet(x, y, r, degrees, c, size)
+  for i = 8, 0, -1 do
+    local a = math.rad(degrees - i * size * 26 / r)
+    dot(x + math.sin(a) * r, y - math.cos(a) * r, size * (1 - i * 0.07), dark(c, (1 - i / 9) ^ 1.6))
+  end
+end
+
+local function rune(x, y, k, c, hw)
+  line(x, y - 42 * k, x, y + 42 * k, hw, c)
+  line(x, y - 42 * k, x + 25 * k, y - 21 * k, hw, c)
+  line(x + 25 * k, y - 21 * k, x - 23 * k, y + 21 * k, hw, c)
+  line(x, y + 42 * k, x + 25 * k, y + 21 * k, hw, c)
+  line(x + 25 * k, y + 21 * k, x - 23 * k, y - 21 * k, hw, c)
+end
+
+local function handset(x, y, k, c)
+  local v = {-27, -30, -16, -32, -7, -13, -14, -5, -6, 8, 7, 16, 15, 9, 33, 19, 31, 30, 20, 35, 3, 30, -18, 12, -30, -13, -27, -30}
+  for i = 1, #v - 3, 2 do line(x + v[i] * k, y + v[i + 1] * k, x + v[i + 2] * k, y + v[i + 3] * k, 2.2, c) end
+end
+
+local function chevron(x, y, d, c)
+  line(x + 5 * d, y - 9, x - 4 * d, y, 2, c)
+  line(x - 4 * d, y, x + 5 * d, y + 9, 2, c)
+end
+
+local function header(s)
+  line(60, 44, 49, 55, 2.4, BLUE)
+  line(49, 55, 60, 66, 2.4, BLUE)
+  put("title", s, 205, 57, INK, "center", 220)
+  zone("back", 0, 0, 410, 96)
+end
+
+local function rule(y) rect(36, math.floor(y), 338, 2, 0, LINE) end
+
+local function switch(y, label, on, name)
+  put("body", label, 38, y, INK, "left", 250)
+  line(319, y, 363, y, 2.6, on and BLUE or OFF)
+  dot(on and 360 or 319, y, 12, on and INK or DIM)
+  zone("set", 20, math.floor(y) - 32, 370, 64, name)
+end
+
+local function value(y, label, s, c)
+  local w = put("body", s, 372, y, c or INK, "right", 200)
+  put("body", label, 38, y, INK, "left", 322 - w)
+end
+
+local function choice(x, y, w, s, on, arg)
+  put("body", s, x, y, on and INK or DIM, "center", w - 6, SMALL)
+  if on then
+    line(x - 18, y + 20, x + 18, y + 20, 1.4, BLUE)
+    dot(x, y + 20, 3.2, ORANGE)
+  end
+  zone("set", math.floor(x - w / 2), math.floor(y) - 27, math.floor(w), 54, arg)
+end
+
+local MONTHS = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"}
+local function hours(w)
+  if w.h24 then return string.format("%02d:%02d", w.hour, w.min) end
+  return string.format("%d:%02d %s", (w.hour + 11) % 12 + 1, w.min, w.hour < 12 and "AM" or "PM")
+end
+
+local function stepper(y, label, s, key)
+  put("body", label, 38, y, INK, "left", 145)
+  put("body", s, 278, y, INK, "center", 84)
+  line(196, y, 218, y, 1.6, ACTION)
+  line(340, y, 362, y, 1.6, ACTION)
+  line(351, y - 11, 351, y + 11, 1.6, ACTION)
+  zone("step", 172, math.floor(y) - 32, 70, 64, key .. "=-1")
+  zone("step", 314, math.floor(y) - 32, 76, 64, key .. "=1")
+end
+
+local function two(no, yes, what, arg, off)
+  rule(380)
+  rect(204, 404, 2, 46, 0, LINE)
+  put("body", no, 117, 427, INK, "center", 158)
+  put("body", yes, 293, 427, ACTION, "center", 158)
+  zone(off or "no", 20, 384, 184, 100)
+  zone(what, 206, 384, 184, 100, arg)
+end
+
+local function button(y, s, c, what, arg)
+  put("body", s, 205, y, c, "center", 300)
+  zone(what, 40, math.floor(y) - 28, 330, 56, arg)
+end
+
+local function crossed(y, r)
+  orbit(205, y, r, 36, 0x5C4A38)
+  line(185, y - 20, 225, y + 20, 1.5, ORANGE)
+  line(225, y - 20, 185, y + 20, 1.5, ORANGE)
+end
+
+local function ask(app)
+  crossed(172, 62)
+  put("title", app.name, 205, 285, INK, "center", 300)
+  two(word("cancel"), word("remove"), "remove", app.id)
+end
+
+local function nothing(s, y)
+  orbit(205, 230, 90, 48, 0x4A5162)
+  comet(205, 230, 90, 47, BLUE, 9)
+  if y then put("body", s, 205, y, DIM, "center", 320) else put("body", s, 205, 230, INK, "center", 160) end
+end
+
+local function fresh(v)
+  if v.fresh then editing, asked = false, nil end
 end
 
 local function wheel(v, at, sizes, picture, mark)
@@ -259,4 +366,235 @@ function faces(w, v)
   wheel(v, at, {0.76, 0.42, 0.34}, function(face, x, y, k, light)
     if not faceicon(face.id, x, y, k, light) then icon("", face.name, x, y, k, light) end
   end, true)
+end
+
+function settings(w, v)
+  header(word("settings"))
+  local rows = {
+    {"display", "display", v.bright_word}, {"bluetooth", "bluetooth", v.bt_word}, {"clock", "clock", word(v.h24 and "hours_24" or "hours_12")},
+    {"system", "system", w.battery < 0 and "--" or w.battery .. "%"}, {"haptics", "haptics", v.haptic_word}, {"callset", "calls", v.log_word},
+  }
+  for i, r in ipairs(rows) do
+    local y = 70 + i * 61
+    if i > 1 then rule(y - 31) end
+    dot(45, y, 5, i == 2 and v.connected and ORANGE or BLUE)
+    chevron(367, y, -1, ACTION)
+    local wide = put("body", r[3], 350, y, DIM, "right", 150, SMALL)
+    put("body", word(r[2]), 64, y, INK, "left", 272 - wide)
+    zone("go", 20, y - 30, 370, 61, r[1])
+  end
+end
+
+function display(w, v)
+  header(word("display"))
+  put("body", word("brightness"), 38, 112, DIM, "left", 330, SMALL)
+  for i = 0, 3 do
+    local x = 74 + i * 88
+    for j = 0, 3 do line(x - 23 + j * 15, 180, x - 23 + j * 15, 168 - j * 10, 2.8, j <= i and ACTION or 0x2A3650) end
+    if i == v.bright then dot(x, 197, 4, ORANGE) end
+    zone("set", x - 44, 126, 88, 84, "bright=" .. i)
+  end
+  put("body", word("screen_off_after"), 38, 228, DIM, "left", 330, SMALL)
+  local times = {"10 " .. word("sec"), "15 " .. word("sec"), "30 " .. word("sec"), "1 " .. word("min"), "5 " .. word("min"), word("never")}
+  for i, s in ipairs(times) do
+    choice(90 + (i - 1) % 3 * 115, i < 4 and 268 or 322, 115, s, v.sleep == i - 1, "sleep=" .. i - 1)
+  end
+  switch(384, word("always_on"), v.aod, "aod")
+  switch(440, word("cover_to_sleep"), v.palm, "palm")
+end
+
+function haptics(w, v)
+  header(word("haptics"))
+  put("body", word("touch"), 205, 122, DIM, "center", 320, SMALL)
+  local high = {4, 8, 12, 16, 9, 20, 34, 40, 22, 12, 30, 62, 66, 34, 14, 72, 58, 26, 14, 50, 44, 20, 10, 24, 18, 12, 7, 4}
+  local k = ({0.06, 0.4, 0.7, 1})[v.haptic + 1]
+  for i, h in ipairs(high) do
+    local x, half = 43 + (i - 1) * 12, math.max(1, h * k)
+    line(x, 229 - half, x, 229 + half, 1.7, i < 14 and BLUE or i == 14 and ORANGE or INK)
+  end
+  put("body", v.haptic_word, 205, 345, INK, "center", 300, 1.15)
+  for i, key in ipairs {"off", "low", "mid", "high"} do choice(75 + (i - 1) * 87, 410, 87, word(key), v.haptic == i - 1, "haptic=" .. i - 1) end
+end
+
+function clock(w, v)
+  header(word("clock"))
+  switch(130, word("phone_sync"), v.sync, "sync")
+  switch(194, word("hours_24"), v.h24, "h24")
+  switch(258, word("seconds"), v.secs, "secs")
+  rule(296)
+  if v.sync then return value(334, word("synced"), v.synced or word("not_yet"), DIM) end
+  value(334, word("time"), hours(w), ACTION)
+  zone("go", 20, 302, 370, 62, "time")
+  value(398, word("date"), w.day .. " " .. word(MONTHS[w.mon]) .. " " .. w.year, ACTION)
+  zone("go", 20, 366, 370, 62, "date")
+end
+
+function time(w, v)
+  header(word("time"))
+  text("title", hours(w), 205, 160, INK, "center", 1.4)
+  stepper(255, word("hour"), string.format("%02d", w.hour), "hour")
+  stepper(332, word("minute"), string.format("%02d", w.min), "min")
+end
+
+function date(w, v)
+  header(word("date"))
+  text("title", string.format("%02d.%02d.%d", w.day, w.mon, w.year), 205, 154, INK, "center", 1.3)
+  stepper(240, word("day"), "" .. w.day, "day")
+  stepper(317, word("month"), word(MONTHS[w.mon]), "mon")
+  stepper(394, word("year"), "" .. w.year, "year")
+end
+
+function callset(w, v)
+  header(word("calls"))
+  switch(140, word("call_log"), v.log, "log")
+  rule(188)
+  switch(236, word("calling"), v.dial, "dial")
+  handset(205, 360, 1, ACTION)
+end
+
+function system(w, v)
+  fresh(v)
+  header(word("system"))
+  if asked == "restart" then
+    arc(205, 172, 42, 2.4, 32, 328, BLUE)
+    line(205, 108, 205, 160, 2.4, ORANGE)
+    put("body", word("restart"), 205, 285, INK, "center", 320, 1.1)
+    return two(word("cancel"), word("yes"), "restart")
+  end
+  value(130, word("battery"), w.battery < 0 and "--" or w.battery .. "%", ACTION)
+  for i = 0, 33 do line(40 + i * 10, 162, 40 + i * 10, 178, 1.7, i * 100 < w.battery * 34 and BLUE or 0x2C3038) end
+  value(222, word("power"), w.charging and word("charging") or v.usb and "USB" or word("battery"))
+  value(284, word("uptime"), v.uptime // 60 .. " " .. word("hour_short") .. " " .. v.uptime % 60 .. " " .. word("min"))
+  value(346, word("firmware"), v.firmware)
+  rule(384)
+  button(424, word("restart"), ACTION, "ask", "restart")
+end
+
+function bluetooth(w, v)
+  fresh(v)
+  header(word("bluetooth"))
+  if asked and v.paired then
+    arc(205, 169, 60, 1.6, 100, 285, ORANGE)
+    dot(264, 158, 6, ORANGE)
+    rune(205, 169, 1, BLUE, 4)
+    put("body", word(asked == "pair" and "pair_new_phone" or "forget_phone"), 205, 285, INK, "center", 330, 1.1)
+    return two(word("cancel"), word("yes"), asked)
+  end
+  asked = nil
+  switch(130, word("bluetooth"), v.bt, "bt")
+  if not v.bt then
+    rune(205, 268, 1, BLUE, 4)
+    line(162, 226, 250, 312, 6, 0)
+    line(162, 226, 250, 312, 2.4, DIM)
+    return
+  end
+  if v.paired then
+    rune(205, 216, 0.8, v.connected and BLUE or OFF, 3.6)
+    put("body", v.phone ~= "" and v.phone or word("phone_paired"), 205, 286, INK, "center", 330)
+    put("body", v.bt_word, 205, 322, v.connected and ACTION or DIM, "center", 330, SMALL)
+    rule(350)
+    button(388, word("pair_new_phone"), INK, "ask", "pair")
+    button(438, word("forget_phone"), ORANGE, "ask", "forget")
+  else
+    orbit(205, 256, 69, 38, 0x4A5162)
+    rune(205, 256, 0.86, BLUE, 3.6)
+    put("body", word("no_phone_paired"), 205, 361, DIM, "center", 330, SMALL)
+    button(428, word("pair_phone"), ACTION, "pair")
+  end
+end
+
+local function direction(x, y, kind, c)
+  if kind == 2 then
+    line(x - 6, y + 6, x + 6, y - 6, 1.4, c)
+    line(x - 4, y - 6, x + 6, y - 6, 1.4, c)
+    line(x + 6, y - 6, x + 6, y + 4, 1.4, c)
+  elseif kind == 4 then
+    line(x - 6, y - 6, x + 6, y + 6, 1.4, c)
+    line(x + 6, y - 6, x - 6, y + 6, 1.4, c)
+  else
+    line(x + 6, y - 6, x - 6, y + 6, 1.4, c)
+    line(x - 6, y - 4, x - 6, y + 6, 1.4, c)
+    line(x - 6, y + 6, x + 4, y + 6, 1.4, c)
+  end
+end
+
+function calls(w, v)
+  local n, tall = #v.items, 87
+  if n == 0 then
+    header(word("calls"))
+    orbit(205, 230, 90, 48, 0x4A5162)
+    comet(205, 230, 90, 47, BLUE, 9)
+    handset(205, 230, 1, INK)
+    return put("body", v.none, 205, 381, DIM, "center", 330)
+  end
+  scroll(math.max(0, 100 + n * tall - 452))
+  for i, c in ipairs(v.items) do
+    local top = 96 + (i - 1) * tall - v.at
+    if top > 40 and top < 502 then
+      local missed = c.kind == 3
+      if i > 1 then rule(top) end
+      local many = c.count > 1 and " (" .. c.count .. ")" or ""
+      local room = width("body", many)
+      local wide = put("body", c.name, 45, top + 29, missed and ORANGE or INK, "left", 290 - room)
+      if many ~= "" then text("body", many, math.floor(46 + wide), math.floor(top + 29), DIM, "left") end
+      direction(55, top + 61, c.kind, missed and ORANGE or c.kind == 2 and ACTION or c.kind == 4 and DIM or INK)
+      put("body", c.more, 80, top + 61, DIM, "left", 250, SMALL)
+      if c.now then
+        chevron(367, top + 43, -1, DIM)
+        if top + tall > 100 then zone("call", 20, math.floor(math.max(100, top)), 370, math.floor(math.min(tall, top + tall - 100)), "" .. i - 1) end
+      end
+    end
+  end
+  rect(0, 0, 410, 96, 0, 0)
+  header(word("calls"))
+end
+
+function call(w, v)
+  header(word("call"))
+  handset(205, 150, 1, v.failed and DIM or ACTION)
+  if v.failed then
+    line(230, 107, 246, 123, 1.6, ORANGE)
+    line(246, 107, 230, 123, 1.6, ORANGE)
+  end
+  put("title", v.name, 205, 238, INK, "center", 330)
+  put("body", v.number, 205, 286, DIM, "center", 330, SMALL)
+  put("body", v.status, 205, 332, v.failed and ORANGE or v.taken and ACTION or DIM, "center", 340, SMALL)
+  if v.may then return two(word("cancel"), word("call"), "dial", nil, "back") end
+  rule(380)
+  button(427, word("close"), ACTION, "back")
+end
+
+function opened(w, v)
+  header(word("open_apps"))
+  if #v.items == 0 then return nothing(word("no_open_apps")) end
+  for i, app in ipairs(v.items) do
+    local y = 66 + i * 86
+    if i > 1 then rule(y - 43) end
+    icon(app.id, app.name, 72, y, 0.34, 1)
+    put("body", app.name, 126, app.more ~= "" and y - 14 or y, INK, "left", 180)
+    if app.more ~= "" then put("body", app.more, 126, y + 17, DIM, "left", 180, SMALL) end
+    arc(342, y, 19, 0.9, 0, 360, 0x3A3F4A)
+    line(335, y - 7, 349, y + 7, 1.5, INK)
+    line(349, y - 7, 335, y + 7, 1.5, INK)
+    zone("resume", 20, y - 42, 280, 84, "" .. i - 1)
+    zone("shut", 302, y - 42, 88, 84, "" .. i - 1)
+  end
+end
+
+function pairing(w, v)
+  if v.state == "confirm" then
+    put("title", word("pairing"), 205, 57, INK, "center", 260)
+    rune(205, 145, 0.76, BLUE, 3.6)
+    text("title", v.code:sub(1, 3) .. " " .. v.code:sub(4), 205, 240, INK, "center", 1.5)
+    put("body", word("pair_question"), 205, 318, DIM, "center", 330, SMALL)
+    return two(word("no"), word("yes"), "answer", "yes", "answer")
+  end
+  put("title", word(v.state == "failed" and "not_paired" or "pairing"), 205, 57, INK, "center", 260)
+  if v.state == "failed" then return crossed(230, 88) end
+  orbit(205, 220, 108, 60, 0x4A5162)
+  local part = math.min(1, v.left / 120) * 360
+  if part > 1 then arc(205, 220, 108, 1.8, 0, part, BLUE) end
+  comet(205, 220, 108, part, ORANGE, 8)
+  text("title", string.format("%d:%02d", v.left // 60, v.left % 60), 205, 220, INK, "center", 1.4)
+  button(432, word("cancel"), ACTION, "answer", "no")
 end

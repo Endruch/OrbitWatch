@@ -165,7 +165,7 @@ void loop() {
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();
-  if (redraw && screen_lit()) redraw = false, draw();
+  if (redraw && screen_lit() && !theme_waits()) redraw = false, draw();
   mark(S_REST);
   delay(moving || drag != DRAG_NONE || screen == WAKING || (screen == FADING && fade_aod) ? 1 : 15);
 }

@@ -57,71 +57,8 @@ static void app_go(const char *id) {
   go(W_APP);
   if (!app_loaded(app_id)) face_ask(OP_APP_OPEN, app_id);
 }
-static Surface themed_now() {
-  if (out(notes)) return SURF_N;
-  if (out(apps)) return open_all(apps) && themed(SURF_MENU) ? SURF_MENU : SURF_N;
-  return view == W_FACES && side == 0 && themed(SURF_FACES) ? SURF_FACES : SURF_N;
-}
-static void face_use(const char *id);
-static void zone_do(Surface f, const Zone &z) {
-  const bool menu = f == SURF_MENU;
-  switch (z.act) {
-    case Z_BACK: return menu ? sheet_set(apps, 0) : go(HOME);
-    case Z_SCROLL: return pressed(), (void)((menu ? grid_to : scroll_to) = constrain(z.to, 0, themed_end(f))), (void)(redraw = true);
-    case Z_REMOVE: return pressed(), (void)face_ask(OP_REMOVE, z.arg);
-    case Z_OPEN: {
-      if (!menu) return face_use(z.arg);
-      if (!strcmp(z.arg, "settings")) return sheet_set(apps, 0, true), go(W_SETTINGS);
-      faces_lock();
-      const bool there = prog_find(z.arg) >= 0;
-      faces_unlock();
-      if (there) sheet_set(apps, 0, true), app_go(z.arg);
-      return;
-    }
-    default: return pressed(), theme_act(z.name, z.arg);
-  }
-}
-static void theme_watch(const tm &now) {
-  static ThemeState s;
-  static Surface was = SURF_N;
-  static bool first, starting;
-  if (theme_drawn) theme_drawn = false, redraw = redraw || out(apps) || view == W_FACES;
-  const Surface f = out(apps) ? SURF_MENU : view == W_FACES ? SURF_FACES : SURF_N;
-  if (f == SURF_N || !themed(f)) return (void)(was = SURF_N);
-  float &at = f == SURF_MENU ? grid : scroll, &to = f == SURF_MENU ? grid_to : scroll_to;
-  if (f != was) first = true, starting = false, theme_blank(f, f == SURF_FACES);
-  was = f;
-  if (screen != AWAKE || theme_asked) return;
-  if (starting) {
-    float start;
-    if (!themed_first(f, start)) return;
-    starting = false;
-    if (start >= 0 && drag != DRAG_SCROLL) at = to = start;
-  }
-  if (drag == DRAG_NONE && !first) themed_snap(f, to);
-  memset(&s, 0, sizeof s);
-  s.w = face_state_now(now, false), s.w.sec = 0, s.surf = f, s.at = at, s.fresh = first;
-  auto add = [&](const char *id, const char *name, bool on, bool can) {
-    if (s.n >= MENU_MAX) return;
-    MenuItem &m = s.items[s.n++];
-    snprintf(m.id, sizeof m.id, "%s", id), snprintf(m.name, sizeof m.name, "%s", name), m.now = on, m.removable = can;
-  };
-  faces_lock();
-  if (f == SURF_MENU) {
-    for (const App &a : APPS) add("settings", tr(a.name), false, false);
-    for (int i = 0; i < progs_n; i++) add(progs[i].id, progs[i].name, false, true);
-  } else {
-    for (int i = 0; i < faces_n; i++) add(faces[i].id, faces[i].name, !strcmp(faces[i].id, face_cur), faces_n > 1);
-  }
-  faces_unlock();
-  if (theme_update(s)) starting = first, first = false;
-}
 static void tap_apps(int x, int y) {
   if (!open_all(apps)) return;
-  if (themed(SURF_MENU)) {
-    if (Zone z; zone_at(SURF_MENU, x, y, false, z)) zone_do(SURF_MENU, z);
-    return;
-  }
   if (y < 105) return grid = grid_to = 0, sheet_set(apps, 0);
   char id[ID_MAX + 1] = {};
   faces_lock();

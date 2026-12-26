@@ -1,5 +1,6 @@
 #pragma once
 #include "../faces/faces.h"
+#include "themed.h"
 #include "widgets.h"
 
 #define CALL_Y 152
@@ -14,7 +15,7 @@ static Call call_pick;
 static uint32_t call_ms;
 
 static int calls_rows() { return calls_seen() == CALLS_LIST ? calls_now->rows_n : 0; }
-static int calls_end_y() { return max(0, CALL_Y + (calls_rows() - 1) * CALL_STEP + 40 - CALL_BOTTOM); }
+static int calls_end_y() { return themed(SURF_CALLS) ? (int)themed_end(SURF_CALLS) : max(0, CALL_Y + (calls_rows() - 1) * CALL_STEP + 40 - CALL_BOTTOM); }
 static void calls_open() { scroll = scroll_to = 0, go(W_CALLS); }
 
 static void call_mark(int x, int y, int kind) {
@@ -63,15 +64,18 @@ static void draw_calls_w() {
   if (off > 0) rrect(0, 0, LCD_W, 105, 0, BG);
   header(tr(L_calls));
 }
-static void tap_calls(int x, int y) {
-  if (!set.dial || x < X0 || x >= X0 + RW) return;
+static void call_open(int i) {
+  if (!set.dial) return;
   if (dial.state == DIAL_WAIT) return go(W_CALL);
-  const int at = y + (int)scroll - (CALL_Y - 40), i = at / CALL_STEP;
   faces_lock();
-  const bool there = at >= 0 && at % CALL_STEP < 80 && i < calls_rows() && *calls_now->c[calls_now->rows[i].first].num;
+  const bool there = i >= 0 && i < calls_rows() && *calls_now->c[calls_now->rows[i].first].num;
   if (there) call_pick = calls_now->c[calls_now->rows[i].first];
   faces_unlock();
   if (there) dial_clear(), call_ms = millis(), go(W_CALL);
+}
+static void tap_calls(int x, int y) {
+  const int at = y + (int)scroll - (CALL_Y - 40);
+  if (x >= X0 && x < X0 + RW && at >= 0 && at % CALL_STEP < 80) call_open(at / CALL_STEP);
 }
 
 static const char *dial_word() {
@@ -103,11 +107,14 @@ static void draw_call_w() {
   if (call_may()) button(CALL_YES_Y, tr(L_call), OK);
   button(CALL_NO_Y, call_may() ? tr(L_cancel) : tr(L_close), PANE, INK);
 }
+static void call_go() {
+  if (!call_may() || (int32_t)(millis() - call_ms) < CALL_GUARD_MS) return;
+  pressed(), call_ms = millis(), dial_ask(call_pick.num), redraw = true;
+}
 static void tap_call(int x, int y) {
   if (x < 45 || x >= 365) return;
   if (abs(y - CALL_NO_Y) <= 36) return go(W_CALLS);
-  if (abs(y - CALL_YES_Y) > 36 || !call_may() || (int32_t)(millis() - call_ms) < CALL_GUARD_MS) return;
-  pressed(), call_ms = millis(), dial_ask(call_pick.num), redraw = true;
+  if (abs(y - CALL_YES_Y) <= 36) call_go();
 }
 
 static void calls_watch() {

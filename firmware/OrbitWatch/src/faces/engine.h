@@ -33,10 +33,10 @@ struct AppTap { int16_t x, y; bool hit; FaceState w; };
 static void faces_lock();
 static void faces_unlock();
 
-enum Surface : uint8_t { SURF_MENU, SURF_FACES, SURF_N };
-static const char *const SURF_NAMES[SURF_N] = {"menu", "faces"};
-enum ZoneAct : uint8_t { Z_OWN, Z_OPEN, Z_REMOVE, Z_SCROLL, Z_BACK, ZONE_ACTS };
-static const char *const ZONE_NAMES[ZONE_ACTS] = {nullptr, "open", "remove", "scroll", "back"};
+enum Surface : uint8_t { SURF_MENU, SURF_FACES, SURF_SETTINGS, SURF_DISPLAY, SURF_BT, SURF_CLOCK, SURF_TIME, SURF_DATE, SURF_HAPTICS, SURF_CALLSET, SURF_SYSTEM, SURF_CALLS, SURF_CALL, SURF_OPENED, SURF_PAIRING, SURF_N };
+static const char *const SURF_NAMES[SURF_N] = {"menu", "faces", "settings", "display", "bluetooth", "clock", "time", "date", "haptics", "callset", "system", "calls", "call", "opened", "pairing"};
+enum ZoneAct : uint8_t { Z_OWN, Z_OPEN, Z_REMOVE, Z_SCROLL, Z_BACK, Z_GO, Z_SET, Z_STEP, Z_PAIR, Z_FORGET, Z_RESTART, Z_CALL, Z_DIAL, Z_RESUME, Z_SHUT, Z_ANSWER, ZONE_ACTS };
+static const char *const ZONE_NAMES[ZONE_ACTS] = {nullptr, "open", "remove", "scroll", "back", "go", "set", "step", "pair", "forget", "restart", "call", "dial", "resume", "shut", "answer"};
 #define ZONES_MAX 32
 #define ZONE_NAME 15
 struct Zone { uint8_t act; bool hold; int16_t x, y, w, h; float to; char name[ZONE_NAME + 1], arg[ID_MAX + 1]; };
@@ -46,15 +46,27 @@ struct Surf {
   int zones_n;
   float end, snap, start;
   bool fresh;
+  uint8_t surf;
 };
-#define MENU_MAX 24
-struct MenuItem { char id[ID_MAX + 1], name[40]; bool now, removable; };
+#define MENU_MAX 50
+#define THEME_DATA 1024
+struct MenuItem { char id[ID_MAX + 1], name[64], more[32]; bool now, removable; uint8_t kind, count; };
 struct ThemeState {
   FaceState w;
   uint8_t surf, n;
   bool fresh;
   float at;
+  uint16_t data_n;
+  char data[THEME_DATA];
   MenuItem items[MENU_MAX];
+  void put(char kind, const char *key, const char *value) {
+    const size_t k = strlen(key) + 1, v = strlen(value) + 1;
+    if (data_n + 1 + k + v > sizeof data) return;
+    data[data_n++] = kind, memcpy(data + data_n, key, k), data_n += k, memcpy(data + data_n, value, v), data_n += v;
+  }
+  void text(const char *key, const char *v) { put('s', key, v); }
+  void flag(const char *key, bool v) { put('b', key, v ? "1" : ""); }
+  void number(const char *key, long v) { char s[16]; snprintf(s, sizeof s, "%ld", v), put('n', key, s); }
 };
 struct ThemeAct { char name[ZONE_NAME + 1], arg[ID_MAX + 1]; };
 #define SHAPES_SPARE 96
@@ -495,11 +507,19 @@ static int rt_surf(lua_State *L) {
   push_w(L, s.w);
   lua_newtable(L);
   lua_pushnumber(L, s.at), lua_setfield(L, -2, "at"), lua_pushboolean(L, s.fresh), lua_setfield(L, -2, "fresh");
+  for (int i = 0; i < s.data_n;) {
+    const char kind = s.data[i], *key = s.data + i + 1, *v = key + strlen(key) + 1;
+    if (kind == 's') lua_pushstring(L, v);
+    else if (kind == 'b') lua_pushboolean(L, *v);
+    else lua_pushinteger(L, atol(v));
+    lua_setfield(L, -2, key), i = v + strlen(v) + 1 - s.data;
+  }
   lua_newtable(L);
   for (int i = 0; i < s.n; i++) {
     lua_newtable(L);
     lua_pushstring(L, s.items[i].id), lua_setfield(L, -2, "id"), lua_pushstring(L, s.items[i].name), lua_setfield(L, -2, "name");
-    lua_pushboolean(L, s.items[i].removable), lua_setfield(L, -2, "removable"), lua_pushboolean(L, s.items[i].now), lua_setfield(L, -2, "now"), lua_rawseti(L, -2, i + 1);
+    lua_pushboolean(L, s.items[i].removable), lua_setfield(L, -2, "removable"), lua_pushboolean(L, s.items[i].now), lua_setfield(L, -2, "now"), lua_pushstring(L, s.items[i].more), lua_setfield(L, -2, "more");
+    lua_pushinteger(L, s.items[i].kind), lua_setfield(L, -2, "kind"), lua_pushinteger(L, s.items[i].count), lua_setfield(L, -2, "count"), lua_rawseti(L, -2, i + 1);
   }
   lua_setfield(L, -2, "items");
   return lua_call(L, 2, 0), 0;
@@ -581,7 +601,7 @@ static bool rt_run(Runtime *r, const FaceState &w, ShapeList *out, bool preview,
   return ok;
 }
 static bool rt_surface(Runtime *r, const ThemeState &s, Surf *out, char *err, size_t cap) {
-  out->list.clear(), out->zones_n = 0, out->end = out->snap = 0, out->start = -1, out->fresh = s.fresh;
+  out->list.clear(), out->zones_n = 0, out->end = out->snap = 0, out->start = -1, out->fresh = s.fresh, out->surf = s.surf;
   r->out = &out->list, r->surf = out, r->small = false, r->parts_n = 0, part_set(r, -1, 0, 0);
   const bool ok = rt_call(r, rt_surf, (void *)&s, DRAW_OPS, DRAW_MS, err, cap);
   r->out = nullptr, r->surf = nullptr;

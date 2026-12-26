@@ -12,7 +12,6 @@
 static int card_x(int k, int n) { return n == 1 ? (LCD_W - TILE_W) / 2 : TILE_X[k % 2]; }
 static int cards_end() { return themed(SURF_FACES) ? (int)themed_end(SURF_FACES) : max(0, (faces_n - 1) / 2) * CARD_ROW; }
 static void draw_faces_w() {
-  if (themed(SURF_FACES)) return themed_draw(SURF_FACES, 0);
   const int n = faces_n, off = (int)scroll;
   for (int i = 0; i < n; i++) {
     const int y = CARD_Y + i / 2 * CARD_ROW - off, x = card_x(i, n), cx = x + TILE_W / 2, dy = y - CARD_Y;
@@ -45,10 +44,6 @@ static void face_use(const char *id) {
   if (face_ask(OP_USE, id)) face_go_ms = millis() | 1, face_go_n = before;
 }
 static void tap_faces(int x, int y) {
-  if (themed(SURF_FACES)) {
-    if (Zone z; zone_at(SURF_FACES, x, y, false, z)) zone_do(SURF_FACES, z);
-    return;
-  }
   FaceInfo f;
   y += (int)scroll;
   const int row = max(0, y - CARD_Y) / CARD_ROW;

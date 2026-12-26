@@ -13,9 +13,13 @@ static void on_tap(int x, int y) {
   if (caught) return;
   if (peek_out() && y < peek_h()) return note_open(peek.id);
   if (out(notes)) return tap_notes(x, y);
+  if (const Surface f = themed_now(); f != SURF_N) {
+    if (Zone z; zone_at(f, x, y, false, z)) zone_do(f, z);
+    return;
+  }
   if (out(apps)) return tap_apps(x, y);
   if (side != 0) return;
-  if (view != HOME && y < 105 && themed_now() != SURF_FACES) {
+  if (view != HOME && y < 105) {
     if (view == W_SETTINGS || view == W_APP) sheet_set(apps, LCD_H, true);
     if (view == W_NOTE) return note_back();
     return go(SCREENS[view].back);

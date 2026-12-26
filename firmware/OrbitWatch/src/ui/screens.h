@@ -7,6 +7,7 @@
 #include "notes.h"
 #include "shell.h"
 #include "windows.h"
+#include "theme_views.h"
 
 struct Screen {
   void (*draw)();
@@ -35,14 +36,16 @@ static const Screen SCREENS[] = {
 };
 static_assert(sizeof SCREENS / sizeof SCREENS[0] == VIEW_N, "one screen for each view");
 
-static int view_end() { return SCREENS[view].end ? SCREENS[view].end() : 0; }
+static int view_end() { return themed(surf_view()) ? (int)themed_end(surf_view()) : SCREENS[view].end ? SCREENS[view].end() : 0; }
 
 static void paint_view() {
   fill(BG);
-  if (side == 0) return SCREENS[view].draw();
+  const Surface own = surf_view();
+  auto show = [&] { themed(own) ? themed_draw(own, 0) : SCREENS[view].draw(); };
+  if (side == 0) return show();
   draw_home();
   draw_dx = (int)side;
-  rrect(0, 0, LCD_W, LCD_H, 44, BG), SCREENS[view].draw();
+  rrect(0, 0, LCD_W, LCD_H, 44, BG), show();
   draw_dx = 0;
 }
 static void paint() {
