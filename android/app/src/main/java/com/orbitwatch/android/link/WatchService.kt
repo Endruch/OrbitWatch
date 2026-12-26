@@ -51,7 +51,7 @@ class WatchService : Service() {
         private const val SETTLED_MS = 3000L
         private const val DIRECT_WAIT = 20_000L
         private const val QUIET_WAIT = 30_000L
-        private const val QUIET_MOST = 600_000L
+        private const val QUIET_MOST = 60_000L
 
         fun allowed(c: Context) = c.checkSelfPermission(BLUETOOTH_CONNECT) == PERMISSION_GRANTED
 
