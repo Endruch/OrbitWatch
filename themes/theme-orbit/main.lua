@@ -768,11 +768,25 @@ function reply(w, v)
   header(v.action or "")
 end
 
+local function long(m)
+  local h = m // 60
+  if h == 0 then return m .. " " .. word("min") end
+  if m % 60 == 0 then return h .. " " .. word("hour_short") end
+  return h .. " " .. word("hour_short") .. " " .. m % 60 .. " " .. word("min")
+end
 function charge(w, v)
-  orbit(205, 225, 128, 72, 0x4A5162)
-  local part = math.max(0, w.battery) * 3.6
-  if part > 1 then arc(205, 225, 128, 2.4, 0, part, BLUE) end
-  around(v, 205, 225, 128, ORANGE, 9)
-  if w.battery >= 0 then text("title", w.battery .. "%", 205, 232, INK, "center", 1.9) end
-  poly(w.charging and ORANGE or OFF, {211, 142, 192, 172, 204, 172, 199, 192, 218, 162, 206, 162})
+  local x, y, part = 205, 243.5, math.max(0, w.battery) * 3.6
+  put("body", hours(w), x, 59, DIM, "center", 200, 0.86)
+  for i = 0, 71 do
+    local a = math.rad(i * 5)
+    local c, s = math.sin(a), -math.cos(a)
+    line(x + c * 135.5, y + s * 135.5, x + c * 153, y + s * 153, 2.6, i * 5 < part and BLUE or 0x293546)
+  end
+  if w.battery >= 0 then
+    local a = math.rad(part)
+    dot(x + math.sin(a) * 145, y - math.cos(a) * 145, 7.8, ORANGE)
+    text("big", w.battery .. "%", x, 271, INK)
+  end
+  poly(w.charging and ORANGE or OFF, {208, 165.8, 210, 166.2, 208.5, 183.2, 220, 183.5, 220.2, 185, 201, 212, 198.8, 211.6, 201.5, 193, 190.2, 193, 190, 191.5})
+  if v.left and v.left > 0 then put("body", word("to_full") .. " · " .. long(v.left), x, 449, DIM, "center", 300, 0.81) end
 end

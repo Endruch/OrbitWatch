@@ -41,9 +41,10 @@ static void shot(const char *n) {
 static uint8_t seq, ans[FRAME_MAX];
 static int ask(uint8_t op, Bytes b = {}) { b.insert(b.begin(), {op, ++seq}); calls_handle(CH_BLE, b.data(), b.size(), ans); return ans[2]; }
 static Bytes u32(uint32_t v, Bytes more = {}) { Bytes b(4); put32(b.data(), v); b.insert(b.end(), more.begin(), more.end()); return b; }
+static bool latin;
 static void log_(uint32_t rev, int n) {
   CK(ask(OP_CALLS_BEGIN, u32(rev, {(uint8_t)n})) == 0);
-  const char *NAMES[] = {"\u0410\u043b\u0438\u043d\u0430", "Maximilian Featherstonehaugh-Longname", "", "\u041c\u0430\u043c\u0430"};
+  const char *NAMES[] = {latin ? "Alina" : "\u0410\u043b\u0438\u043d\u0430", "Maximilian Featherstonehaugh-Longname", "", latin ? "Mom" : "\u041c\u0430\u043c\u0430"};
   for (int i = 0; i < n; i++) {
     Bytes e{(uint8_t)i, (uint8_t)(1 + (i + 2) % 4)}, t = u32(sim_us() / 1000000 - i * 40000);
     e.insert(e.end(), t.begin(), t.end());
