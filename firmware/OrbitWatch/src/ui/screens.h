@@ -47,7 +47,7 @@ static void paint_view() {
 }
 static void paint() {
   if (charge_on) return draw_charge();
-  const bool by_notes = open_all(notes) || clip1 <= notes.at - 44;
+  const bool by_notes = clip1 <= notes.at - 44;
   const bool by_apps = open_all(apps) || clip0 >= LCD_H - apps.at + 44;
   if (!by_notes) {
     if (!by_apps) paint_view();

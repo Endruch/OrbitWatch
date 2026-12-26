@@ -59,7 +59,7 @@ static void draw_pairing() {
 }
 static void draw_home() { pairing_shown() ? draw_pairing() : draw_face(); }
 static void tap_home(int x, int y) {
-  if (y < EDGE_Y && !pairing_shown()) return sheet_set(notes, LCD_H);
+  if (y < EDGE_Y && !pairing_shown()) return sheet_set(notes, notes_h());
   switch (st) {
     case PAIRING:
       if (y > 395) pressed(), bt_cancel_pair(), changed = true;

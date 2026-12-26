@@ -64,11 +64,22 @@ static void drag_to(const TouchEv &e) {
   }
   if (drag == DRAG_CARD) return (void)(card_dx = dx, redraw = true);
   if (drag == DRAG_PEEK) {
+    if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
+      faces_lock();
+      const Note *const k = note_of(peek.id);
+      const bool can = k && k->flags & NOTE_CLEARABLE;
+      faces_unlock();
+      drag = can ? DRAG_CARD : DRAG_NONE, drag_on = true;
+      if (can) card_take(peek.id);
+      return;
+    }
+    if (abs(dy) <= TAP_SLOP && !drag_on) return;
+    drag_on = true;
     const float at = constrain(1 + (float)dy / max(1, peek_h()), 0, 1);
     if (at != peek.at) peek.at = at, redraw = true;
     return;
   }
-  const bool in_notes = drag == DRAG_CLOSE && drag_sheet == &notes && open_all(notes) && drag_0.y < LCD_H - NOTE_HANDLE && (dy < 0 ? nlist_0 < notes_end() : nlist > 0);
+  const bool in_notes = drag == DRAG_CLOSE && drag_sheet == &notes && open_all(notes) && drag_0.y < notes.at - NOTE_HANDLE && (dy < 0 ? nlist_0 < notes_end() : nlist > 0);
   const bool in_grid = drag == DRAG_CLOSE && drag_sheet == &apps && open_all(apps) && grid_end() && (dy < 0 || grid > 0);
   if ((in_grid || in_notes || (drag == DRAG_WAIT && view_end())) && !drag_on && abs(dy) > TAP_SLOP && abs(dy) >= abs(dx)) {
     drag = DRAG_SCROLL, drag_on = true, scroll_of = in_grid ? SCROLL_GRID : in_notes ? SCROLL_NOTES : SCROLL_VIEW, scroll_0 = scroll_at();
@@ -76,9 +87,9 @@ static void drag_to(const TouchEv &e) {
   }
   if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
     if (drag == DRAG_CLOSE) {
-      const uint32_t id = drag_sheet == &notes && open_all(notes) && drag_0.y >= 105 && drag_0.y < LCD_H - NOTE_HANDLE ? note_at(drag_0.y, true) : 0;
+      const uint32_t id = drag_sheet == &notes && open_all(notes) && drag_0.y < notes.at - NOTE_HANDLE ? note_at(drag_0.y, true) : 0;
       drag = id ? DRAG_CARD : DRAG_NONE, drag_on = true;
-      if (id) card_id = id, card_to = 0;
+      if (id) card_take(id);
       return;
     }
     if (view == HOME) dx > 0 && set.calls ? calls_open() : go(W_OPEN), side_to = -copysignf(LCD_W, dx);
@@ -91,7 +102,8 @@ static void drag_to(const TouchEv &e) {
   if (drag != DRAG_OPEN && drag != DRAG_CLOSE) return;
   if (!drag_on && ((drag == DRAG_OPEN ? d : -d) <= TAP_SLOP || abs(dx) > abs(dy))) return;
   drag_on = true;
-  const float at = constrain(drag == DRAG_OPEN ? (top ? e.y : LCD_H - e.y) + 30 : LCD_H + d, 0, LCD_H);
+  const int full = sheet_h(*drag_sheet);
+  const float at = constrain(drag == DRAG_OPEN ? (top ? e.y : LCD_H - e.y) + 30 : full + d, 0, full);
   if (at != drag_sheet->at) drag_sheet->at = at, redraw = true;
 }
 static void on_touch(const TouchEv &e) {
@@ -112,10 +124,10 @@ static void on_touch(const TouchEv &e) {
     if (notes.to > 0) take(notes, DRAG_CLOSE);
     else if (apps.to > 0) take(apps, DRAG_CLOSE);
     else if (e.y < PULL_Y) take(notes, DRAG_OPEN);
-    else if (bottom < PULL_Y) take(apps, DRAG_OPEN);
+    else if (bottom < PULL_Y && view == HOME) take(apps, DRAG_OPEN);
     else if (view_end()) {}
     else if (e.y < PULL_FAST_Y) take(notes, DRAG_MAYBE);
-    else if (bottom < PULL_FAST_Y) take(apps, DRAG_MAYBE);
+    else if (bottom < PULL_FAST_Y && view == HOME) take(apps, DRAG_MAYBE);
   } else if (e.type == T_UP) {
     if (drag != DRAG_NONE && e.id == drag_0.id) {
       drag_to(e);
@@ -128,6 +140,7 @@ static void on_touch(const TouchEv &e) {
         const int dx = e.x - drag_0.x;
         const bool gone = abs(dx) > LCD_W * 0.3f || (abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms));
         card_to = gone ? copysignf(LCD_W, dx) : 0, redraw = true;
+        if (peek.on) peek.ms = millis();
         if (gone) haptics_touch(set.haptic);
       } else if (drag == DRAG_PEEK) {
         peek.ms = millis();
@@ -144,9 +157,9 @@ static void on_touch(const TouchEv &e) {
       } else if (drag_sheet && dragged(*drag_sheet)) {
         const int dy = e.y - drag_0.y, d = drag_sheet == &notes ? dy : -dy;
         const bool fast = abs(d) * 2 >= (int)(e.ms - drag_0.ms);
-        const float at = drag_sheet->at;
-        const bool opens = drag == DRAG_OPEN ? at > LCD_H * 0.3f || (fast && d >= 40) : at >= LCD_H * 0.75f && !(fast && d <= -40);
-        sheet_set(*drag_sheet, opens ? LCD_H : 0);
+        const float at = drag_sheet->at, full = sheet_h(*drag_sheet);
+        const bool opens = drag == DRAG_OPEN ? at > min(full * 0.75f, LCD_H * 0.3f) || (fast && d >= 40) : at >= full * 0.75f && !(fast && d <= -40);
+        sheet_set(*drag_sheet, opens ? full : 0);
         Serial.printf("sheet: %s %s (from y %d, moved %d in %lu ms)\n", drag_sheet == &notes ? "notifications" : "apps",
                       opens ? "open" : "closed", drag_0.y, dy, (unsigned long)(e.ms - drag_0.ms));
       }

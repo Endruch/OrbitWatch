@@ -52,7 +52,7 @@ static void screens(const std::string &n) {
   go(W_DISPLAY), scroll = scroll_to = 60, shot(n + "_display");
   go(W_BT), f_bonds = 1, arm(1), shot(n + "_bt_sure"), armed_ms = 0;
   set.sync = false, go(W_CLOCK), shot(n + "_clock_hand"), set.sync = true;
-  go(HOME), sheet_set(notes, LCD_H, true), shot(n + "_notes"), sheet_set(notes, 0, true);
+  go(HOME), sheet_set(notes, notes_h(), true), shot(n + "_notes"), sheet_set(notes, 0, true);
   sheet_set(apps, LCD_H, true), shot(n + "_apps"), sheet_set(apps, 0, true);
   const State was = st;
   for (State s : {PAIRING, CONFIRM, FAILED}) st = s, shot(n + "_pair" + std::to_string(s));

@@ -82,7 +82,7 @@ int main(int c, char **v) {
   out_dir = v[1], host_dir(), on_restart = [] {};
   setup(), faces_ready = true, store_start(""), set.sleep = 5, bat_pct = 87, st = CONNECTED, run(300);
   CK(ask(OP_NOTES_INFO, {}) == ST_OK && ans[5] == NOTES_MAX);
-  open_list(); shot("empty"); tap(205, 480); CK(!out(notes));
+  open_list(); CK(notes.at == NOTES_EMPTY); shot("empty"); tap(205, 480); CK(!out(notes));
 
   const std::string ru = "\u041f\u0440\u0438\u0432\u0435\u0442! \u0411\u0443\u0434\u0435\u0448\u044c \u0441\u0435\u0433\u043e\u0434\u043d\u044f \u0432\u0435\u0447\u0435\u0440\u043e\u043c \u0434\u043e\u043c\u0430? \u0425\u043e\u0447\u0443 \u0437\u0430\u0435\u0445\u0430\u0442\u044c \u0438 \u0437\u0430\u0431\u0440\u0430\u0442\u044c \u043a\u043d\u0438\u0433\u0438";
   N chat = make(1, "Messenger", "\u0410\u043d\u043d\u0430 \u041f\u0435\u0442\u0440\u043e\u0432\u0430", ru + " \uE000", "\u0410\u043d\u043d\u0430: 1\n\u0410\u043d\u043d\u0430: " + ru + " \uE000\uE001", {{1, "Reply"}, {0, "Mark as read"}}, 1, {{77, 28}, {78, 30}}, 99);
@@ -95,8 +95,8 @@ int main(int c, char **v) {
   CK(give(ITEM_PIC, 77, pic(28, 30, true)) == ST_OK && give(ITEM_PIC, 78, pic(30, 30, false)) == ST_OK && give(ITEM_PIC, 99, pic(44, 44, true)) == ST_OK);
   CK(ask(OP_NOTES_PICS, q) == ST_OK && ans[3] == 0 && pics_n == 3);
   { Bytes bad = pic(28, 30, true); bad.pop_back(); CK(give(ITEM_PIC, 80, bad) == ST_BAD_PACKAGE && pics_n == 3); }
-  open_list(); shot("list"); CK(shown() == 3 && notes_end() > 0);
-  tap(205, 200); CK(view == W_NOTE && note_id == 1 && !out(notes)); shot("chat");
+  open_list(); CK(notes.at == NOTES_MOST); shot("list"); CK(shown() == 3 && notes_end() > 0);
+  tap(205, 120); CK(view == W_NOTE && note_id == 1 && !out(notes)); shot("chat");
   sent.clear(); tap(205, note_row_y(1) - (int)scroll); if (sent.empty()) { drag_(205, 400, 205, 200, 300); tap(205, note_row_y(1) - (int)scroll); }
   CK(sent.size() == 1 && sent[0].size() == 21 && sent[0][0] == OP_NOTE_DO && sent[0][14] == NOTE_PRESS && sent[0][15] == 1 && get32(&sent[0][10]) == crc(chat.b)); shot("asked");
   CK(ask(OP_NOTE_DONE, done(sent[0], 0)) == ST_OK && note_asked.state == DIAL_TAKEN); run(50); shot("taken");
@@ -107,27 +107,29 @@ int main(int c, char **v) {
   run(6000); CK(note_asked.state == DIAL_FAILED && note_asked.why == NOTE_SILENT); shot("silent"); run(4000); CK(note_asked.state == DIAL_IDLE);
   tap(60, 72); CK(open_all(notes) && view == HOME); tap(205, 480); CK(!out(notes));
 
-  open_list(); sent.clear(); drag_(300, 200, 60, 200, 200); CK(shown() == 2 && sent.size() == 1 && sent[0][14] == NOTE_CLEAR && get32(&sent[0][6]) == 1);
+  open_list(); sent.clear(); drag_(300, 120, 60, 120, 200); CK(shown() == 2 && sent.size() == 1 && sent[0][14] == NOTE_CLEAR && get32(&sent[0][6]) == 1);
   ask(OP_NOTE_DONE, done(sent[0], 0)); run(9000); CK(sent.size() == 1 && shown() == 2);
   CK(post({mail, fix}) == ST_OK && cleared_n == 0 && notes_n == 2 && need == 0);
-  sent.clear(); drag_(300, 200, 60, 200, 200); CK(shown() == 1 && sent.size() == 1); ask(OP_NOTE_DONE, done(sent[0], NOTE_GONE)); run(30); CK(shown() == 2);
-  sent.clear(); drag_(300, 200, 260, 200, 500); CK(shown() == 2 && sent.empty());
-  sent.clear(); drag_(300, 200, 60, 200, 200); run(20000); CK(sent.size() == 3 && shown() == 2);
-  air_up = false, run(50); drag_(300, 200, 60, 200, 200); sent.clear(); run(9000); CK(shown() == 1 && sent.empty());
+  sent.clear(); drag_(300, 120, 60, 120, 200); CK(shown() == 1 && sent.size() == 1); ask(OP_NOTE_DONE, done(sent[0], NOTE_GONE)); run(30); CK(shown() == 2);
+  sent.clear(); drag_(300, 120, 260, 120, 500); CK(shown() == 2 && sent.empty());
+  sent.clear(); drag_(300, 120, 60, 120, 200); run(20000); CK(sent.size() == 3 && shown() == 2);
+  air_up = false, run(50); drag_(100, 120, 340, 120, 200); sent.clear(); run(9000); CK(shown() == 1 && sent.empty());
   air_up = true; run(500); CK(sent.empty()); CK(post({mail, fix}) == ST_OK); run(50); CK(sent.size() == 1 && shown() == 1);
   mail = make(2, "Mail", "Another", "x", "y"); CK(post({mail, fix}) == ST_OK && shown() == 2 && cleared_n == 0);
   sent.clear(); for (int i = 0; i < notes_n; i++) CK(notes_v[i].note);
-  if (notes_end()) drag_(205, 400, 205, 200, 600); { const int e = notes_each([](const Note &, int) {}); tap(205, e + 30); CK(armed(ARM_CLEAR)); shot("sure"); tap(205, e + 30); } CK(shown() == 1 && sent.size() == 1);
+  if (notes_end()) drag_(205, 340, 205, 140, 600); { const int e = notes_each([](const Note &, int) {}); tap(205, e + 30); CK(armed(ARM_CLEAR)); shot("sure"); tap(205, e + 30); } CK(shown() == 1 && sent.size() == 1);
   if (open_all(notes)) tap(205, 480); CK(!out(notes));
 
   std::vector<N> many; for (int i = 0; i < 30; i++) many.push_back(make(100 + i, "App " + std::to_string(i), "Title " + std::to_string(i), i % 3 ? ru : "short", "text"));
   CK(post(many) == ST_OK && shown() == 30 && !peek_out()); open_list();
-  drag_(205, 400, 205, 250, 600); CK(open_all(notes) && nlist > 100); shot("many"); { int k = 0; for (; nlist < notes_end() && k < 40; k++) drag_(205, 420, 205, 140, 120); CK(open_all(notes) && nlist == notes_end()); printf("notes: %d flicks go %d px\n", k, notes_end()); } shot("many_mid"); drag_(205, 200, 205, 420, 300); CK(open_all(notes)); run(2000); tap(205, 480); CK(!out(notes));
+  drag_(205, 340, 205, 190, 600); CK(open_all(notes) && nlist > 100); shot("many"); { int k = 0; for (; nlist < notes_end() && k < 40; k++) drag_(205, 340, 205, 60, 120); CK(open_all(notes) && nlist == notes_end()); printf("notes: %d flicks go %d px\n", k, notes_end()); } shot("many_mid"); drag_(205, 200, 205, 420, 300); CK(open_all(notes)); run(2000); tap(205, 480); CK(!out(notes));
   many.push_back(chat); CK(list(many) == ST_TOO_BIG); many.pop_back(), many[1] = many[0]; CK(list(many) == ST_BAD_REQUEST && notes_n == 30);
 
   CK(post({chat, fix}) == ST_OK); T += 40000; run(400); set.sleep = 0; sleep_now(true); run(600); CK(screen == ASLEEP);
   chat = make(1, "Messenger", "T", "new", "new", {{1, "Reply"}}); CK(post({chat, fix}, 1) == ST_OK); run(800); CK(screen == AWAKE && peek.on); run(7000); CK(screen == ASLEEP && !peek_out());
   chat = make(1, "Messenger", "T", "new2", "new2", {{1, "Reply"}}); CK(post({chat, fix}, 1) == ST_OK); run(800); drag_(205, 120, 205, 30, 150); CK(!peek_out() && screen == AWAKE); run(8000); CK(screen == AWAKE);
+  chat = make(1, "Messenger", "T", "side", "side"); CK(post({chat, fix}, 1) == ST_OK); run(800); sent.clear(); drag_(205, 120, 350, 120, 150); CK(!peek_out() && view == HOME && shown() == 1 && sent.size() == 1 && sent[0][14] == NOTE_CLEAR); ask(OP_NOTE_DONE, done(sent[0], 0));
+  { std::vector<N> w{make(51, "A", "1", "", ""), make(52, "A", "2", "", ""), make(53, "A", "3", "", "")}; CK(post(w) == ST_OK); open_list(); shot("three"); sent.clear(); id++; for (int i = 0; i < 2; i++) { tp_now = {T_NONE, ++id, 100, 100, T}, tp_send(T_DOWN, id, 100, 100, T), loop(); pt(300, 100), loop(), loop(); tp_send(T_UP, id, 300, 100, T); run(i ? 900 : 20); } CK(shown() == 1 && sent.size() == 2); run(300); CK(notes.at == notes_h()); shot("one"); tap(205, 450); CK(!out(notes)); }
   chat = make(1, "Messenger", "T", "new3", "new3", {{1, "Reply"}}); CK(post({chat, fix}, 1) == ST_OK); run(800); tap(205, 120); CK(view == W_NOTE && !peek_out());
   chat = make(1, "Messenger", "T", "new4", "new4", {{1, "Reply"}}); CK(post({chat, fix}, 1) == ST_OK); CK(!peek_out() && note_rev == crc(chat.b)); CK(post({fix}) == ST_OK); CK(view == HOME); run(600); CK(open_all(notes)); tap(205, 480);
   { N b = make(9, "a", "b", "c", "d"); Bytes keep = b.b; std::vector<N> w{b}; CK(list(w) == ST_OK);

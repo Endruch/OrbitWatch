@@ -39,7 +39,7 @@ static int e0,m0; static void z(){delay(1500);e0=edges,m0=on_ms;}
 static void T1(int x,int y,int n){z();tap(x,y);if(edges-e0!=n)printf("  tap %d,%d view %d: %d pulses\n",x,y,view,edges-e0);P(n,n*30);}
 int main(int c, char **v) { out_dir = v[2]; host_dir(); const std::string pk = v[1];
  setup(); CK(!M&&edges==0); faces_ready=true; store_start(""); put(pk+"/dial.owp"); put(pk+"/digital.owp"); CK(edges==0); bat_pct=87; set.sleep=5; run(300); CK(edges==0&&set.haptic==2);
- T1(205,250,0); CK(FACE); T1(205,30,1); CK(notes.at==LCD_H); T1(205,250,0); T1(205,470,1); CK(FACE);
+ T1(205,250,0); CK(FACE); T1(205,30,1); CK(open_all(notes)); T1(205,60,0); T1(205,470,1); CK(FACE);
  z(); drag_(205,495,205,200,250); P(0,0); T1(300,160,0); T1(110,160,1); CK(view==W_SETTINGS); shot("settings");
  T1(110,251,0); T1(205,160,0); T1(110,440,1); CK(view==W_HAPTICS); shot("haptics"); T1(205,300,0);
  { int ms[]={0,24,30,50}; for(int k:{0,1,3,2,2}){z(); tap(X0+45+k*90,170); CK(set.haptic==k); P(k?1:0,ms[k]);} }
@@ -80,7 +80,7 @@ int main(int c, char **v) { out_dir = v[2]; host_dir(); const std::string pk = v
   z(), plug(true), run(600); CK(charge_on && screen == AWAKE); P(1, 120); run(5000); CK(!charge_on && screen == ASLEEP);
   plug(false), run(600); CK(screen == ASLEEP);
   plug(true), run(600); CK(charge_on && screen == AWAKE); plug(false), run(600); CK(!charge_on && screen == ASLEEP);
-  plug(true), run(600), tap(300, 30); CK(!charge_on && FACE); run(6000); CK(screen == AWAKE); tap(205, 30); CK(notes.at == LCD_H); face_now(), plug(false), run(50);
+  plug(true), run(600), tap(300, 30); CK(!charge_on && FACE); run(6000); CK(screen == AWAKE); tap(205, 30); CK(open_all(notes)); face_now(), plug(false), run(50);
   go(W_SETTINGS), run(50), plug(true), run(300), tap(110, 160); CK(!charge_on && view == W_SETTINGS); plug(false), run(50);
   plug(true), run(300), palm(); CK(!charge_on && screen == ASLEEP); plug(false), run(50), tap(200, 250); CK(FACE);
   set.haptic = 0, z(), plug(true), run(300); CK(charge_on && edges == e0); plug(false), run(100); CK(!charge_on);

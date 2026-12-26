@@ -157,8 +157,8 @@ int main(int c, char **v) {
   drag_(205, 380, 205, 180, 200); CK(view == W_CALLS && scroll > 200 && notes.at == 0 && apps.at == 0); shot("calls_mid");
   drag_(205, 160, 205, 390, 150); CK(scroll == 0 && view == W_CALLS && notes.at == 0);
   drag_(205, 350, 205, 120, 150); drag_(205, 390, 205, 120, 150); drag_(205, 390, 205, 120, 150); CK(scroll == calls_end_y() && view == W_CALLS && apps.at == 0); shot("calls_end"); outside("calls_end");
-  drag_(205, 10, 205, 300, 250); CK(notes.at == LCD_H); drag_(205, 400, 205, 100, 300); CK(view == W_CALLS && notes.at == 0);
-  drag_(205, 495, 205, 200, 250); CK(apps.at == LCD_H); drag_(205, 100, 205, 400, 250); CK(view == W_CALLS && apps.at == 0);
+  drag_(205, 10, 205, 300, 250); CK(open_all(notes)); drag_(205, 400, 205, 100, 300); CK(view == W_CALLS && notes.at == 0);
+  drag_(205, 495, 205, 200, 250); CK(apps.at == 0 && view == W_CALLS && scroll == calls_end_y());
   drag_(205, 130, 205, 390, 100, 3); CK(scroll > scroll_to + TAP_SLOP); tap(205, 250); CK(view == W_CALLS && scroll == scroll_to);
   scroll = scroll_to = 0;
 

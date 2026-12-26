@@ -4,7 +4,9 @@
 #include "charge.h"
 #include "widgets.h"
 
-#define NOTE_Y 112
+#define NOTE_Y 40
+#define NOTES_MOST 400
+#define NOTES_EMPTY 140
 #define NOTE_GAP 12
 #define NOTE_PAD 22
 #define NOTE_HANDLE 40
@@ -58,13 +60,15 @@ template <class F> static int notes_each(F f) {
     if (note_shown(notes_v[i])) f(*notes_v[i].note, y), y += note_h(*notes_v[i].note) + NOTE_GAP;
   return y;
 }
-static int notes_end() {
+static int notes_all() {
   faces_lock();
   int y = notes_each([](const Note &, int) {}) + (int)nlist;
   if (notes_clearable()) y += 72 + NOTE_GAP;
   faces_unlock();
-  return max(0, y - (LCD_H - NOTE_HANDLE));
+  return y == NOTE_Y ? NOTES_EMPTY : y + NOTE_HANDLE;
 }
+static int notes_h() { return min(notes_all(), NOTES_MOST); }
+static int notes_end() { return max(0, notes_all() - NOTES_MOST); }
 static bool note_there(uint32_t id) {
   faces_lock();
   const int i = slot_find(id);
@@ -83,9 +87,10 @@ static uint32_t note_at(int y, bool clearable = false) {
 }
 
 static void draw_notes() {
-  const int h = (int)notes.at, dy = h - LCD_H;
-  if (open_all(notes)) fill(SHADE_BG);
-  else rrect(0, -48, LCD_W, h + 48, 44, SHADE_BG);
+  const int h = (int)notes.at, dy = min(0, h - notes_h());
+  rrect(0, -48, LCD_W, h + 48, 44, SHADE_BG);
+  const int band = clip1;
+  clip1 = max(clip0, min(clip1, h - NOTE_HANDLE));
   bool any = false;
   const int end = notes_each([&](const Note &k, int y) {
     any = true;
@@ -93,14 +98,9 @@ static void draw_notes() {
     if (y + dy < h) note_card(k, y + dy);
     draw_dx = 0;
   });
-  if (!any) text_in(f_mid, tr(L_no_notifications), LCD_W / 2, LCD_H / 2 + dy, RW, DIM);
+  if (!any) text_in(f_mid, tr(L_no_notifications), LCD_W / 2, 70 + dy, RW, DIM);
   else if (notes_clearable()) button(end + 36 + dy, tr(armed(ARM_CLEAR) ? L_tap_again : L_clear), armed(ARM_CLEAR) ? BAD : PANE, armed(ARM_CLEAR) ? 0x000000 : INK);
-  if (nlist > 0) rrect(0, dy, LCD_W, 105, 0, SHADE_BG);
-  rrect(0, h - NOTE_HANDLE, LCD_W, NOTE_HANDLE, open_all(notes) ? 0 : 44, SHADE_BG);
-  char s[24], b[8];
-  time_text(s, sizeof s, f_now);
-  battery_text(b, sizeof b);
-  text(f_mid, s, X0 + 40, 70 + dy, INK, LEFT), text(f_small, b, X0 + RW - 40, 70 + dy, bat_charging ? OK : DIM, RIGHT);
+  clip1 = band;
   rrect(LCD_W / 2 - 30, h - 26, 60, 6, 3, OFFC);
 }
 
@@ -123,7 +123,7 @@ static void note_open(uint32_t id) {
 }
 static void note_back(bool list = true) {
   go(note_from);
-  if (list) sheet_set(notes, LCD_H, true);
+  if (list) sheet_set(notes, notes_h(), true);
 }
 static int note_rows(const Note &k) { return k.acts_n + (k.flags & NOTE_CLEARABLE ? 1 : 0); }
 static int note_row_y(int i) { return 188 + note_head_n * 40 + note_body_n * 33 + 52 + i * NOTE_ROW; }
@@ -202,8 +202,7 @@ static void tap_reply(int x, int y) {
 
 static void tap_notes(int, int y) {
   if (!open_all(notes)) return;
-  if (y >= LCD_H - NOTE_HANDLE) return sheet_set(notes, 0);
-  if (y < 105) return;
+  if (y >= notes.at - NOTE_HANDLE) return sheet_set(notes, 0);
   if (const uint32_t id = note_at(y)) return note_open(id);
   faces_lock();
   const int end = notes_each([](const Note &, int) {});
@@ -226,8 +225,14 @@ static void draw_peek() {
   const int h = PEEK_Y + note_h(*k) + 38, dy = lroundf((peek.at - 1) * h);
   if (clip0 >= h + dy) return;
   rrect(0, dy - 48, LCD_W, h + 48, 44, SHADE_BG);
-  note_card(*k, PEEK_Y + dy);
+  if (k->id == card_id) draw_dx = (int)card_dx;
+  if (note_there(k->id)) note_card(*k, PEEK_Y + dy);
+  draw_dx = 0;
   rrect(LCD_W / 2 - 30, h + dy - 20, 60, 6, 3, OFFC);
+}
+static void card_take(uint32_t id) {
+  if (card_id && card_to != 0) note_clear(card_id);
+  card_id = id, card_dx = card_to = 0;
 }
 static void peek_off() {
   if (peek.on) peek.on = false, peek.back = false, redraw = true;
@@ -257,7 +262,10 @@ static bool notes_moving() {
     card_dx += (card_to - card_dx) * 0.35f;
     if (fabsf(card_to - card_dx) < 3) card_dx = card_to;
     if (card_dx == card_to) {
-      if (card_to != 0) note_clear(card_id);
+      if (card_to != 0) {
+        note_clear(card_id);
+        if (peek.id == card_id) peek_off();
+      }
       card_id = 0, card_dx = card_to = 0;
     }
     moving = redraw = true;
@@ -286,8 +294,12 @@ static void notes_watch() {
     else if (nlist_to > notes_end()) nlist_to = notes_end();
     if ((view == W_NOTE || view == W_REPLY) && scroll_to > view_end()) scroll_to = view_end();
   }
+  if (const int h = notes.to > 0 ? notes_h() : 0; notes.to != h) {
+    if (notes.at == notes.to && h > notes.to) notes.at = h;
+    notes.to = h, redraw = true;
+  }
   if (note_asked.state == DIAL_FAILED && note_asked.ms && millis() - note_asked.ms > NOTE_WHY_MS) note_asked.ms = 0, note_asked.state = DIAL_IDLE, redraw = true;
-  if (peek.on && screen == AWAKE && drag != DRAG_PEEK && millis() - peek.ms > PEEK_MS) {
+  if (peek.on && screen == AWAKE && drag != DRAG_PEEK && drag != DRAG_CARD && millis() - peek.ms > PEEK_MS) {
     const bool back = peek.back;
     peek_off();
     if (back) peek = {}, sleep_now(false, true);
