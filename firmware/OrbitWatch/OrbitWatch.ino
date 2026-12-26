@@ -1,4 +1,4 @@
-#define FIRMWARE "0.13"
+#define FIRMWARE "0.14"
 #include "src/board/clock.h"
 #include "src/board/diag.h"
 #include "src/board/display.h"
