@@ -7,7 +7,7 @@ for f in $W/src/lua/*.c; do
   [ "$O/lua/$n" -nt "$f" ] && [ "$O/lua/$n" -nt $W/src/lua/luaconf.h ] || clang $CF -DLUAI_ASSERT -c "$f" -o "$O/lua/$n" &
   [ "$O/lua2/$n" -nt "$f" ] && [ "$O/lua2/$n" -nt $W/src/lua/luaconf.h ] || clang -Os -w -c "$f" -o "$O/lua2/$n" &
 done; wait
-for f in faces/digital faces/dial faces/orbit faces/afterglow faces/bauhaus faces/fuji faces/matrix faces/redline faces/eclipse faces/blank apps/stopwatch $(cd $R; ls -d themes/*/manifest.json firmware/tests/themes/*/manifest.json); do f=${f%/manifest.json}; python3 $R/tools/orbit.py pack $R/$f -o $O/pk/$(basename $f).owp >/dev/null || exit 1; done
+for f in faces/digital faces/dial faces/orbit faces/afterglow faces/bauhaus faces/fuji faces/matrix faces/redline faces/eclipse faces/blank apps/stopwatch apps/batterylog $(cd $R; ls -d themes/*/manifest.json firmware/tests/themes/*/manifest.json); do f=${f%/manifest.json}; python3 $R/tools/orbit.py pack $R/$f -o $O/pk/$(basename $f).owp >/dev/null || exit 1; done
 for f in t1 t2 t3 broken; do
   mkdir -p $O/pk/$f
   echo "{\"id\": \"$f\", \"name\": \"Test face $f WWW\", \"version\": 1, \"type\": \"face\", \"engine\": 1}" > $O/pk/$f/manifest.json
@@ -18,7 +18,7 @@ rm -rf $O/sketch && cp -R $W $O/sketch && cp stub/*.h $O/sketch/src/link/ || exi
 CPP="clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. -I$O/sketch"
 P=
 for t in store ui haptics watch; do $CPP $t.cpp $O/lua/*.o -o $O/$t & P="$P $!"; done
-for t in calls clock aod style theme lang notes skin list free live; do $CPP $t.cpp $O/lua/*.o -o $O/$t & P="$P $!"; done
+for t in calls clock aod style theme lang notes skin list free live cardlog; do $CPP $t.cpp $O/lua/*.o -o $O/$t & P="$P $!"; done
 clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -Ible -I. pairing.cpp -o $O/pairing & P="$P $!"
 clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. touch.cpp -o $O/touch & P="$P $!"
 clang++ -std=gnu++20 $CF -DORBIT_HOST -Iinc -I. drain.cpp -o $O/drain & P="$P $!"
@@ -37,6 +37,7 @@ $O/aod $O $O/pk & P="$P $!"
 $O/theme $O $O/pk & P="$P $!"
 $O/skin $O $O/pk & P="$P $!"
 $O/free $O $O/pk & P="$P $!"
+$O/cardlog $O $O/pk & P="$P $!"
 $O/list $O $O/pk $R/android/app/src/main/res/raw/watch.txt $R/android/app/src/main/res/raw-ru/watch.txt & P="$P $!"
 A=$R/android/app/src/main/res; $O/lang $O $A/raw/watch.txt $A/raw-ru/watch.txt & P="$P $!"
 $O/pairing & P="$P $!"

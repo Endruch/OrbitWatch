@@ -116,7 +116,7 @@ int main(int c, char **v) {
                         "{\"id\": \"dial\", \"name\": \"aaaaaaaaaaaaaaaaaaaaaaaaaa\", \"type\": \"face\", \"engine\": 1}", "{\"id\": \"dial\", \"name\": \"x\", \"type\": \"game\", \"engine\": 1}"})
     CK(bad("dial", m(j), ST_BAD_PACKAGE));
   CK(bad("dial", m(mani("dial", 1, ", \"x\": " + std::string(500, '[') )), ST_BAD_PACKAGE));
-  CK(bad("dial", m("{\"id\": \"dial\", \"name\": \"x\", \"type\": \"face\", \"version\": 1, \"engine\": 6}"), ST_BAD_PACKAGE, "newer firmware"));
+  CK(bad("dial", m("{\"id\": \"dial\", \"name\": \"x\", \"type\": \"face\", \"version\": 1, \"engine\": 7}"), ST_BAD_PACKAGE, "newer firmware"));
   CK(bad("dial", script("other", "function draw() end"), ST_BAD_PACKAGE, "another id"));
   CK(bad("dial", pack_make({{"manifest.json", mani("dial")}, {"main.lua", "function draw() end"}, {"p", std::string("OWI1\x05\0\x05\0\0\0\0\0", 12)}}), ST_BAD_PACKAGE, "picture"));
   CK(ask(OP_BEGIN, begin("../x", dial)) == ST_BAD_REQUEST && ask(OP_BEGIN, {0, 1, 2}) == ST_BAD_REQUEST && ask(OP_REMOVE, ident("../cur")) == ST_BAD_REQUEST);
@@ -196,7 +196,7 @@ int main(int c, char **v) {
   { std::string j = mani("ember"); j.replace(j.find("\"face\""), 6, "\"theme\"");
     CK(no(pack_make({{"manifest.json", j}, {"theme.json", "{}"}}), "bad theme.json") && no(pack_make({{"manifest.json", j}, {"theme.json", ""}}), "bad theme.json") && no(pack_make({{"manifest.json", j}, {"theme.json", "{\"accent\": \"#000000\"}"}}), "not all"));
     CK(no(pack_make({{"manifest.json", j}, {"main.lua", "function draw() end"}}), "no theme.json"));
-    j.replace(j.find("\"engine\": 1"), 11, "\"engine\": 6"); CK(no(pack_make({{"manifest.json", j}, {"theme.json", "{}"}}), "newer firmware")); }
+    j.replace(j.find("\"engine\": 1"), 11, "\"engine\": 7"); CK(no(pack_make({{"manifest.json", j}, {"theme.json", "{}"}}), "newer firmware")); }
   CK(no(script("ember", "function draw() end"), "another type") && no(theme("ember"), "a theme has this id", K_FACE) && no(theme("ember"), "a theme has this id", K_APP));
   CK(install("f3", theme("f3"), K_THEME) == ST_BAD_PACKAGE && words() == "a face has this id" && install("x", theme("x"), KINDS) == ST_BAD_REQUEST);
   { const Bytes t = theme("ember", "#010203"); Bytes b = begin("ember", t); b[0] = K_THEME; CK(ask(OP_BEGIN, b) == 0 && data(t, 0, 50) == 0); restart(); CK(ask(OP_BEGIN, b) == 0 && val() == 50 && install("ember", t, K_THEME) == 0 && worn("ember", 0x010203)); }

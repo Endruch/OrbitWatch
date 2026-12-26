@@ -13,6 +13,7 @@
 #include "src/link/link.h"
 #include "src/link/theme.h"
 #include "src/settings.h"
+#include "src/ui/cardlog.h"
 #include "src/ui/gestures.h"
 #include "src/ui/sleep.h"
 
@@ -23,16 +24,16 @@
 
 static uint32_t cpu_turns;
 static void cpu_poll(bool busy, bool work) {
-  static uint32_t busy_ms;
+  static uint32_t busy_ms, at, fast_ms, last;
   static int mhz = CPU_FAST;
-  if (busy) busy_ms = millis();
-  const int want = busy || work || millis() - busy_ms < CALM_AFTER_MS ? CPU_FAST : CPU_CALM;
+  const uint32_t now = millis(), gone = mhz == CPU_FAST ? now - last : 0;
+  last = now, fast_ms += gone, cpu_fast_ms += gone;
+  if (busy) busy_ms = now;
+  const int want = busy || work || now - busy_ms < CALM_AFTER_MS ? CPU_FAST : CPU_CALM;
   if (want != mhz) mhz = want, setCpuFrequencyMhz(mhz), cpu_turns++;
-  static uint32_t at, calm_ms, last;
-  calm_ms += mhz == CPU_CALM ? millis() - last : 0, last = millis();
-  if (last - at < 10000) return;
-  Serial.printf("cpu: at %d MHz %lu %% of the time, %lu changes\n", CPU_CALM, (unsigned long)(calm_ms * 100 / (last - at)), (unsigned long)cpu_turns);
-  at = last, calm_ms = cpu_turns = 0;
+  if (now - at < 10000) return;
+  Serial.printf("cpu: at %d MHz %lu %% of the time, %lu changes\n", CPU_FAST, (unsigned long)(fast_ms * 100 / (now - at)), (unsigned long)cpu_turns);
+  at = now, fast_ms = cpu_turns = 0;
 }
 static void rest(uint32_t ms) {
 #ifdef ORBIT_HOST
@@ -49,6 +50,7 @@ static void serial_poll() {
     if (link_char(c)) continue;
     if (c == '4' || c == '8') lcd_px_slow = c == '4', Serial.printf("display: pixels at %d MHz\n", lcd_px_slow ? 40 : 80);
     else if (c == 'b') { drain_report(); continue; }
+    else if (c == 'c') { card_ask = !card_on; continue; }
     else if (c == 't') te_on = !te_on, te_missed = 0, Serial.printf("display: TE %s\n", te_on ? "waited for" : "ignored");
     else continue;
     memset(sent_hash, 0, sizeof sent_hash), redraw = true;
@@ -69,6 +71,7 @@ static void log_faults() {
 static void touch_poll() {
   TouchEv e;
   while (touch_get(e)) {
+    cardlog_touch(e);
     if (ring_touch(e)) continue;
     if (e.type == T_PALM) {
       Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : screen != AWAKE ? " (asleep already)" : "");
@@ -183,6 +186,7 @@ void setup() {
   touch_begin();
   bt_begin();
   bt_settle();
+  cardlog_begin();
   active_ms = millis();
   enableLoopWDT();
 }
@@ -198,7 +202,7 @@ void loop() {
   bt_poll(), link_watch(), link_poll(), time_poll(), guard_poll(), countdown_watch();
   mark(S_CLOCK);
   const tm now = clock_now();
-  time_watch(now), picker_watch(now), app_watch(now), theme_watch(now), calls_watch(), ring_watch(), notes_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll();
+  time_watch(now), picker_watch(now), app_watch(now), theme_watch(now), calls_watch(), ring_watch(), notes_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll(), cardlog_poll();
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();

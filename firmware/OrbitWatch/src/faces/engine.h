@@ -30,6 +30,12 @@ enum { KEY_S_PLAY, KEY_S_NEXT, KEY_S_PREV };
 struct AppData { bool dirty; uint16_t n; char b[APP_DATA]; };
 struct AppTap { int16_t x, y; bool hit; FaceState w; };
 
+enum { CARD_OFF, CARD_ON, CARD_NONE, CARD_FAILED };
+static const char *const CARD_S[] = {"off", "on", "nocard", "failed"};
+struct CardNow { uint8_t state; uint32_t lines, secs, touches; };
+static CardNow card_now;
+static volatile int8_t card_ask = -1;
+
 static void faces_lock();
 static void faces_unlock();
 
@@ -51,7 +57,7 @@ struct Surf {
   Zone zones[ZONES_MAX];
   int zones_n;
   float end, snap, start, tall;
-  bool fresh;
+  bool fresh, bare;
   uint8_t surf;
 };
 #define MENU_MAX 50
@@ -451,6 +457,14 @@ static int l_load(lua_State *L) {
   else lua_pushnil(L);
   return 1;
 }
+static int l_cardlog(lua_State *L) {
+  if (!lua_isnoneornil(L, 1)) {
+    static const char *const ASKS[] = {"stop", "start", nullptr};
+    card_ask = luaL_checkoption(L, 1, nullptr, ASKS);
+  }
+  const CardNow c = card_now;
+  return lua_pushstring(L, CARD_S[c.state]), lua_pushinteger(L, c.lines), lua_pushinteger(L, c.secs), lua_pushinteger(L, c.touches), 4;
+}
 static int l_wake(lua_State *L) { return rt_of(L)->wake = arg_n(L, 1, WAKE_MIN, 60000), 0; }
 static Surf *surf_of(lua_State *L) {
   Runtime *r = rt_of(L);
@@ -485,6 +499,7 @@ static int l_pull(lua_State *L) {
   return luaL_argerror(L, 7, "x, y, any or now");
 }
 static int l_size(lua_State *L) { return surf_of(L)->tall = arg_n(L, 1, 1, LCD_H), 0; }
+static int l_strip(lua_State *L) { return surf_of(L)->bare = !lua_toboolean(L, 1), 0; }
 static int l_run(lua_State *L) {
   if (!rt_of(L)->acting) luaL_error(L, "only in act() and moved()");
   const char *const name = luaL_checkstring(L, 1);
@@ -675,8 +690,9 @@ static int rt_setup(lua_State *L) {
   static const luaL_Reg APP[] = {{"save", l_save}, {"load", l_load}, {"wake", l_wake}, {nullptr, nullptr}};
   luaL_requiref(L, "_G", luaopen_base, 0), keep_only(L, BASE), luaL_setfuncs(L, OURS, 0);
   static const luaL_Reg THEME[] = {{"zone", l_zone}, {"hold", l_hold}, {"scroll", l_scroll}, {"word", l_word}, {"appicon", l_appicon}, {"faceicon", l_faceicon}, {"wake", l_wake},
-                                   {"pull", l_pull}, {"size", l_size}, {"run", l_run}, {"lines", l_lines}, {"words", l_words}, {"badge", l_badge}, {nullptr, nullptr}};
+                                   {"pull", l_pull}, {"size", l_size}, {"strip", l_strip}, {"run", l_run}, {"lines", l_lines}, {"words", l_words}, {"badge", l_badge}, {nullptr, nullptr}};
   luaL_setfuncs(L, rt_of(L)->man.app ? APP : rt_of(L)->man.kind == K_THEME ? THEME : FACE, 0);
+  if (rt_of(L)->man.app && rt_of(L)->man.engine >= 6) lua_pushcfunction(L, l_cardlog), lua_setfield(L, -2, "cardlog");
   lua_pop(L, 1);
   luaL_requiref(L, "string", luaopen_string, 1), keep_only(L, STR);
   lua_pushcfunction(L, l_rep), lua_setfield(L, -2, "rep"), lua_pop(L, 1);
@@ -880,7 +896,7 @@ static bool rt_run(Runtime *r, const FaceState &w, ShapeList *out, bool preview,
   return ok;
 }
 static bool rt_surface(Runtime *r, const ThemeState &s, Surf *out, char *err, size_t cap) {
-  out->list.clear(), paint_none(r), out->tall = 0, out->zones_n = 0, out->end = out->snap = 0, out->start = -1, out->fresh = s.fresh, out->surf = s.surf;
+  out->list.clear(), paint_none(r), out->tall = 0, out->bare = false, out->zones_n = 0, out->end = out->snap = 0, out->start = -1, out->fresh = s.fresh, out->surf = s.surf;
   r->out = &out->list, r->surf = out, r->small = false, r->parts_n = 0, part_set(r, -1, 0, 0);
   const bool ok = rt_call(r, rt_surf, (void *)&s, DRAW_OPS, DRAW_MS, err, cap);
   r->out = nullptr, r->surf = nullptr;
