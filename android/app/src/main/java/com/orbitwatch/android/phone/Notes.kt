@@ -12,10 +12,13 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Parcelable
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.telecom.TelecomManager
 import android.util.Log
 import com.orbitwatch.android.Hub
 import com.orbitwatch.android.R
@@ -55,6 +58,9 @@ class NotesNow(val notes: List<PackedNote>, val phrases: PackedPhrases, val aler
 object Notes {
     private const val TAG = "OrbitWatch"
     private const val FRESH = 120_000L
+    private const val FOLDED = 60_000L
+    private const val AWAYS = 3
+    private const val AWAY_WAIT = 700L
     private const val SUMS = 4
     private const val ACTIONS = 6
     private const val CHAT = 2600
@@ -75,12 +81,45 @@ object Notes {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<Long, NoteResult>) = size > 64
     }
 
+    @Volatile private var folding = false
+    private var aways = 0
+
     val live get() = listener != null
 
-    fun silence(on: Boolean): Boolean {
+    fun silence(on: Boolean, full: Boolean = false): Boolean {
         val l = listener ?: return false
         l.requestListenerHints(if (on) NotificationListenerService.HINT_HOST_DISABLE_CALL_EFFECTS else 0)
+        folding = on
+        aways = if (on && (full || l.getSystemService(KeyguardManager::class.java).isKeyguardLocked)) AWAYS else 0
+        if (!on) return true
+        try {
+            l.activeNotifications?.forEach { fold(l, it) }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "the call's notification was not put away", e)
+        }
+        away(l)
         return true
+    }
+
+    private fun away(l: NoteListener) {
+        if (!folding || aways == 0) return
+        aways--
+        try {
+            l.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "the call was not put away", e)
+        }
+    }
+
+    private fun fold(l: NoteListener, s: StatusBarNotification): Boolean {
+        val dialer = s.isOngoing && s.packageName == l.getSystemService(TelecomManager::class.java).defaultDialerPackage
+        val system = s.notification.category == Notification.CATEGORY_CALL && try {
+            l.packageManager.getApplicationInfo(s.packageName, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+        if (dialer || system) l.snoozeNotification(s.key, FOLDED)
+        return dialer || system
     }
 
     fun component(c: Context) = ComponentName(c, NoteListener::class.java)
@@ -101,6 +140,7 @@ object Notes {
     }
 
     fun posted(l: NoteListener, n: StatusBarNotification, ranks: NotificationListenerService.RankingMap) {
+        if (folding && fold(l, n) && aways > 0) Handler(Looper.getMainLooper()).postDelayed({ away(l) }, AWAY_WAIT)
         val rank = NotificationListenerService.Ranking()
         val again = synchronized(this) { known[idOf(n.key)]?.key == n.key }
         val once = again && n.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0

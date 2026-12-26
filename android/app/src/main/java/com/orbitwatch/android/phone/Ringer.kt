@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
+import android.os.PowerManager
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
@@ -64,6 +65,7 @@ class Ringer(private val context: Context) : BroadcastReceiver() {
             if (before != null && before.line == line) before.copy(number = number ?: before.number)
             else Ringing(Random.nextInt(1, Int.MAX_VALUE), line, number.orEmpty(), quiet(number.orEmpty()))
         } else if (before != null && before.line != line && SubscriptionManager.isValidSubscriptionId(line)) before else null
+        if (now != null && now?.id != before?.id) full = !context.getSystemService(PowerManager::class.java).isInteractive
         now?.let { Talks.ringing(it) }
         if (hushed && now?.id != before?.id) {
             hushed = false
@@ -83,6 +85,7 @@ class Ringer(private val context: Context) : BroadcastReceiver() {
     }
 
     private var hushed = false
+    private var full = false
 
     fun act(r: RingRequest): RejectResult = answered.getOrPut(r.id) { if (r.what == RingDo.ANSWER) answer(r.call) else silence(r.call) }
 
@@ -93,7 +96,7 @@ class Ringer(private val context: Context) : BroadcastReceiver() {
 
     private fun silence(call: Int): RejectResult {
         if (now?.id != call) return RejectResult.GONE
-        hushed = Notes.silence(true)
+        hushed = Notes.silence(true, full)
         return if (hushed) RejectResult.DONE else RejectResult.NO_PERMISSION
     }
 
