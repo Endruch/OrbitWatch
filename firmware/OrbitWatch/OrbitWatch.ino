@@ -217,5 +217,5 @@ void loop() {
            face_asked || app_asked || (redraw && screen_lit()));
   if (redraw && screen_lit() && !theme_waits()) redraw = false, draw();
   mark(S_REST);
-  rest(brisk ? 1 : dark && !redraw && !link_busy && !pairing_shown() ? DARK_REST_MS : 15);
+  rest(brisk ? 1 : dark && !(redraw && screen_lit()) && !link_busy && !pairing_shown() ? DARK_REST_MS : 15);
 }

@@ -38,10 +38,13 @@ static bool link_send(uint8_t ch, const uint8_t *b, size_t n) {
   xSemaphoreGive(link_mx);
   return true;
 }
+#define LINK_CALM_MS 1500
 static void link_slow() { server->updateConnParams(conn_handle, 24, 48, 4, 500); }
 static void link_poll() {
   static bool fast;
-  const bool want = link_busy && connected && secured;
+  static uint32_t busy_ms;
+  if (link_busy) busy_ms = millis();
+  const bool want = (link_busy || (fast && millis() - busy_ms < LINK_CALM_MS)) && connected && secured;
   if (want == fast) return;
   fast = want;
   if (fast) server->updateConnParams(conn_handle, 12, 12, 0, 500);
