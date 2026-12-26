@@ -117,6 +117,8 @@ object Notes {
             n.category in setOf(Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_SERVICE, Notification.CATEGORY_PROGRESS)
     }
 
+    private fun shownAt(s: StatusBarNotification) = s.notification.`when`.let { if (it in 1..s.postTime) it else s.postTime }
+
     private fun summary(s: StatusBarNotification) = s.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
 
     fun read(c: Context, info: NotesInfo, set: NoteSettings, words: List<String>, pictures: Pictures): NotesNow? {
@@ -132,6 +134,7 @@ object Notes {
         val withChildren = all.filter { !summary(it) }.map { it.groupKey }.toSet()
         val now = SystemClock.elapsedRealtime()
         val seen = mutableMapOf<String, String>()
+        fun silent(s: StatusBarNotification) = NotificationListenerService.Ranking().let { ranks.getRanking(s.key, it) && quiet(it) }
         val chosen = all.filter { s ->
             if (s.packageName == c.packageName || (summary(s) && s.groupKey in withChildren)) return@filter false
             val rank = NotificationListenerService.Ranking()
@@ -139,14 +142,13 @@ object Notes {
             if (lasting(s) && !set.ongoing) return@filter false
             seen[s.packageName] = label(c, s)
             s.packageName !in set.muted
-        }.sortedByDescending { it.postTime }
+        }.sortedWith(compareBy<StatusBarNotification> { silent(it) }.thenByDescending { shownAt(it) }.thenByDescending { it.postTime })
         Hub.appsSeen(seen)
         val done = ArrayList<Pair<StatusBarNotification, PackedNote>>()
         val held = HashSet<Int>()
         for (s in chosen) {
             if (done.size == info.most) break
-            val rank = NotificationListenerService.Ranking()
-            val note = note(c, s, ranks.getRanking(s.key, rank) && quiet(rank), words.isNotEmpty(), pictures) ?: continue
+            val note = note(c, s, silent(s), words.isNotEmpty(), pictures) ?: continue
             if (held.add(note.id)) done += s to note.packed(info.noteMost, pictures::ref)
         }
         synchronized(this) {
@@ -198,7 +200,7 @@ object Notes {
             else -> short.ifEmpty { text }
         }
         if (title.isEmpty() && text.isEmpty()) return null
-        val at = if (n.`when` in 1..s.postTime) n.`when` else s.postTime
+        val at = shownAt(s)
         return Note(
             idOf(s.key), (at + TimeZone.getDefault().getOffset(at)) / 1000, n.color and 0xFFFFFF, pictures.icon(s.packageName), s.isClearable, quiet,
             Script.tidy(label(c, s)), title.replace('\n', ' '), brief.replace('\n', ' '), text, buttons(n, replies).map { NoteAction(it.label, it.reply) },

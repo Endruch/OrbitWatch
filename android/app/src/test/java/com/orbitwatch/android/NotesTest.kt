@@ -2,6 +2,7 @@ package com.orbitwatch.android
 
 import com.orbitwatch.android.protocol.Item
 import com.orbitwatch.android.protocol.ItemKind
+import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.Note
 import com.orbitwatch.android.protocol.NoteAction
@@ -21,6 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -149,4 +153,30 @@ class NotesTest {
 
     @Test
     fun sendsNotesOverLossyLink() = onWatch(25) { exchange(it, 6) }
+
+    @Test
+    fun notesPassAnInstallation() = onWatch(0) { c ->
+        val hello = c.hello()
+        val info = c.notesInfo()
+        var part = 0
+        val size = 700 * 1024
+        coroutineScope {
+            val install = launch {
+                try {
+                    c.install("big", Kind.FACE, "OWP1".toByteArray() + ByteArray(size - 4), hello, { part = it }) {}
+                    fail()
+                } catch (e: WatchRefused) {
+                    assertEquals(Status.BAD_PACKAGE, e.status)
+                }
+            }
+            while (part == 0) delay(1)
+            val items = (1..5).map { note(it, "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 $it").packed(info.noteMost, picture).item }
+            assertEquals((1..5).toSet(), c.notesList(items))
+            items.forEach { c.sendItem(it, true) }
+            assertTrue("$part", install.isActive && part < size)
+            assertEquals(5, c.notesInfo().held)
+            install.join()
+            assertEquals(size, part)
+        }
+    }
 }
