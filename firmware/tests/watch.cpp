@@ -15,6 +15,8 @@ int main(int c, char **v) {
         for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));
       if (ch == 'r' && ring_reject())
         for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));
+      if (ch == 'h' && talk_hangup())
+        for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));
       if (ch == '?') dprintf(1, "dial %d %d\n", dial.state, dial.why);
       sent.clear();
       continue;

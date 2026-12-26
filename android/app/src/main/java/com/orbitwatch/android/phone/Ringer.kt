@@ -53,6 +53,7 @@ class Ringer(private val context: Context) : BroadcastReceiver() {
 
     override fun onReceive(c: Context, i: Intent) {
         if (i.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
+        Talks.phoneChanged(context)
         val line = i.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
         val before = now
         now = if (i.getStringExtra(TelephonyManager.EXTRA_STATE) == TelephonyManager.EXTRA_STATE_RINGING) {

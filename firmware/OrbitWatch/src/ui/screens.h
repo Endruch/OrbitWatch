@@ -8,6 +8,7 @@
 #include "notes.h"
 #include "ring.h"
 #include "shell.h"
+#include "talk.h"
 #include "windows.h"
 #include "theme_views.h"
 
@@ -35,6 +36,7 @@ static const Screen SCREENS[] = {
     {draw_app_w, tap_app_w, HOME},
     {draw_note_w, tap_note, HOME, note_end},
     {draw_reply_w, tap_reply, W_NOTE, reply_end},
+    {draw_talk_w, tap_talk, W_CALLS},
 };
 static_assert(sizeof SCREENS / sizeof SCREENS[0] == VIEW_N, "one screen for each view");
 

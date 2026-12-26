@@ -10,14 +10,24 @@
 static bool ring_shown, ring_hid, ring_back, ring_buzzes;
 static uint32_t ring_id, ring_ms, ring_buzz_ms;
 
-static const char *ring_word() {
-  if (incoming.unsent_ms) return tr(L_reply_unsent);
-  if (incoming.state != DIAL_FAILED) return "";
-  switch (incoming.why) {
+static const char *reject_word(uint8_t why) {
+  switch (why) {
     case REJECT_NO_RIGHT: return tr(L_dial_no_right);
     case DIAL_NO_LINK: return tr(L_no_phone);
     case DIAL_SILENT: return tr(L_dial_silent);
     default: return tr(L_note_error);
+  }
+}
+static const char *ring_word() {
+  if (incoming.unsent_ms) return tr(L_reply_unsent);
+  return incoming.state == DIAL_FAILED ? reject_word(incoming.why) : "";
+}
+static void handset(int x, int y, float k, uint32_t color, bool down) {
+  static const int8_t SHAPE[] = {-27, -30, -16, -32, -7, -13, -14, -5, -6, 8, 7, 16, 15, 9, 33, 19, 31, 30, 20, 35, 3, 30, -18, 12, -30, -13, -27, -30};
+  const float c = down ? -0.7071f * k : k, n = down ? 0.7071f * k : 0;
+  for (int i = 0; i + 3 < (int)sizeof SHAPE; i += 2) {
+    const int8_t *const p = SHAPE + i;
+    stroke(x + p[0] * c - p[1] * n, y + p[0] * n + p[1] * c, x + p[2] * c - p[3] * n, y + p[2] * n + p[3] * c, 2.5f, color);
   }
 }
 static void draw_ring() {
@@ -26,12 +36,7 @@ static void draw_ring() {
   const bool over = !incoming.on || incoming.state == DIAL_WAIT;
   fill(BG);
   circle(x, y, 54, over ? BAD : OK);
-  static const int8_t SHAPE[] = {-27, -30, -16, -32, -7, -13, -14, -5, -6, 8, 7, 16, 15, 9, 33, 19, 31, 30, 20, 35, 3, 30, -18, 12, -30, -13, -27, -30};
-  const float k = 0.85f, c = over ? -0.7071f * k : k, n = over ? 0.7071f * k : 0;
-  for (int i = 0; i + 3 < (int)sizeof SHAPE; i += 2) {
-    const int8_t *const p = SHAPE + i;
-    stroke(x + p[0] * c - p[1] * n, y + p[0] * n + p[1] * c, x + p[2] * c - p[3] * n, y + p[2] * n + p[3] * c, 2.5f, 0xFFFFFF);
-  }
+  handset(x, y, 0.85f, 0xFFFFFF, over);
   text_in(f_mid, *name ? name : *incoming.num ? incoming.num : tr(L_private_number), x, 265, RW, INK);
   if (*name) text_in(f_small, incoming.num, x, 312, RW, DIM);
   text_in(f_small, ring_word(), x, 372, RW, BAD);

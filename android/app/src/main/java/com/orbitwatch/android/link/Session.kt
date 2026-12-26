@@ -14,6 +14,8 @@ import com.orbitwatch.android.phone.Notes
 import com.orbitwatch.android.phone.Pictures
 import com.orbitwatch.android.phone.Ringer
 import com.orbitwatch.android.phone.Ringing
+import com.orbitwatch.android.phone.Talking
+import com.orbitwatch.android.phone.Talks
 import com.orbitwatch.android.protocol.Cover
 import com.orbitwatch.android.protocol.Item
 import com.orbitwatch.android.protocol.Kind
@@ -67,6 +69,8 @@ class Session private constructor(private val context: Context, private val scop
     private val wordsWanted = Channel<Unit>(Channel.CONFLATED)
     private val ringWanted = Channel<Unit>(Channel.CONFLATED)
     private var rung: Ringing? = null
+    private val talkWanted = Channel<Unit>(Channel.CONFLATED)
+    private var talked: Talking? = null
     private var sending: Job? = null
 
     private suspend fun go() {
@@ -84,6 +88,8 @@ class Session private constructor(private val context: Context, private val scop
             for (u in ringWanted) quietly("ringing") { ring() }
         }
         ringWanted.trySend(Unit)
+        scope.launch { for (u in talkWanted) quietly("the call") { talk() } }
+        talkWanted.trySend(Unit)
         timeWanted.trySend(Unit)
         scope.launch { for (u in wordsWanted) quietly("language") { work.withLock { sendWords() } } }
         wordsWanted.trySend(Unit)
@@ -105,6 +111,7 @@ class Session private constructor(private val context: Context, private val scop
             is WatchEvent.TimeAsk -> timeWanted.trySend(Unit)
             is WatchEvent.Note -> scope.launch { quietly("a button") { client.noteResult(e.request.request, Notes.answer(context, e.request)) } }
             is WatchEvent.Reject -> scope.launch { quietly("reject") { reject(e.request) } }
+            is WatchEvent.Hangup -> scope.launch { quietly("hang up") { client.hangupResult(e.request.id, Talks.hangUp(context, e.request)) } }
             is WatchEvent.CoverNow -> Hub.update { it.copy(cover = e.cover) }
             is WatchEvent.Dial -> scope.launch { quietly("dial") { client.dialResult(e.request.id, dialer.answer(e.request)) } }
         }
@@ -140,9 +147,25 @@ class Session private constructor(private val context: Context, private val scop
         rung = call
         if (before != null && before.id != call?.id) client.ringOver(before.id)
         if (call == null || call == before) return
-        val names = Hub.store.calls.names && call.number.isNotEmpty()
-        val name = if (names) withContext(Dispatchers.IO) { Calls.contact(context, call.number) }.orEmpty() else ""
-        client.ring(call.id, call.number, name, call.quiet)
+        client.ring(call.id, call.number, nameOf(call.number), call.quiet)
+    }
+
+    private suspend fun nameOf(number: String) =
+        if (Hub.store.calls.names && number.isNotEmpty()) withContext(Dispatchers.IO) { Calls.contact(context, number) }.orEmpty() else ""
+
+    private suspend fun talk() {
+        val call = Talks.now
+        val before = talked
+        talked = call
+        if (before != null && before.id != call?.id) client.talkOver(before.id)
+        if (call == null || call == before) return
+        val name = nameOf(call.number)
+        val seconds = if (call.since > 0) ((System.currentTimeMillis() - call.since) / 1000).toInt().coerceAtLeast(0) else 0
+        client.talk(call.id, call.state, seconds, call.number, name)
+    }
+
+    fun talkChanged() {
+        talkWanted.trySend(Unit)
     }
 
     private suspend fun reject(r: RejectRequest) {

@@ -12,6 +12,7 @@ import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.Look
 import com.orbitwatch.android.protocol.RejectResult
+import com.orbitwatch.android.protocol.TalkState
 import com.orbitwatch.android.protocol.STYLE_MOST
 import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WORDS_MOST
@@ -231,6 +232,18 @@ class WatchClientTest {
         w.client.rejectResult(r.id, RejectResult.DONE)
         w.client.rejectResult(r.id, RejectResult.UNSENT)
         w.client.ringOver(77)
+    }
+
+    @Test
+    fun tellsOfACallAndTakesTheHangUp() = checked {
+        val w = watch()
+        w.client.talk(88, TalkState.DIALING, 0, "+15550100", "\u0418\u043C\u044F")
+        w.client.talk(88, TalkState.TALKING, 3, "+15550100", "\u0418\u043C\u044F \uD83D\uDE00 ".repeat(30))
+        w.write("h")
+        val r = (w.client.events.receive() as WatchEvent.Hangup).request
+        assertEquals(88, r.call)
+        w.client.hangupResult(r.id, RejectResult.DONE)
+        w.client.talkOver(88)
     }
 
     @Test

@@ -82,11 +82,14 @@ characteristics. The code: `link/calls.h`. Status 2 to op 0x20 means the firmwar
 | 0x23 | CALLS_END | phone | revision u32 | with status 8: how many were taken u8 |
 | 0x24 | RING | phone | flags u8, call u32 (not 0); while it rings also number (string), name (string) | |
 | 0x25 | COVER | phone | nothing, or the switches u8 to set | the switches u8 |
+| 0x26 | TALK | phone | state u8, call u32 (not 0); unless it is over also seconds u32, number (string), name (string) | |
+| 0x27 | HANGUP_RESULT | phone | id u32, result u8 | status 11: no such request |
 | 0x28 | DIAL | **watch** | id u32, number (string) | none: the phone sends the command 0x29 |
 | 0x29 | DIAL_RESULT | phone | id u32, result u8 | status 11: no such request |
 | 0x2A | REJECT | **watch** | id u32, call u32, reply u8 (1: send the message) | none: the phone sends the command 0x2B |
 | 0x2B | REJECT_RESULT | phone | id u32, result u8 | status 11: no such request |
 | 0x2C | COVER_NOW | **watch** | the switches u8 | none |
+| 0x2D | HANGUP | **watch** | id u32, call u32 | none: the phone sends the command 0x27 |
 
 The flags of CALLS_INFO are the watch's settings: 1 the log on the right swipe is on; 2 calling is on. Send the log whatever they are.
 
@@ -126,6 +129,17 @@ The watch waits 5 s, then shows a failure. An answer to its latest request that 
 phone did start the call, the watch shows it. The watch never repeats a request; another tap is another id. The request goes only to the
 channel the shown log came from: a log sent by the USB never makes the phone dial. By Bluetooth it goes only over the encrypted link to
 the paired device.
+
+**The call dialled from the watch.** The code: `link/talk.h`, `ui/talk.h`. Status 2 to op 0x26 means the firmware knows nothing of it.
+
+- TALK at each change of the call that a DIAL has started, and after each connection while it goes on. The call's number is the id of that DIAL.
+- State: 0 over, for any reason; 1 dialling, the other side has not picked up; 2 talking, with the seconds since the answer: the watch counts on by itself;
+  3 it goes on, but the phone cannot tell whether it was answered: no time is shown then. Never send 2 without knowing it.
+- HANGUP: someone pressed the red button. The phone ends the call named and no other. The same id again gets the same result and nothing is done twice.
+- Results: 0 ended; 1 there is no such call any more; 2 no permission; 3 another error.
+
+The watch waits 5 s for a result, then shows a failure; another press asks again with a new id. After the end the same call is not shown again. Without the link the
+screen closes, and the next TALK opens it again.
 
 **An incoming call, and rejecting it with the palm.** The code: `link/ring.h`, `ui/ring.h`. Status 2 to op 0x25 means the firmware knows nothing of it.
 

@@ -23,9 +23,9 @@ class Dialer(private val context: Context) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<Long, DialResult>) = size > 64
     }
 
-    fun answer(r: DialRequest): DialResult = answered.getOrPut(r.id) { dial(r.number) }
+    fun answer(r: DialRequest): DialResult = answered.getOrPut(r.id) { dial(r.id, r.number) }
 
-    private fun dial(number: String): DialResult {
+    private fun dial(id: Long, number: String): DialResult {
         if (!Hub.store.calls.dial) return DialResult.OFF
         if (!allowed(context)) return DialResult.NO_PERMISSION
         if (number !in known) return DialResult.UNKNOWN
@@ -33,12 +33,15 @@ class Dialer(private val context: Context) {
         if (mode != AudioManager.MODE_NORMAL) return DialResult.BUSY
         return try {
             if (context.getSystemService(TelephonyManager::class.java).isEmergencyNumber(number)) return DialResult.FAILED
+            Talks.placing(id, number)
             context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
             DialResult.STARTED
         } catch (e: SecurityException) {
+            Talks.failed()
             Log.w("OrbitWatch", "the call was refused", e)
             DialResult.NO_PERMISSION
         } catch (e: RuntimeException) {
+            Talks.failed()
             Log.w("OrbitWatch", "the call did not start", e)
             DialResult.FAILED
         }

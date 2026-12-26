@@ -25,6 +25,7 @@ interface FrameLink {
 sealed interface WatchEvent {
     data class Dial(val request: DialRequest) : WatchEvent
     data class Reject(val request: RejectRequest) : WatchEvent
+    data class Hangup(val request: HangupRequest) : WatchEvent
     data class CoverNow(val cover: Cover) : WatchEvent
     data object TimeAsk : WatchEvent
     data class Note(val request: NoteRequest) : WatchEvent
@@ -61,6 +62,7 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         when {
             op == Op.DIAL -> dial(f)?.let { happened.trySend(WatchEvent.Dial(it)) }
             op == Op.REJECT -> reject(f)?.let { happened.trySend(WatchEvent.Reject(it)) }
+            op == Op.HANGUP -> if (f.size == 10) Reader(f, 2).let { happened.trySend(WatchEvent.Hangup(HangupRequest(it.u32(), it.u32().toInt()))) }
             op == Op.COVER_NOW -> if (f.size == 3) happened.trySend(WatchEvent.CoverNow(Cover.of(f[2].toInt())))
             op == Op.TIME_ASK -> happened.trySend(WatchEvent.TimeAsk)
             op == Op.NOTE_DO -> noteRequest(f)?.let { happened.trySend(WatchEvent.Note(it)) }
@@ -266,10 +268,26 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         return Cover.of(Reader(ask(Op.COVER, body, 1500, 4, one).second).u8())
     }
 
-    suspend fun ring(call: Int, number: String, name: String, quiet: Boolean) {
+    private fun Bytes.who(number: String, name: String) = apply {
         val digits = if (number.length <= 31 && number.all { it.code in 0x20..0x7E }) number.toByteArray(Charsets.US_ASCII) else ByteArray(0)
         val words = cut(name.filterNot { it.isISOControl() }, 95)
-        ask(Op.RING, Bytes().u8(if (quiet) 3 else 1).u32(call).u8(digits.size).raw(digits).u8(words.size).raw(words).bytes, 1000, 4, one)
+        u8(digits.size).raw(digits).u8(words.size).raw(words)
+    }
+
+    suspend fun ring(call: Int, number: String, name: String, quiet: Boolean) {
+        ask(Op.RING, Bytes().u8(if (quiet) 3 else 1).u32(call).who(number, name).bytes, 1000, 4, one)
+    }
+
+    suspend fun talk(call: Int, state: TalkState, seconds: Int, number: String, name: String) {
+        ask(Op.TALK, Bytes().u8(state.ordinal).u32(call).u32(seconds).who(number, name).bytes, 1000, 4, one)
+    }
+
+    suspend fun talkOver(call: Int) {
+        ask(Op.TALK, Bytes().u8(TalkState.OVER.ordinal).u32(call).bytes, 1000, 4, one)
+    }
+
+    suspend fun hangupResult(id: Long, result: RejectResult) {
+        ask(Op.HANGUP_RESULT, Bytes().u32(id.toInt()).u8(result.ordinal).bytes, 1000, 4, setOf(Status.OK, Status.NOT_FOUND))
     }
 
     suspend fun ringOver(call: Int) {

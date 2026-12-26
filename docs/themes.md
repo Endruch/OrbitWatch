@@ -54,6 +54,7 @@ More screens:
 | `peek`: a notification that has just come, over any screen | the same, one item; `size(h)` says how tall it is |
 | `note`: one opened | `id`, `app`, `when`, `clearable`, `color`, `rev`, `why` (a button failed); items are its buttons: `name`, `now` (asks for a reply), `more`: `wait`, `taken`, `failed` or empty |
 | `reply`: the ready replies | `id`, `app`, `when`, `action`, `phrases` (how many) |
+| `talk`: a call dialled from the watch | `name`, `number`, `state`: `dialing`, `talking` or empty (the phone cannot tell), `time` (empty till the answer), `status` (why hanging up failed), `ending`, `failed`; the zone `"hangup"` ends the call. Without it the firmware draws its own |
 | `charge` | `left`: minutes to 100 %, -1 while they are not known; the battery is in `w` |
 
 Words of a notification, with its emoji and any script:

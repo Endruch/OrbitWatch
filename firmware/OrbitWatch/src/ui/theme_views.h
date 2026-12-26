@@ -4,6 +4,7 @@
 #include "home.h"
 #include "notes.h"
 #include "shell.h"
+#include "talk.h"
 #include "themed.h"
 #include "windows.h"
 
@@ -88,6 +89,13 @@ static void theme_data(ThemeState &s, uint8_t f) {
       s.text("name", *call_pick.name ? call_pick.name : *call_pick.num ? call_pick.num : tr(L_private_number)), s.text("number", *call_pick.name ? call_pick.num : "");
       s.text("status", dial_word()), s.flag("may", call_may()), s.flag("failed", dial.state == DIAL_FAILED), s.flag("taken", dial.state == DIAL_TAKEN);
       break;
+    case SURF_TALK: {
+      char v[16];
+      talk_clock(v, sizeof v);
+      s.text("name", talk_title()), s.text("number", *talk.name ? talk.num : ""), s.text("time", v), s.text("status", talk_word());
+      s.text("state", talk.state == TALK_DIALING ? "dialing" : talk.state == TALK_ON ? "talking" : ""), s.flag("ending", talk.end == DIAL_WAIT), s.flag("failed", talk.end == DIAL_FAILED);
+      break;
+    }
     case SURF_OPENED:
       for (int i = 0; i < open_n; i++) {
         const bool own = opened[i].app != APP_INSTALLED;
@@ -162,7 +170,7 @@ static void zone_do(Surface f, const Zone &z, int x = 0) {
       if (view == W_NOTE) return note_back();
       if (view == W_REPLY) return go(W_NOTE);
       if (view == W_SETTINGS) sheet_set(apps, LCD_H, true);
-      return go(view == W_SETTINGS || view == W_FACES || view == W_CALLS || view == W_OPEN ? HOME : view == W_CALL ? W_CALLS : view == W_TIME || view == W_DATE ? W_CLOCK : W_SETTINGS);
+      return go(view == W_SETTINGS || view == W_FACES || view == W_CALLS || view == W_OPEN ? HOME : view == W_CALL || view == W_TALK ? W_CALLS : view == W_TIME || view == W_DATE ? W_CLOCK : W_SETTINGS);
     case Z_SCROLL: return pressed(), (void)((menu ? grid_to : f == SURF_NOTES ? nlist_to : scroll_to) = constrain(z.to, 0, themed_end(f))), (void)(redraw = true);
     case Z_REMOVE: return pressed(), (void)face_ask(OP_REMOVE, z.arg);
     case Z_OPEN: {
@@ -214,6 +222,7 @@ static void zone_do(Surface f, const Zone &z, int x = 0) {
     case Z_SAY: return view == W_REPLY ? note_say(i - 1) : (void)0;
     case Z_CLOSE: return f == SURF_PEEK ? peek_off() : f == SURF_NOTES ? sheet_set(notes, 0) : menu ? sheet_set(apps, 0) : go(HOME);
     case Z_BUZZ: return haptics_touch(*z.arg ? constrain(i, 0, 100) : set.touch);
+    case Z_HANGUP: return talk_end();
     default: return pressed(), theme_act(z.name, z.arg);
   }
 }

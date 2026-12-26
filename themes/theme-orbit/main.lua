@@ -217,6 +217,16 @@ local function handset(x, y, k, c)
   for i = 1, #v - 3, 2 do line(x + v[i] * k, y + v[i + 1] * k, x + v[i + 2] * k, y + v[i + 3] * k, 2.2, c) end
 end
 
+local function hung(x, y, k, c)
+  local v = {-27, -30, -16, -32, -7, -13, -14, -5, -6, 8, 7, 16, 15, 9, 33, 19, 31, 30, 20, 35, 3, 30, -18, 12, -30, -13, -27, -30}
+  local function at(i) return x - (v[i] + v[i + 1]) * 0.7071 * k, y + (v[i] - v[i + 1]) * 0.7071 * k end
+  for i = 1, #v - 3, 2 do
+    local x0, y0 = at(i)
+    local x1, y1 = at(i + 2)
+    line(x0, y0, x1, y1, 2.2, c)
+  end
+end
+
 local function grip(y) rect(179, y, 52, 4, 2, DIM) end
 
 local function side_grip(x)
@@ -589,6 +599,19 @@ function call(w, v)
   if v.may then return two(word("cancel"), word("call"), "dial", nil, "back") end
   rule(380)
   button(427, word("close"), ACTION, "back")
+end
+
+function talk(w, v)
+  header("")
+  orbit(205, 142, 62, 36, 0x4A5162)
+  if v.state == "dialing" then around(v, 205, 142, 62, BLUE, 7) end
+  handset(205, 142, 0.9, ACTION)
+  put("title", v.name, 205, 246, INK, "center", 330)
+  put("body", v.failed and v.status or v.number, 205, 290, v.failed and ORANGE or DIM, "center", 330, SMALL)
+  if v.time ~= "" then put("title", v.time, 205, 338, INK, "center", 300) end
+  dot(205, 423, 44, v.ending and OFF or 0xE5372C)
+  hung(205, 423, 0.75, INK)
+  zone("hangup", 145, 370, 120, 110)
 end
 
 function opened(w, v)

@@ -124,8 +124,39 @@ static void rings() {
   for (const char *t : {"Cover to reject", "Reply message"}) CK(text_w(f_tile, t) <= RW - 22 - 92);
   set.cover = false, run(50), face_now(), sent.clear();
 }
-static uint32_t asked() { return sent.size() == 1 && sent[0][0] == OP_DIAL ? get32(&sent[0][2]) : 0; }
 static void row(int i) { tap(205, CALL_Y + i * CALL_STEP); }
+static Bytes talks(uint32_t call, int state, uint32_t secs, std::string num, std::string name) {
+  Bytes b = u32(call, u32(secs)); b.insert(b.begin(), state);
+  for (auto &s : {num, name}) b.push_back(s.size()), b.insert(b.end(), s.begin(), s.end());
+  return b;
+}
+static uint32_t hung(uint32_t call) { return sent.size() == 1 && sent[0].size() == 10 && sent[0][0] == OP_HANGUP && get32(&sent[0][6]) == call ? get32(&sent[0][2]) : 0; }
+static void talked() {
+  const std::string mama = "\u041C\u0430\u043C\u0430";
+  char s[16];
+  face_now(), wake(), run(400), sent.clear(); CK(FACE);
+  const Bytes good = talks(21, TALK_DIALING, 0, "+1555", mama);
+  for (size_t n = 0; n < good.size(); n++) CK(ask(CH_BLE, OP_TALK, Bytes(good.begin(), good.begin() + n)) == ST_BAD_REQUEST);
+  CK(ask(CH_BLE, OP_TALK, talks(0, 1, 0, "1", "")) == ST_BAD_REQUEST && ask(CH_BLE, OP_TALK, talks(21, 4, 0, "1", "")) == ST_BAD_REQUEST && ask(CH_BLE, OP_TALK, talks(21, 1, 0, "\xD0\x81", "")) == ST_BAD_REQUEST && !talking());
+  CK(ask(CH_BLE, OP_TALK, good) == 0); run(100); CK(view == W_TALK && talking()); shot("talk_dialing"); outside("talk_dialing"); talk_clock(s, sizeof s); CK(!*s);
+  CK(ask(CH_BLE, OP_TALK, talks(21, TALK_ON, 0, "+1555", mama)) == 0); run(5100); talk_clock(s, sizeof s); CK(!strcmp(s, "0:05")); shot("talk_on"); outside("talk_on");
+  tap(60, 72); CK(view == W_CALLS && talking()); row(1); CK(view == W_TALK && sent.empty()); tap(60, 72), tap(60, 72); CK(FACE);
+  CK(ask(CH_BLE, OP_TALK, talks(21, TALK_ON, 3723, "+1555", mama)) == 0); run(100); CK(FACE);
+  palm(600); CK(screen == ASLEEP); wake(), run(600); CK(screen == AWAKE && view == W_TALK); talk_clock(s, sizeof s); CK(!strncmp(s, "1:02:0", 6)); shot("talk_hour");
+  tap(205, 200); CK(sent.empty()); tap(205, TALK_END_Y); uint32_t r = hung(21); CK(r && talk.end == DIAL_WAIT); shot("talk_ending"); tap(205, TALK_END_Y); CK(sent.size() == 1);
+  CK(ask(CH_BLE, OP_HANGUP_RESULT, u32(r + 1, {0})) == ST_NOT_FOUND && ask(CH_USB, OP_HANGUP_RESULT, u32(r, {0})) == ST_NOT_FOUND && ask(CH_BLE, OP_HANGUP_RESULT, u32(r)) == ST_BAD_REQUEST);
+  CK(ask(CH_BLE, OP_HANGUP_RESULT, u32(r, {2})) == 0 && talking() && *talk_word()); run(50); shot("talk_failed"); outside("talk_failed");
+  sent.clear(), tap(205, TALK_END_Y); r = hung(21); run(5200); CK(r && talk.end == DIAL_FAILED && talk.why == DIAL_SILENT);
+  sent.clear(), tap(205, TALK_END_Y); r = hung(21); CK(r && ask(CH_BLE, OP_HANGUP_RESULT, u32(r, {0})) == 0 && !talking()); run(100); CK(view == W_CALLS);
+  CK(ask(CH_BLE, OP_TALK, talks(21, TALK_ON, 9, "+1555", mama)) == 0 && !talking() && ask(CH_BLE, OP_TALK, over(21)) == 0);
+  CK(ask(CH_BLE, OP_TALK, talks(22, TALK_BLIND, 0, "+1555", "")) == 0); run(100); CK(view == W_TALK); shot("talk_blind"); talk_clock(s, sizeof s); CK(!*s);
+  air_up = false, run(50); CK(!talking() && view != W_TALK); air_up = true, run(50);
+  CK(ask(CH_BLE, OP_TALK, talks(22, TALK_ON, 61, "+1555", "")) == 0); run(100); CK(talking() && view == W_TALK); talk_clock(s, sizeof s); CK(!strcmp(s, "1:01"));
+  CK(ask(CH_BLE, OP_TALK, over(20)) == 0 && talking() && ask(CH_BLE, OP_TALK, over(22)) == 0 && !talking()); run(100); CK(view == W_CALLS);
+  palm(600); CK(screen == ASLEEP); CK(ask(CH_BLE, OP_TALK, talks(23, TALK_DIALING, 0, "+1555", mama)) == 0); run(600); CK(screen == ASLEEP); CK(ask(CH_BLE, OP_TALK, over(23)) == 0); run(50);
+  wake(), run(600); CK(FACE); sent.clear();
+}
+static uint32_t asked() { return sent.size() == 1 && sent[0][0] == OP_DIAL ? get32(&sent[0][2]) : 0; }
 
 static void utf8() {
   CK(text_w(f_tile, "\u041C\u0430\u043C\u0430") > 60 && text_w(f_small, "\u0401\u0451\u0490\u0491№…«»éü") > 60 && text_w(f_big, "\u041C\u0430\u043C\u0430") == 0);
@@ -144,7 +175,7 @@ static void utf8() {
 static void frames() {
   phone_forgotten(), run(50); air_up = false, run(50), air_up = true;
   CK(ask(CH_BLE, OP_CALLS_INFO) == 0 && out_n == 13 && ans[3] == CALLS_V && ans[4] == 3 && get32(ans + 5) == 0 && ans[9] == 0 && ans[10] == 50);
-  CK(ask(CH_BLE, 0x26) == ST_BAD_OP && ask(CH_BLE, OP_DIAL) == ST_BAD_OP);
+  CK(ask(CH_BLE, 0x2E) == ST_BAD_OP && ask(CH_BLE, OP_DIAL) == ST_BAD_OP);
   CK(ask(CH_BLE, OP_CALLS_PUT, put_(0, entry(1, 1, "1", ""))) == ST_NO_UPLOAD && ask(CH_BLE, OP_CALLS_END, u32(7)) == ST_NO_UPLOAD);
   CK(ask(CH_BLE, OP_CALLS_BEGIN) == ST_BAD_REQUEST && ask(CH_BLE, OP_CALLS_BEGIN, u32(0, {1})) == ST_BAD_REQUEST && ask(CH_BLE, OP_CALLS_BEGIN, u32(7, {1, 1})) == ST_BAD_REQUEST);
   CK(ask(CH_BLE, OP_CALLS_BEGIN, u32(7, {51})) == ST_TOO_BIG);
@@ -266,7 +297,7 @@ int main(int c, char **v) {
   row(0), tap(205, CALL_YES_Y); a = dial.id; bt_forget(), run(50); CK(calls_now->n == 0 && dial.state == DIAL_FAILED && ask(CH_USB, OP_DIAL_RESULT, u32(a, {0})) == ST_NOT_FOUND);
   face_now(); log_(CH_USB, 31, 2); sent.clear(); air_up = false; run(50); drag_(60, 250, 330, 250, 200), row(1), tap(205, CALL_YES_Y); CK(sent.size() == 1 && dial.ch == CH_USB && dial.state == DIAL_WAIT);
 
-  air_up = true, run(50), rings();
+  air_up = true, run(50), rings(), talked();
   for (const char *t : {"No calls", "No call log", "Phone not connected"}) CK(text_w(f_tile, t) <= RW);
   for (const char *t : {"Call log", "Calling"}) CK(text_w(f_mid, t) <= RW - 22 - 78 - 10);
   for (const char *t : {"Haptics", "Calls"}) CK(text_w(f_tile, t) <= TILE_W - 52);

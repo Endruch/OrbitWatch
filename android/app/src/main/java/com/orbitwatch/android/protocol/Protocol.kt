@@ -20,11 +20,14 @@ object Op {
     const val CALLS_END = 0x23
     const val RING = 0x24
     const val COVER = 0x25
+    const val TALK = 0x26
+    const val HANGUP_RESULT = 0x27
     const val DIAL = 0x28
     const val DIAL_RESULT = 0x29
     const val REJECT = 0x2A
     const val REJECT_RESULT = 0x2B
     const val COVER_NOW = 0x2C
+    const val HANGUP = 0x2D
     const val TIME = 0x30
     const val TIME_ASK = 0x31
     const val STYLE = 0x40
@@ -115,6 +118,10 @@ data class Cover(val reject: Boolean, val reply: Boolean) {
 }
 
 data class RejectRequest(val id: Long, val call: Int, val reply: Boolean)
+
+data class HangupRequest(val id: Long, val call: Int)
+
+enum class TalkState { OVER, DIALING, TALKING, UNKNOWN }
 
 enum class RejectResult { DONE, GONE, NO_PERMISSION, FAILED, UNSENT }
 

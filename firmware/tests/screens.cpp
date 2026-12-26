@@ -54,6 +54,8 @@ int main(int, char **v) {
   show(W_CLOCK, "clock"), set.sync = false, go(W_SETTINGS), show(W_CLOCK, "clock-by-hand"), show(W_TIME, "time"), show(W_DATE, "date"), set.sync = true;
   show(W_HAPTICS, "haptics"), show(W_CALLS_SET, "calls-settings"), show(W_SYSTEM, "system"), tap(200, 424), snap("restart"), tap(117, 427), face_now(), run(100);
   log_(5, 8), show(W_CALLS, "calls"), tap(200, 140); CK(view == W_CALL); snap("call"), tap(293, 427), snap("call-waiting"), dial.state = DIAL_FAILED, dial.why = DIAL_SILENT, redraw = true, snap("call-failed"), dial_clear();
+  strcpy(talk.name, latin ? "John Smith" : "\u0418\u0432\u0430\u043D"), strcpy(talk.num, "+15550100"), talk.id = 1, talk.ch = CH_USB, talk.state = TALK_DIALING, run(150); CK(view == W_TALK); snap("talk-dialing");
+  talk.state = TALK_ON, talk.since = millis() - 83000, run(150), snap("talk"), talk.end = DIAL_FAILED, talk.why = DIAL_SILENT, talk_changed = true, run(150), snap("talk-failed"), talk_off(true), run(100);
   log_(6, 0), show(W_CALLS, "calls-none"), face_now(), show(W_OPEN, "open-apps"), open_n = 0, go(HOME), show(W_OPEN, "open-apps-none"), face_now(), run(100);
   st = PAIRING, pair_until = millis() + 80000, redraw = true, run(100), snap("pairing"), code = 428913, st = CONFIRM, redraw = true, run(100), snap("pairing-code"), st = FAILED, redraw = true, run(100), snap("pairing-failed"), st = CONNECTED, run(100);
   sheet_set(notes, LCD_H), run(900), snap("notifications-none"), face_now(), run(300);

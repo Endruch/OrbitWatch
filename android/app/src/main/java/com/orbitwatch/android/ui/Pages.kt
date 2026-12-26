@@ -51,6 +51,7 @@ import com.orbitwatch.android.Transfer
 import com.orbitwatch.android.Trouble
 import com.orbitwatch.android.WatchState
 import com.orbitwatch.android.phone.Ringer
+import com.orbitwatch.android.phone.Talks
 import com.orbitwatch.android.protocol.Cover
 import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.Status
@@ -131,17 +132,17 @@ fun CallsPage(s: WatchState, back: () -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { seen++ }
     val log = remember(seen) { has(c, permission.READ_CALL_LOG) }
     val names = remember(seen) { has(c, permission.READ_CONTACTS) }
-    val dial = remember(seen) { has(c, permission.CALL_PHONE) }
+    val dial = remember(seen) { Talks.allowed(c) }
     var wanted by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { given ->
         seen++
-        if (given) wanted?.invoke()
+        if (given.values.all { it }) wanted?.invoke()
         wanted = null
     }
-    fun change(on: Boolean, given: Boolean, what: String, set: () -> Unit) {
+    fun change(on: Boolean, given: Boolean, what: List<String>, set: () -> Unit) {
         if (!on || given) set() else {
             wanted = set
-            ask.launch(what)
+            ask.launch(what.toTypedArray())
         }
     }
     val covers = remember(seen) { Ringer.allowed(c) }
@@ -168,13 +169,13 @@ fun CallsPage(s: WatchState, back: () -> Unit) {
     Page(stringResource(R.string.calls), back) {
         Scrolling {
             Toggle(stringResource(R.string.call_log), s.calls.log, if (s.calls.log && !log) denied else "") { on ->
-                change(on, log, permission.READ_CALL_LOG) { Hub.setCalls(Hub.state.value.calls.copy(log = on)) }
+                change(on, log, listOf(permission.READ_CALL_LOG)) { Hub.setCalls(Hub.state.value.calls.copy(log = on)) }
             }
             Toggle(stringResource(R.string.contact_names), s.calls.names, if (s.calls.names && !names) denied else "", s.calls.log) { on ->
-                change(on, names, permission.READ_CONTACTS) { Hub.setCalls(Hub.state.value.calls.copy(names = on)) }
+                change(on, names, listOf(permission.READ_CONTACTS)) { Hub.setCalls(Hub.state.value.calls.copy(names = on)) }
             }
             Toggle(stringResource(R.string.dial_from_watch), s.calls.dial, if (s.calls.dial && !dial) denied else "", s.calls.log) { on ->
-                change(on, dial, permission.CALL_PHONE) { Hub.setCalls(Hub.state.value.calls.copy(dial = on)) }
+                change(on, dial, Talks.NEEDED) { Hub.setCalls(Hub.state.value.calls.copy(dial = on)) }
             }
             Toggle(stringResource(R.string.cover_reject), cover.reject, if (cover.reject && !covers) denied else "", s.ready && s.cover != null) { cover(cover.copy(reject = it)) }
             Toggle(stringResource(R.string.call_reply), cover.reply, if (cover.reject && cover.reply && !texts) denied else "", s.ready && cover.reject) { cover(cover.copy(reply = it)) }

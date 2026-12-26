@@ -207,7 +207,7 @@ void loop() {
   bt_poll(), link_watch(), link_poll(), time_poll(), guard_poll(), countdown_watch();
   mark(S_CLOCK);
   const tm now = clock_now();
-  time_watch(now), picker_watch(now), app_watch(now), theme_watch(now), calls_watch(), ring_watch(), notes_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll(), cardlog_poll();
+  time_watch(now), picker_watch(now), app_watch(now), theme_watch(now), calls_watch(), ring_watch(), talk_watch(), notes_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll(), cardlog_poll();
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();

@@ -39,11 +39,11 @@ static volatile int8_t card_ask = -1;
 static void faces_lock();
 static void faces_unlock();
 
-enum Surface : uint8_t { SURF_MENU, SURF_FACES, SURF_SETTINGS, SURF_DISPLAY, SURF_BT, SURF_CLOCK, SURF_TIME, SURF_DATE, SURF_HAPTICS, SURF_CALLSET, SURF_SYSTEM, SURF_CALLS, SURF_CALL, SURF_OPENED, SURF_PAIRING, SURF_NOTES, SURF_PEEK, SURF_NOTE, SURF_REPLY, SURF_CHARGE, SURF_N };
-static const char *const SURF_NAMES[SURF_N] = {"menu", "faces", "settings", "display", "bluetooth", "clock", "time", "date", "haptics", "callset", "system", "calls", "call", "opened", "pairing", "notes", "peek", "note", "reply", "charge"};
+enum Surface : uint8_t { SURF_MENU, SURF_FACES, SURF_SETTINGS, SURF_DISPLAY, SURF_BT, SURF_CLOCK, SURF_TIME, SURF_DATE, SURF_HAPTICS, SURF_CALLSET, SURF_SYSTEM, SURF_CALLS, SURF_CALL, SURF_OPENED, SURF_PAIRING, SURF_NOTES, SURF_PEEK, SURF_NOTE, SURF_REPLY, SURF_CHARGE, SURF_TALK, SURF_N };
+static const char *const SURF_NAMES[SURF_N] = {"menu", "faces", "settings", "display", "bluetooth", "clock", "time", "date", "haptics", "callset", "system", "calls", "call", "opened", "pairing", "notes", "peek", "note", "reply", "charge", "talk"};
 static int surf_engine(int f) { return f >= SURF_NOTES ? 5 : 0; }
-enum ZoneAct : uint8_t { Z_OWN, Z_OPEN, Z_REMOVE, Z_SCROLL, Z_BACK, Z_GO, Z_SET, Z_STEP, Z_PAIR, Z_FORGET, Z_RESTART, Z_CALL, Z_DIAL, Z_RESUME, Z_SHUT, Z_ANSWER, Z_SLIDE, Z_NOTE, Z_CLEAR, Z_PRESS, Z_SAY, Z_CLOSE, Z_BUZZ, ZONE_ACTS };
-static const char *const ZONE_NAMES[ZONE_ACTS] = {nullptr, "open", "remove", "scroll", "back", "go", "set", "step", "pair", "forget", "restart", "call", "dial", "resume", "shut", "answer", "slide", "note", "clear", "press", "say", "close", "buzz"};
+enum ZoneAct : uint8_t { Z_OWN, Z_OPEN, Z_REMOVE, Z_SCROLL, Z_BACK, Z_GO, Z_SET, Z_STEP, Z_PAIR, Z_FORGET, Z_RESTART, Z_CALL, Z_DIAL, Z_RESUME, Z_SHUT, Z_ANSWER, Z_SLIDE, Z_NOTE, Z_CLEAR, Z_PRESS, Z_SAY, Z_CLOSE, Z_BUZZ, Z_HANGUP, ZONE_ACTS };
+static const char *const ZONE_NAMES[ZONE_ACTS] = {nullptr, "open", "remove", "scroll", "back", "go", "set", "step", "pair", "forget", "restart", "call", "dial", "resume", "shut", "answer", "slide", "note", "clear", "press", "say", "close", "buzz", "hangup"};
 enum ZoneWay : uint8_t { W_TAP, W_HOLD, W_PULL_X, W_PULL_Y, W_PULL_ANY, W_PULL_NOW, ZONE_WAYS };
 static const char *const PULL_NAMES[] = {"x", "y", "any", "now"};
 enum PullPhase : uint8_t { P_NONE, P_START, P_MOVE, P_END, P_CANCEL };

@@ -62,7 +62,7 @@ static float glide_part(uint8_t kind, float dt, float own) {
   const Motion &m = theme_motion[kind];
   return m.n ? 1 - expf(-dt * 4600 / m.ms) : own;
 }
-static int view_deep(View v) { return v == HOME ? 0 : v == W_TIME || v == W_DATE ? 3 : (v >= W_DISPLAY && v <= W_SYSTEM) || v == W_CALL || v == W_REPLY ? 2 : 1; }
+static int view_deep(View v) { return v == HOME ? 0 : v == W_TIME || v == W_DATE ? 3 : (v >= W_DISPLAY && v <= W_SYSTEM) || v == W_CALL || v == W_REPLY || v == W_TALK ? 2 : 1; }
 static void shift_start(View v) {
   const uint8_t kind = view_deep(v) < view_deep(view) ? M_BACK : M_OPEN;
   shift.on = false;

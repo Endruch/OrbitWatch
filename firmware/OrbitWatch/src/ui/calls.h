@@ -66,6 +66,7 @@ static void draw_calls_w() {
 }
 static void call_open(int i) {
   if (!set.dial) return;
+  if (talking()) return go(W_TALK);
   if (dial.state == DIAL_WAIT) return go(W_CALL);
   faces_lock();
   const bool there = i >= 0 && i < calls_rows() && *calls_now->c[calls_now->rows[i].first].num;
