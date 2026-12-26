@@ -21,6 +21,8 @@ The screen is 410 x 502; the top 105 pixels hold the watch's header: the back ar
 | `wake(ms)` | call `draw` once more after this many milliseconds (40..60000). Works once: for motion call it in every `draw` |
 | `save(s)` | keep a string, up to 4 KB. It gets to the flash within a couple of seconds; stays after an update, is erased with the app |
 | `load()` | the kept string or `nil` |
+| `cardlog("start" / "stop")` | engine 6: the watch's log on the microSD card, on or off; it goes on with the app closed and the screen off |
+| `cardlog()` | engine 6: returns the state (`"off"`, `"on"`, `"nocard"`, `"failed"`), the records, the seconds and the touches |
 
 One app runs at a time. While it is off the screen `draw` is not called, but its memory is kept; once another one is opened, or it is
 closed with the cross in the list of open apps, only what `save` kept remains. On an error the app is closed with "Stopped" on the
