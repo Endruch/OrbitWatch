@@ -85,7 +85,7 @@ fun LibraryPage(kind: Kind, s: WatchState, packages: List<Package>, open: (Strin
     val list = if (tab == 0) installed.map { i -> Item(i.id, i.name, packages.firstOrNull { it.same(i) }, i) }
     else packages.filter { it.kind == kind && !it.deleted }.map { p -> Item(p.id, p.name, p, installed.firstOrNull { it.id == p.id }) }
     val input = faceInput(s)
-    Page(stringResource(kind.tab), action = { OpenFile(open) }) {
+    Page(stringResource(kind.tab), action = { if (tab == 1) OpenFile(open) }) {
         Tabs(listOf(stringResource(R.string.on_watch), stringResource(R.string.on_phone)), tab) { tab = it }
         LazyVerticalGrid(
             GridCells.Fixed(if (apps) 1 else 2), Modifier.weight(1f), contentPadding = PaddingValues(EDGE, 12.dp),
