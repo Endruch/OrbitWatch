@@ -57,7 +57,8 @@ static void posed(const Motion &m, float k, int way, void (*old)(), void (*now)(
   if (m.old_top) return put(pn, now), put(po, old);
   put(po, old), put(pn, now);
 }
-static const Motion &side_motion() { return theme_motion[view == W_CALLS ? M_CALLS : view == W_OPEN ? M_OPENED : M_SIDE]; }
+static uint8_t side_kind() { return view == W_CALLS ? M_CALLS : view == W_OPEN || player_view() ? M_OPENED : M_SIDE; }
+static const Motion &side_motion() { return theme_motion[side_kind()]; }
 static float glide_part(uint8_t kind, float dt, float own) {
   const Motion &m = theme_motion[kind];
   return m.n ? 1 - expf(-dt * 4600 / m.ms) : own;

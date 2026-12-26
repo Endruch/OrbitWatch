@@ -48,6 +48,16 @@ int main(int c, char **v) {
   air_up = false, run(300); CK(!player.told && !player_look(p)); air_up = true, run(300); CK(!player.told);
   CK(!strcmp(prog_name(prog_find("music")), "Music"));
   drag_(20, 250, 380, 250, 200); CK(view == HOME);
+  CK(tell(good) == 0); run(300);
+  drag_(350, 250, 60, 250, 200); CK(player_view() && side == 0 && app_loaded("music")); shot("right");
+  drag_(350, 250, 60, 250, 200); CK(view == W_OPEN && side == 0 && side_over); shot("right_open");
+  drag_(60, 250, 350, 250, 200); CK(player_view() && side == 0 && !side_over);
+  drag_(350, 250, 320, 250, 600); CK(player_view());
+  drag_(60, 250, 350, 250, 200); CK(view == HOME && side == 0);
+  drag_(350, 250, 320, 250, 600); CK(view == HOME);
+  drag_(60, 250, 350, 250, 200); CK(view == W_CALLS); drag_(350, 250, 60, 250, 200); CK(view == HOME);
+  drag_(350, 250, 60, 250, 200), drag_(350, 250, 60, 250, 200); CK(view == W_OPEN); face_now(), run(100); CK(view == HOME && !side_over);
+  face_ask(OP_REMOVE, "music"), run(300); drag_(350, 250, 60, 250, 200); CK(view == W_OPEN && !side_over); drag_(60, 250, 350, 250, 200); CK(view == HOME);
   printf("player: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

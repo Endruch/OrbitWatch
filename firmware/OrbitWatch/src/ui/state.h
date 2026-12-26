@@ -32,6 +32,7 @@ static Sheet notes, apps;
 enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL, DRAG_CARD, DRAG_PEEK, DRAG_SLIDE, DRAG_PULL };
 static int drag = DRAG_NONE;
 static float side, side_to;
+static bool side_over;
 static Sheet *drag_sheet;
 static bool drag_on;
 static TouchEv drag_0;
@@ -87,10 +88,12 @@ static void open_note(View v) {
   for (i = min(i, OPEN_ROWS - 1); i > 0; i--) opened[i] = opened[i - 1];
   opened[0] = {(int8_t)a, v}, strcpy(opened[0].id, id);
 }
+#define PLAYER_ID "music"
+static bool player_view() { return view == W_APP && !strcmp(app_id, PLAYER_ID); }
 static void (*view_change)(View v);
 static void go(View v) {
   if (view_change && v != view) view_change(v);
-  pressed(), open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true;
+  pressed(), open_note(v), side = side_to = 0, side_over = side_over && v == W_OPEN, view = v, armed_ms = 0, redraw = true;
   if (v == W_DISPLAY) scroll = scroll_to = 0;
 }
 static bool dragged(const Sheet &h) { return (drag == DRAG_OPEN || drag == DRAG_CLOSE) && drag_on && drag_sheet == &h; }

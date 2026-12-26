@@ -72,6 +72,14 @@ static bool pull_take(const TouchEv &e, int dx, int dy) {
   if (flat && (drag_0.x < PULL_EDGE || drag_0.x >= LCD_W - PULL_EDGE)) return false;
   return drag = DRAG_PULL, drag_on = true, pull_send(P_START, drag_0), true;
 }
+static void side_leave() { side_over && prog_find(PLAYER_ID) >= 0 ? app_go(PLAYER_ID) : go(HOME); }
+static void side_go(int dx) {
+  if (player_view()) go(W_OPEN), side_over = true;
+  else if (dx > 0 && set.calls) calls_open();
+  else if (dx < 0 && prog_find(PLAYER_ID) >= 0) app_go(PLAYER_ID);
+  else go(W_OPEN);
+  side_to = -copysignf(LCD_W, dx), shift.on = false;
+}
 static void drag_to(const TouchEv &e) {
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
   if (drag != DRAG_PULL) pull_take(e, dx, dy);
@@ -125,7 +133,7 @@ static void drag_to(const TouchEv &e) {
       if (id) card_take(id);
       return;
     }
-    if (view == HOME) dx > 0 && set.calls ? calls_open() : go(W_OPEN), side_to = -copysignf(LCD_W, dx), shift.on = false;
+    if (view == HOME || (player_view() && dx < 0)) side_go(dx);
     drag = DRAG_SIDE, drag_on = true;
     return drag_to(e);
   }
@@ -148,7 +156,7 @@ static void on_touch(const TouchEv &e) {
       if (e.y < peek_h()) return (void)(drag = DRAG_PEEK, peek.ms = millis());
       peek_off();
     }
-    if (side != side_to) side_to != 0 ? go(HOME) : go(view);
+    if (side != side_to) side_to != 0 ? side_leave() : go(view);
     if (pairing_here()) return;
     drag = DRAG_WAIT;
     const int bottom = LCD_H - 1 - e.y;
@@ -190,7 +198,7 @@ static void on_touch(const TouchEv &e) {
         if (opens ? done && dx * side_to < 0 : !done) side_to = 0;
         else if (!opens) side_to = copysignf(LCD_W, dx);
         redraw = true;
-        Serial.printf("side: %s (moved %d in %lu ms)\n", side_to != 0 ? "to the face" : opens ? view == W_CALLS ? "the calls" : "the open apps" : "stays", dx,
+        Serial.printf("side: %s (moved %d in %lu ms)\n", side_to != 0 ? "to the face" : opens ? view == W_CALLS ? "the calls" : view == W_APP ? "the player" : "the open apps" : "stays", dx,
                       (unsigned long)(e.ms - drag_0.ms));
       } else if (drag_sheet && dragged(*drag_sheet)) {
         const int dy = e.y - drag_0.y, d = drag_sheet == &notes ? dy : -dy;
@@ -238,9 +246,9 @@ static bool motion_poll() {
     moving = redraw = true;
   }
   if (drag != DRAG_SIDE && side != side_to) {
-    side += (side_to - side) * glide_part(view == W_CALLS ? M_CALLS : view == W_OPEN ? M_OPENED : M_SIDE, dt, 0.35f);
+    side += (side_to - side) * glide_part(side_kind(), dt, 0.35f);
     if (fabsf(side_to - side) < 2) side = side_to;
-    if (side == side_to && side != 0) go(HOME);
+    if (side == side_to && side != 0) side_leave();
     moving = redraw = true;
   }
   return moving;

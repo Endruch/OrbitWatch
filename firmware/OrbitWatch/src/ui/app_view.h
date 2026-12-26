@@ -8,7 +8,8 @@ static void draw_app_w() {
     shapes_draw(*app_front, rt_app->blob);
     if (rt_app->bare) return;
     rrect(0, 0, LCD_W, 105, 0, BG);
-  } else if (k >= 0 && *progs[k].err) text_in(f_mid, tr(L_stopped), LCD_W / 2, LCD_H / 2, RW, BAD);
+  } else if (k >= 0 && !*progs[k].err && !strcmp(app_id, PLAYER_ID)) return;
+  else if (k >= 0 && *progs[k].err) text_in(f_mid, tr(L_stopped), LCD_W / 2, LCD_H / 2, RW, BAD);
   char s[64];
   snprintf(s, sizeof s, "%s", k < 0 ? "" : prog_name(k)), name_fit(s, f_mid, 240);
   header(s);

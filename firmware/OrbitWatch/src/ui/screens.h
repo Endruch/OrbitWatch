@@ -42,8 +42,9 @@ static_assert(sizeof SCREENS / sizeof SCREENS[0] == VIEW_N, "one screen for each
 
 static int view_end() { return themed(surf_view()) ? (int)themed_end(surf_view()) : SCREENS[view].end ? SCREENS[view].end() : 0; }
 
+static void paint_under() { fill(BG), side_over ? draw_app_w() : draw_home(); }
 static void paint_side() {
-  fill(BG), draw_home();
+  paint_under();
   draw_dx = (int)side;
   const Surface own = surf_view();
   rrect(0, 0, LCD_W, LCD_H, 44, BG), themed(own) ? themed_draw(own, 0) : SCREENS[view].draw();
@@ -53,7 +54,7 @@ static void paint_view() {
   if (side != 0 && side_motion().n && !layered) {
     static float at;
     at = side;
-    return posed(side_motion(), 1 - fabsf(at) / LCD_W, at < 0 ? -1 : 1, [] { fill(BG), draw_home(); }, [] {
+    return posed(side_motion(), 1 - fabsf(at) / LCD_W, at < 0 ? -1 : 1, paint_under, [] {
       side = 0, paint_view(), side = at;
     });
   }
