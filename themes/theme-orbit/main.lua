@@ -235,6 +235,16 @@ local function value(y, label, s, c)
   put("body", label, 38, y, INK, "left", 322 - w)
 end
 
+local function scale(y, label, percent, key)
+  value(y, label, percent > 0 and percent .. "%" or word("off"), ACTION)
+  local at = math.floor(percent * 0.33 + 0.5)
+  for i = 0, 33 do
+    local x = 40 + i * 10
+    if i == at then line(x, y + 25, x, y + 55, 2.6, ORANGE) else line(x, y + 32, x, y + 48, 1.7, i < at and BLUE or 0x2C3038) end
+  end
+  zone("slide", 40, y - 24, 330, 100, key)
+end
+
 local function choice(x, y, w, s, on, arg)
   put("body", s, x, y, on and INK or DIM, "center", w - 6, SMALL)
   if on then
@@ -372,7 +382,7 @@ function settings(w, v)
   header(word("settings"))
   local rows = {
     {"display", "display", v.bright .. "%"}, {"bluetooth", "bluetooth", v.bt_word}, {"clock", "clock", word(v.h24 and "hours_24" or "hours_12")},
-    {"system", "system", w.battery < 0 and "--" or w.battery .. "%"}, {"haptics", "haptics", v.haptic_word}, {"callset", "calls", v.log_word},
+    {"system", "system", w.battery < 0 and "--" or w.battery .. "%"}, {"haptics", "haptics", v.haptic > 0 and v.haptic .. "%" or v.haptic_word}, {"callset", "calls", v.log_word},
   }
   for i, r in ipairs(rows) do
     local y = 70 + i * 61
@@ -387,13 +397,7 @@ end
 
 function display(w, v)
   header(word("display"))
-  value(122, word("brightness"), v.bright .. "%", ACTION)
-  local at = math.floor((v.bright - 1) * 33 / 99 + 0.5)
-  for i = 0, 33 do
-    local x = 40 + i * 10
-    if i == at then line(x, 145, x, 171, 2.6, ORANGE) else line(x, 150, x, 166, 1.7, i < at and BLUE or 0x2C3038) end
-  end
-  zone("slide", 40, 100, 330, 96, "bright")
+  scale(122, word("brightness"), v.bright, "bright")
   put("body", word("screen_off_after"), 38, 228, DIM, "left", 330, SMALL)
   local times = {"10 " .. word("sec"), "15 " .. word("sec"), "30 " .. word("sec"), "1 " .. word("min"), "5 " .. word("min"), word("never")}
   for i, s in ipairs(times) do
@@ -405,15 +409,7 @@ end
 
 function haptics(w, v)
   header(word("haptics"))
-  put("body", word("touch"), 205, 122, DIM, "center", 320, SMALL)
-  local high = {4, 8, 12, 16, 9, 20, 34, 40, 22, 12, 30, 62, 66, 34, 14, 72, 58, 26, 14, 50, 44, 20, 10, 24, 18, 12, 7, 4}
-  local k = ({0.06, 0.4, 0.7, 1})[v.haptic + 1]
-  for i, h in ipairs(high) do
-    local x, half = 43 + (i - 1) * 12, math.max(1, h * k)
-    line(x, 229 - half, x, 229 + half, 1.7, i < 14 and BLUE or i == 14 and ORANGE or INK)
-  end
-  put("body", v.haptic_word, 205, 345, INK, "center", 300, 1.15)
-  for i, key in ipairs {"off", "low", "mid", "high"} do choice(75 + (i - 1) * 87, 410, 87, word(key), v.haptic == i - 1, "haptic=" .. i - 1) end
+  scale(130, word("touch"), v.haptic, "haptic")
 end
 
 function clock(w, v)

@@ -101,7 +101,7 @@ static void charge_watch() {
   const bool in = bat_usb && !usb;
   usb = bat_usb;
   if (in) {
-    if (set.haptic != HAP_OFF) haptics_buzz(120);
+    if (set.touch) haptics_buzz(120);
     if (!pairing_shown()) {
       charge_back = screen == ASLEEP || screen == FADING || screen == AMBIENT;
       charge_on = true, charge_ms = millis(), charge_touch = touch_at().id;
@@ -134,7 +134,7 @@ void setup() {
   settings_load();
   theme_begin();
   Serial.printf("settings: brightness %s, screen off after %u s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", en(BRIGHT_W[bright_level()]),
-                SLEEP_V[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", en(HAP_W[set.haptic]));
+                SLEEP_V[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", en(HAP_W[hap_level(set.touch)]));
   lcd_level = set.light;
   Serial.println(lcd_begin() ? "display: ok" : "display: FAILED");
   i2c_begin();

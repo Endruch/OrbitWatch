@@ -12,7 +12,13 @@
 
 enum { HAP_OFF, HAP_LOW, HAP_MID, HAP_HIGH, HAP_LEVELS };
 static const Word HAP_W[HAP_LEVELS] = {L_off, L_low, L_mid, L_high};
-static const uint16_t HAP_TOUCH_MS[HAP_LEVELS] = {0, 24, 30, 50};
+static const uint8_t HAP_V[HAP_LEVELS] = {0, 1, 24, 100};
+static int hap_level(int percent) {
+  int i = HAP_LEVELS - 1;
+  while (i && percent < HAP_V[i]) i--;
+  return i;
+}
+static uint16_t hap_ms(int percent) { return percent > 0 ? 24 + (min(percent, 100) - 1) * 26 / 99 : 0; }
 static const uint16_t HAP_NOTIFY[] = {60, 120, 160};
 static const uint16_t HAP_CALL[] = {400, 250, 400, 250, 400};
 
@@ -61,8 +67,9 @@ static void hap_start(const uint16_t *steps, int n, bool soft) {
   xSemaphoreGive(hap_lock);
 }
 
-static void haptics_touch(int level) {
-  if (level > HAP_OFF && level < HAP_LEVELS) hap_start(&HAP_TOUCH_MS[level], 1, true);
+static void haptics_touch(int percent) {
+  const uint16_t ms = hap_ms(percent);
+  if (ms) hap_start(&ms, 1, true);
 }
 static void haptics_play(const uint16_t *steps, int n) { hap_start(steps, n, false); }
 static void haptics_buzz(uint16_t ms) { haptics_play(&ms, 1); }

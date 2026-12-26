@@ -12,11 +12,11 @@ static MenuItem *theme_item(ThemeState &s, const char *id, const char *name) {
   return &m;
 }
 static void theme_settings(ThemeState &s) {
-  s.number("bright", light_percent()), s.number("sleep", set.sleep), s.number("haptic", set.haptic);
+  s.number("bright", light_percent()), s.number("sleep", set.sleep), s.number("haptic", set.touch);
   s.flag("aod", set.aod), s.flag("palm", set.palm), s.flag("h24", set.h24), s.flag("secs", set.secs), s.flag("sync", set.sync);
   s.flag("log", set.calls), s.flag("dial", set.dial), s.flag("bt", set.bt);
   s.flag("connected", st == CONNECTED), s.flag("paired", bonds() > 0), s.text("phone", st == CONNECTED || st == CONNECTING ? peer : "");
-  s.text("bt_word", bt_word()), s.text("log_word", calls_word()), s.text("bright_word", tr(BRIGHT_W[bright_level()])), s.text("haptic_word", tr(HAP_W[set.haptic]));
+  s.text("bt_word", bt_word()), s.text("log_word", calls_word()), s.text("bright_word", tr(BRIGHT_W[bright_level()])), s.text("haptic_word", tr(HAP_W[hap_level(set.touch)]));
 }
 static void theme_calls(ThemeState &s) {
   static const Word NONE[] = {L_no_calls, L_no_call_log, L_no_phone};
@@ -82,13 +82,16 @@ static void light_put(int percent) {
   if (v != set.light) set.light = v, lcd_brightness(v), redraw = true;
 }
 static bool zone_slide(const Zone &z, int x) {
-  if (strcmp(z.arg, "bright")) return false;
-  return light_put(1 + lroundf((x - z.x) * 99.0f / max<int>(1, z.w))), true;
+  const int percent = constrain(lroundf((x - z.x) * 100.0f / max<int>(1, z.w)), 0L, 100L);
+  if (!strcmp(z.arg, "bright")) return light_put(percent), true;
+  if (strcmp(z.arg, "haptic")) return false;
+  if (percent != set.touch) set.touch = percent, redraw = true;
+  return true;
 }
 static void theme_set(const char *arg) {
   struct Level { const char *key; uint8_t *v, most; };
   struct Flag { const char *key; bool *v; };
-  static const Level LEVELS[] = {{"sleep", &set.sleep, 5}, {"haptic", &set.haptic, HAP_LEVELS - 1}};
+  static const Level LEVELS[] = {{"sleep", &set.sleep, 5}, {"haptic", &set.touch, 100}};
   static const Flag FLAGS[] = {{"aod", &set.aod}, {"palm", &set.palm}, {"h24", &set.h24}, {"secs", &set.secs}, {"sync", &set.sync}, {"log", &set.calls}, {"dial", &set.dial}};
   if (!strcmp(arg, "bt")) return pressed(), bt_enable(!set.bt), (void)(changed = true);
   if (!strncmp(arg, "bright=", 7)) return light_put(atoi(arg + 7)), save();

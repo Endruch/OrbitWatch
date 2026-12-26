@@ -44,7 +44,7 @@ static void draw_settings_w() {
   tile(1, tr(L_bluetooth), bt_word(), st == CONNECTED);
   tile(2, tr(L_clock), set.h24 ? tr(L_hours_24) : tr(L_hours_12), false);
   tile(3, tr(L_system), b, false);
-  half_row(0, tr(L_haptics), tr(HAP_W[set.haptic]));
+  half_row(0, tr(L_haptics), tr(HAP_W[hap_level(set.touch)]));
   half_row(1, tr(L_calls), calls_word());
 }
 static void tap_settings(int x, int y) {
@@ -183,12 +183,12 @@ static void tap_date(int x, int y) {
 static void draw_haptics_w() {
   header(tr(L_haptics));
   text_in(f_small, tr(L_touch), X0 + 12, 125, RW - 24, DIM, LEFT);
-  chips(170, HAP_LEVELS, HAP_W, set.haptic);
+  chips(170, HAP_LEVELS, HAP_W, hap_level(set.touch));
 }
 static void tap_haptics(int x, int y) {
   if (y <= 140 || y >= 200) return;
-  set.haptic = chip_at(x, HAP_LEVELS), redraw = true;
-  Serial.printf("haptics: touch %s, %d ms\n", en(HAP_W[set.haptic]), HAP_TOUCH_MS[set.haptic]);
+  set.touch = HAP_V[chip_at(x, HAP_LEVELS)], redraw = true;
+  Serial.printf("haptics: touch %s, %d ms\n", en(HAP_W[hap_level(set.touch)]), hap_ms(set.touch));
   save();
 }
 

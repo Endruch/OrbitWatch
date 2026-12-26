@@ -35,7 +35,7 @@ static void app_watch(const tm &now) {
     faces_unlock();
     if (!pairing_shown()) drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), app_go(id);
   }
-  if (app_hit) app_hit = false, haptics_touch(set.haptic);
+  if (app_hit) app_hit = false, haptics_touch(set.touch);
   if (app_dirty) app_dirty = false, redraw = redraw || view == W_APP;
   if (view != W_APP || screen != AWAKE || open_all(notes) || open_all(apps) || !app_loaded(app_id)) return;
   FaceState s = face_state_now(now, true);

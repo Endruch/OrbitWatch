@@ -53,8 +53,8 @@ static void glide_start(const TouchEv &e) {
   const float way = fabsf(scroll_goal() - scroll_at());
   glide = way > 1 ? constrain(fabsf(v) * 1000 / way, GLIDE_FADE, 20.0f) : 0;
 }
+static Zone slide;
 static void drag_to(const TouchEv &e) {
-  static Zone slide;
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
   if ((drag == DRAG_WAIT || drag == DRAG_MAYBE) && !drag_on && abs(dx) > TAP_SLOP && abs(dx) >= abs(dy)) {
     const Surface f = themed_now();
@@ -140,7 +140,10 @@ static void on_touch(const TouchEv &e) {
   } else if (e.type == T_UP) {
     if (drag != DRAG_NONE && e.id == drag_0.id) {
       drag_to(e);
-      if (drag == DRAG_SLIDE) save();
+      if (drag == DRAG_SLIDE) {
+        save();
+        if (!strcmp(slide.arg, "haptic")) haptics_touch(set.touch);
+      }
       else if (drag == DRAG_SCROLL) {
         const float v = (float)(drag_0.y - e.y) / max(1, (int)(e.ms - drag_0.ms));
         if (scroll_of == SCROLL_NOTES || (scroll_of == SCROLL_VIEW && (view == W_CALLS || view == W_NOTE || view == W_REPLY))) glide_start(e);
@@ -151,7 +154,7 @@ static void on_touch(const TouchEv &e) {
         const bool gone = abs(dx) > LCD_W * 0.3f || (abs(dx) >= 40 && abs(dx) * 2 >= (int)(e.ms - drag_0.ms));
         card_to = gone ? copysignf(LCD_W, dx) : 0, redraw = true;
         if (peek.on) peek.ms = millis();
-        if (gone) haptics_touch(set.haptic);
+        if (gone) haptics_touch(set.touch);
       } else if (drag == DRAG_PEEK) {
         peek.ms = millis();
         if (e.y - drag_0.y < -TAP_SLOP) peek_off();
@@ -186,10 +189,10 @@ static void hold_poll(const TouchEv &p) {
   if (!in_grid && (drag_0.x < HOLD_EDGE_X || drag_0.x >= LCD_W - HOLD_EDGE_X || drag_0.y < HOLD_EDGE_Y || drag_0.y >= LCD_H - HOLD_EDGE_Y)) return;
   if (p.force > FINGER_FORCE || p.points > 1) return (void)(hold_off = true);
   if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
-  if (in_grid && own != SURF_N) return drag = DRAG_NONE, haptics_touch(set.haptic), zone_do(own, z);
-  if (in_grid) return drag = DRAG_NONE, grid_edit = redraw = true, haptics_touch(set.haptic);
+  if (in_grid && own != SURF_N) return drag = DRAG_NONE, haptics_touch(set.touch), zone_do(own, z);
+  if (in_grid) return drag = DRAG_NONE, grid_edit = redraw = true, haptics_touch(set.touch);
   Serial.printf("face: held at %d,%d, force %d\n", p.x, p.y, p.force);
-  drag = DRAG_NONE, scroll = scroll_to = 0, go(W_FACES), haptics_touch(set.haptic);
+  drag = DRAG_NONE, scroll = scroll_to = 0, go(W_FACES), haptics_touch(set.touch);
 }
 
 static bool motion_poll() {

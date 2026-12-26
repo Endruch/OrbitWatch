@@ -241,7 +241,7 @@ static int view_end();
 static void note_arrived(uint32_t id) {
   static uint32_t buzzed;
   static const uint16_t BUZZ[] = {90, 90, 90};
-  if (set.haptic != HAP_OFF && (!buzzed || millis() - buzzed > PEEK_QUIET_MS)) haptics_play(BUZZ, 3), buzzed = millis() | 1;
+  if (set.touch && (!buzzed || millis() - buzzed > PEEK_QUIET_MS)) haptics_play(BUZZ, 3), buzzed = millis() | 1;
   if (pairing_shown() || charge_on || notes.to > 0 || (note_id == id && (view == W_NOTE || view == W_REPLY))) return;
   const bool back = screen != AWAKE && screen != WAKING, held = peek.on && peek.back;
   peek = {id, millis(), peek.on ? peek.at : 0, true, back || held};

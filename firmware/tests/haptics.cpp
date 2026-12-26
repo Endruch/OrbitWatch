@@ -38,11 +38,11 @@ static int e0,m0; static void z(){delay(1500);e0=edges,m0=on_ms;}
 #define P(n,ms) CK(edges-e0==(n)&&on_ms-m0==(ms))
 static void T1(int x,int y,int n){z();tap(x,y);if(edges-e0!=n)printf("  tap %d,%d view %d: %d pulses\n",x,y,view,edges-e0);P(n,n*30);}
 int main(int c, char **v) { out_dir = v[2]; host_dir(); const std::string pk = v[1];
- setup(); CK(!M&&edges==0); faces_ready=true; store_start(""); put(pk+"/dial.owp"); put(pk+"/digital.owp"); CK(edges==0); bat_pct=87; set.sleep=5; run(300); CK(edges==0&&set.haptic==2);
+ setup(); CK(!M&&edges==0); faces_ready=true; store_start(""); put(pk+"/dial.owp"); put(pk+"/digital.owp"); CK(edges==0); bat_pct=87; set.sleep=5; run(300); CK(edges==0&&hap_level(set.touch)==2);
  T1(205,250,0); CK(FACE); T1(205,30,1); CK(open_all(notes)); T1(205,60,0); T1(205,470,1); CK(FACE);
  z(); drag_(205,495,205,200,250); P(0,0); T1(300,160,0); T1(110,160,1); CK(view==W_SETTINGS); shot("settings");
  T1(110,251,0); T1(205,160,0); T1(110,440,1); CK(view==W_HAPTICS); shot("haptics"); T1(205,300,0);
- { int ms[]={0,24,30,50}; for(int k:{0,1,3,2,2}){z(); tap(X0+45+k*90,170); CK(set.haptic==k); P(k?1:0,ms[k]);} }
+ { int ms[]={0,24,30,50}; for(int k:{0,1,3,2,2}){z(); tap(X0+45+k*90,170); CK(hap_level(set.touch)==k); P(k?1:0,ms[k]);} }
  T1(60,72,1); CK(view==W_SETTINGS);
  for(View v:{W_DISPLAY,W_BT,W_CLOCK,W_TIME,W_DATE,W_CALLS_SET,W_SYSTEM}){ int hit=0; for(int y=112;y<500;y+=12){ face_now();go(v);run(20);armed_ms=0;st=WAITING;set.bt=true; z(); tap(350,y); hit+=edges-e0; CK(edges-e0<=1); restarts=0;} printf("view %d: %d of 33 heights answer\n",v,hit);}
  st=WAITING; face_now(); go(W_TIME); run(20); T1(100,140,0); T1(358,140,1); T1(222,140,1);
@@ -52,27 +52,27 @@ int main(int c, char **v) { out_dir = v[2]; host_dir(); const std::string pk = v
  face_ask(OP_USE,"digital"); for(const char*f:{"/t1.owp","/t2.owp","/t3.owp"}){z(); put(pk+f); P(0,0);} face_ask(OP_USE,"digital"); go(W_FACES); run(50); CK(faces_n==5);
  T1(204,240,0); z(); drag_(205,300,205,200,600); CK(scroll>80); P(0,0); drag_(205,150,205,390,200); run(600); CK(scroll==0); T1(110,CARD_X_Y,1); T1(110,CARD_X_Y,1); CK(faces_n==5||faces_n==4);
  for(const char*f:{"t1","t2","t3"}) face_ask(OP_REMOVE,f); if(face_find("dial")<0) put(pk+"/dial.owp"); face_ask(OP_USE,"digital"); go(W_FACES); run(50); T1(300,240,1); CK(FACE&&!strcmp(face_cur,"digital"));
- { uint32_t t=T; haptics_touch(2); store_quiet(); CK(!M&&T-t>=30&&T-t<=35); t=T; store_quiet(); CK(T==t); haptics_play(HAP_CALL,5); store_quiet(); CK(T-t<=105); haptics_stop(); }
+ { uint32_t t=T; haptics_touch(HAP_V[2]); store_quiet(); CK(!M&&T-t>=30&&T-t<=35); t=T; store_quiet(); CK(T==t); haptics_play(HAP_CALL,5); store_quiet(); CK(T-t<=105); haptics_stop(); }
  st=CONNECTED; run(1500); T1(205,440,1); CK(keys==1); st=CONFIRM; run(1500); T1(205,250,0); T1(300,438,1); CK(answer==1); st=WAITING; run(50); st=PAIRING; pair_until=T+99999; run(50); T1(205,440,1);
  st=WAITING; run(50);
  set.palm=true;
  z(); drag_(60,250,350,250,200); drag_(60,250,350,250,200); drag_(205,10,205,300,250); drag_(205,400,205,100,300); drag_(205,250,205,440,300); P(0,0); CK(FACE);
  go(W_SETTINGS); run(20); z(); drag_(110,160,110,200,300); drag_(110,160,135,160,200); P(0,0); face_now(); z(); palm(); CK(screen==ASLEEP); tap(110,160); P(0,0); CK(FACE);
- set.haptic=0; go(W_SETTINGS); run(20); z(); tap(110,160); face_now(); run(20); drag_(205,250,205,250,900); P(0,0); face_now();
- z(); st=CONFIRM; run(400); P(1,120); z(); st=CONNECTED; run(400); P(1,60); st=WAITING; run(50); set.haptic=2;
- z(); haptics_touch(3); delay(400); P(1,50);
- z(); for(int i=0;i<10;i++) haptics_touch(2),delay(60); P(10,300); z(); haptics_touch(2),delay(20),haptics_touch(2),delay(100); P(1,50);
- z(); worst_ms=0; for(int i=0;i<400;i++) haptics_touch(3),delay(7); delay(200); CK(worst_ms>=1000&&worst_ms<=1002&&!M);
+ set.touch = HAP_V[0]; go(W_SETTINGS); run(20); z(); tap(110,160); face_now(); run(20); drag_(205,250,205,250,900); P(0,0); face_now();
+ z(); st=CONFIRM; run(400); P(1,120); z(); st=CONNECTED; run(400); P(1,60); st=WAITING; run(50); set.touch = HAP_V[2];
+ z(); haptics_touch(HAP_V[3]); delay(400); P(1,50);
+ z(); for(int i=0;i<10;i++) haptics_touch(HAP_V[2]),delay(60); P(10,300); z(); haptics_touch(HAP_V[2]),delay(20),haptics_touch(HAP_V[2]),delay(100); P(1,50);
+ z(); worst_ms=0; for(int i=0;i<400;i++) haptics_touch(HAP_V[3]),delay(7); delay(200); CK(worst_ms>=1000&&worst_ms<=1002&&!M);
  z(); haptics_buzz(60000); worst_ms=0; delay(3000); P(1,1000); CK(worst_ms==1000);
- z(); haptics_play(HAP_NOTIFY,3); delay(500); P(2,220); z(); haptics_play(HAP_CALL,5); delay(100); haptics_touch(3); delay(2500); P(3,1200);
+ z(); haptics_play(HAP_NOTIFY,3); delay(500); P(2,220); z(); haptics_play(HAP_CALL,5); delay(100); haptics_touch(HAP_V[3]); delay(2500); P(3,1200);
  z(); haptics_play(HAP_CALL,5); delay(500); haptics_buzz(60); delay(900); P(2,460); z(); haptics_play(HAP_CALL,5); delay(100); haptics_stop(); CK(!M); delay(2000); P(1,100);
  z(); haptics_buzz(900); delay(20); sleep_now(); CK(!M); run(500); tap(200,200); P(1,20);
  { uint16_t q[40]; for(auto&v:q)v=10; z(); haptics_play(q,40); delay(1000); P(8,80); haptics_play(q,0); CK(!M);}
- z(); haptics_touch(3); delay(10); hap_tick(0); CK(M); delay(100); P(1,50);
- timer_dead=true; haptics_touch(3); CK(!M); timer_dead=false; z(); haptics_touch(1); delay(50); P(1,24);
+ z(); haptics_touch(HAP_V[3]); delay(10); hap_tick(0); CK(M); delay(100); P(1,50);
+ timer_dead=true; haptics_touch(HAP_V[3]); CK(!M); timer_dead=false; z(); haptics_touch(HAP_V[1]); delay(50); P(1,24);
  {
   auto plug = [](bool in) { bat_usb = in, bat_charging = in; };
-  set.haptic = 2, face_now(), run(50); CK(FACE && !charge_on);
+  set.touch = HAP_V[2], face_now(), run(50); CK(FACE && !charge_on);
   z(), plug(true), run(100); CK(charge_on && screen == AWAKE && edges - e0 == 1); run(300); shot("charge"); CK(on_ms - m0 == 120);
   run(4400); CK(charge_on); run(400); CK(!charge_on && FACE);
   z(), plug(false), run(200); CK(!charge_on && FACE && edges == e0);
@@ -83,12 +83,12 @@ int main(int c, char **v) { out_dir = v[2]; host_dir(); const std::string pk = v
   plug(true), run(600), tap(300, 30); CK(!charge_on && FACE); run(6000); CK(screen == AWAKE); tap(205, 30); CK(open_all(notes)); face_now(), plug(false), run(50);
   go(W_SETTINGS), run(50), plug(true), run(300), tap(110, 160); CK(!charge_on && view == W_SETTINGS); plug(false), run(50);
   plug(true), run(300), palm(); CK(!charge_on && screen == ASLEEP); plug(false), run(50), tap(200, 250); CK(FACE);
-  set.haptic = 0, z(), plug(true), run(300); CK(charge_on && edges == e0); plug(false), run(100); CK(!charge_on);
-  set.haptic = 2, st = CONFIRM, run(400), z(), plug(true), run(300); CK(!charge_on && edges - e0 == 1); plug(false), st = WAITING, run(50);
+  set.touch = HAP_V[0], z(), plug(true), run(300); CK(charge_on && edges == e0); plug(false), run(100); CK(!charge_on);
+  set.touch = HAP_V[2], st = CONFIRM, run(400), z(), plug(true), run(300); CK(!charge_on && edges - e0 == 1); plug(false), st = WAITING, run(50);
   bat_pct = 100, plug(true), run(300), bat_charging = false, run(100), shot("charged"), plug(false), run(100);
   bat_pct = -1, plug(true), bat_charging = false, run(300), shot("charge_usb"), plug(false), run(100), bat_pct = 87;
  }
- quiet=false; run(30); haptics_touch(2); run(60); quiet=true;
+ quiet=false; run(30); haptics_touch(HAP_V[2]); run(60); quiet=true;
  printf("widths: row Haptics %d + High %d of %d; chip Mid %d High %d of %d\n",text_w(f_mid,"Haptics"),text_w(f_small,"High"),RW-22-28-26,text_w(f_small,"Mid"),text_w(f_small,"High"),(RW-24)/4);
  for(int k=0;k<4;k++){const char*t[]={"Bluetooth","Not paired","Connecting","24 hours"};printf("%s %d/%d of %d\n",t[k],text_w(f_tile,t[k]),text_w(f_small,t[k]),TILE_W-20);}
  printf("haptics: %d checks, %d failed\n",checks,fails); host_wipe(); return fails!=0; }

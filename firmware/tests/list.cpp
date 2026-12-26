@@ -96,7 +96,9 @@ static void all(const char *words) {
   tap(200, 334), view_is(W_TIME, "time"); { const int h = clock_now().tm_hour; tap(351, 255); CK(clock_now().tm_hour == (h + 1) % 24); tap(207, 255); CK(clock_now().tm_hour == h); }
   tap(60, 55); CK(view == W_CLOCK); tap(200, 398), view_is(W_DATE, "date"); { const int y = clock_now().tm_year; tap(351, 394); CK(clock_now().tm_year == y + 1); tap(207, 394); CK(clock_now().tm_year == y); }
   tap(60, 55), tap(60, 55), tap(200, 314), view_is(W_SYSTEM, "system"), tap(200, 424), inside("restart"), tap(117, 427); CK(view == W_SYSTEM);
-  tap(60, 55), tap(200, 375), view_is(W_HAPTICS, "haptics"), tap(336, 410); CK(set.haptic == 3);
+  tap(60, 55), tap(200, 375), view_is(W_HAPTICS, "haptics"), tap(370, 170); CK(set.touch == 100);
+  drag_(300, 170, 5, 170, 300); CK(set.touch == 0 && view == W_HAPTICS); inside("haptics0"); { settings_load(); CK(set.touch == 0); }
+  drag_(100, 170, 205, 170, 300); CK(set.touch == 50 && hap_ms(set.touch) == 36); inside("haptics50");
   tap(60, 55), tap(200, 436), view_is(W_CALLS_SET, "callset"), tap(200, 236); CK(!set.dial); tap(200, 236); CK(set.dial);
   tap(60, 55), tap(60, 55); CK(open_all(apps)); face_now(), run(100);
   static uint32_t rev = 5;

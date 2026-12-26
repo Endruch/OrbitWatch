@@ -14,7 +14,7 @@ struct Settings {
   bool bt = true;
   bool h24 = true;
   bool secs = false;
-  uint8_t haptic = 2;
+  uint8_t touch = 24;
   bool calls = true;
   bool dial = true;
   bool sync = true;
@@ -38,7 +38,8 @@ static void settings_load() {
   set.bt = prefs.getBool("bt", set.bt);
   set.h24 = prefs.getBool("h24", set.h24);
   set.secs = prefs.getBool("secs", set.secs);
-  set.haptic = min<int>(prefs.getUChar("haptic", set.haptic), 3);
+  static const uint8_t WAS[4] = {0, 1, 24, 100};
+  set.touch = min<int>(prefs.getUChar("touch", WAS[min<int>(prefs.getUChar("haptic", 2), 3)]), 100);
   set.calls = prefs.getBool("calls", set.calls), set.dial = prefs.getBool("dial", set.dial);
   set.sync = prefs.getBool("sync", set.sync);
 }
@@ -46,7 +47,7 @@ static void settings_save() {
   prefs.putUChar("light", set.light), prefs.putUChar("sleep", set.sleep);
   prefs.putBool("palm", set.palm), prefs.putBool("aod", set.aod), prefs.putBool("bt", set.bt);
   prefs.putBool("h24", set.h24), prefs.putBool("secs", set.secs);
-  prefs.putUChar("haptic", set.haptic);
+  prefs.putUChar("touch", set.touch);
   prefs.putBool("calls", set.calls), prefs.putBool("dial", set.dial);
   prefs.putBool("sync", set.sync);
 }

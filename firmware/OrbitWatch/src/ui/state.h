@@ -49,7 +49,7 @@ static tm f_now;
 
 static bool tapping;
 static void pressed() {
-  if (tapping) tapping = false, haptics_touch(set.haptic);
+  if (tapping) tapping = false, haptics_touch(set.touch);
 }
 static void save() {
   pressed();
