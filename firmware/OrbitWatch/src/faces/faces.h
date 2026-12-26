@@ -367,8 +367,7 @@ static void previews_make(bool app = false) {
     faces_unlock();
     heap_caps_free(m.list), heap_caps_free(m.blob);
   }
-  face_dirty = true;
-  if (app) theme_fresh = true;
+  face_dirty = theme_fresh = true;
 }
 static const Mini *mini_in(const Mini *v, int n, const char *id) {
   for (int i = 0; i < n; i++)
@@ -377,9 +376,9 @@ static const Mini *mini_in(const Mini *v, int n, const char *id) {
 }
 static const Mini *mini_of(const char *id) { return mini_in(minis, minis_n, id); }
 static const Mini *icon_of(const char *id) { return mini_in(icons, icons_n, id); }
-static bool app_icon_copy(const char *id, ShapeList &out) {
+static bool preview_copy(const char *id, bool face, ShapeList &out) {
   faces_lock();
-  const Mini *m = icon_of(id);
+  const Mini *m = face ? mini_of(id) : icon_of(id);
   if (m) out = *m->list;
   faces_unlock();
   return m;
@@ -541,6 +540,12 @@ static bool theme_update(const ThemeState &s) {
   if (xQueueSend(job_q, &none, 0) != pdTRUE) return theme_asked = false, theme_fresh = true, false;
 #endif
   return true;
+}
+static void theme_blank(Surface f, bool all) {
+  faces_lock();
+  surf_front[f]->fresh = false;
+  if (all) surf_front[f]->list.clear(), surf_front[f]->zones_n = 0;
+  faces_unlock();
 }
 static bool zone_at(Surface f, int x, int y, bool hold, Zone &out) {
   bool hit = false;

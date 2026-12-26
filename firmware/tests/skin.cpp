@@ -59,7 +59,7 @@ int main(int, char **v) {
   host_dir(), on_restart = [] {}, setup(), store_start(""), set.sleep = 5, run(100);
   CK(put(load(pk + "/dial.owp"))); CK(put(load(pk + "/stopwatch.owp")));
   CK(put(load(pk + "/theme-orbit.owp"))); if (!why.empty()) printf("%s\n", why.c_str());
-  CK(theme_has == 1 && !strcmp(theme_id(), "theme-orbit") && !strcmp(face_cur, "orbit") && faces_n == 2);
+  CK(theme_has == 3 && !strcmp(theme_id(), "theme-orbit") && !strcmp(face_cur, "orbit") && faces_n == 2);
   set.secs = true, st = CONNECTED, bat_pct = 87, run(1200), shot("face"), set.secs = false;
   sheet_open(), shot("first"); CK(grid == 0 && grid_end() == 126);
   drag_(300, 300, 300, 170, 400); CK(grid == 126); shot("second");
@@ -87,11 +87,37 @@ int main(int, char **v) {
   printf("skin: %lu shapes at most, %u bytes of memory, work %lu\n", (unsigned long)most, (unsigned)(rt_theme->used + rt_theme->blob_n), (unsigned long)surf_front[0]->list.cost);
   grid_to = grid = 0, run(100), drag_(205, 60, 205, 400, 250);
 
+  for (const char *n : {"afterglow", "bauhaus", "digital", "fuji", "matrix", "redline", "eclipse", "blank"}) CK(put(load(pk + "/" + n + ".owp")));
+  face_ask(OP_USE, "orbit"), run(100);
+  auto hold_face = [&] { drag_(205, 251, 205, 251, 800); CK(view == W_FACES && themed_now() == SURF_FACES); };
+  auto place = [&](const char *id) { return face_find(id) * 126.f; };
+  hold_face(), shot("faces"); CK(scroll == place("orbit") && cards_end() == (faces_n - 1) * 126);
+  drag_(300, 300, 300, 200, 400, 200); CK(scroll == place("orbit") - 126 || scroll == place("orbit") + 126);
+  uint32_t top = 0;
+  for (int i = 0; i < faces_n; i++) {
+    scroll = scroll_to = i * 126, run(80); char s[20]; snprintf(s, sizeof s, "f%02d", i), shot(s);
+    top = max(top, (uint32_t)surf_front[SURF_FACES]->list.n);
+  }
+  printf("skin: faces, %lu shapes at most, work %lu\n", (unsigned long)top, (unsigned long)surf_front[SURF_FACES]->list.cost);
+  scroll = scroll_to = place("fuji"), run(80), tap(300, 251), run(300); CK(view == HOME && !strcmp(face_cur, "fuji"));
+  hold_face(); CK(scroll == place("fuji"));
+  tap(300, 251); CK(view == HOME && !strcmp(face_cur, "fuji"));
+  hold_face(), scroll = scroll_to = place("matrix"), run(80);
+  { const float was = scroll; tap(270, 125); CK(scroll == was - 126); tap(270, 377); CK(scroll == was); }
+  const int had = faces_n;
+  drag_(120, 251, 120, 251, 800), shot("faces_edit"); CK(view == W_FACES);
+  tap(120, 300), shot("faces_ask"); CK(faces_n == had);
+  tap(110, 427); CK(faces_n == had);
+  tap(120, 300), tap(290, 427); CK(faces_n == had - 1 && face_find("matrix") < 0 && view == W_FACES);
+  tap(205, 30); CK(view == W_FACES);
+  drag_(100, 251, 350, 251, 250); CK(view == HOME);
+  for (const char *n : {"afterglow", "bauhaus", "digital", "redline", "eclipse", "blank", "fuji"}) face_ask(OP_REMOVE, n);
+  face_ask(OP_USE, "orbit"), run(100);
   CK(!put(make("bad", "theme", "function menu(w, v) error('oops') end")) && why.find("oops") != std::string::npos);
-  CK(theme_has == 1 && !strcmp(theme_id(), "theme-orbit") && themes_n == 1);
+  CK(theme_has == 3 && !strcmp(theme_id(), "theme-orbit") && themes_n == 1);
   CK(!put(make("bad", "theme", "function menu(w, v) while true do end end")) && !put(make("bad", "theme", "word('nothing')")));
   CK(!put(make("bad", "theme", "", make("dial2", "app", "function draw(w) end"))) && !put(make("bad", "theme", "", raw("junk"))));
-  CK(!put(make("bad", "theme", "function menu(w, v) end", {}, raw("OWF1abcdefgh"))) && theme_has == 1);
+  CK(!put(make("bad", "theme", "function menu(w, v) end", {}, raw("OWF1abcdefgh"))) && theme_has == 3);
   CK(put(make("late", "theme", "local n = 0 function menu(w, v) n = n + 1 if n > 2 then error('later') end end")));
   sheet_open(), run(200); CK(theme_has == 0 && strstr(themes[info_find(themes, themes_n, "late")].err, "later")); shot("fallen");
   tap(205, 60), run(50);
@@ -100,12 +126,12 @@ int main(int, char **v) {
   CK(!strcmp(face_cur, "its-own") && theme_has == 1 && faces_n == 3);
   sheet_open(), tap(205, 251); CK(!out(apps));
   face_ask(OP_USE, "dial"), run(50); CK(!strcmp(face_cur, "dial"));
-  face_ask(OP_USE, "theme-orbit"), run(50); CK(!strcmp(face_cur, "dial") && theme_has == 1 && !strcmp(theme_id(), "theme-orbit"));
+  face_ask(OP_USE, "theme-orbit"), run(50); CK(!strcmp(face_cur, "dial") && theme_has == 3 && !strcmp(theme_id(), "theme-orbit"));
   face_ask(OP_REMOVE, "theme-orbit"), run(50); CK(theme_has == 0 && !*theme_id());
   CK(put(load(pk + "/theme-tide.owp")) && theme_has == 0);
-  CK(put(load(pk + "/theme-orbit.owp")) && theme_has == 1);
+  CK(put(load(pk + "/theme-orbit.owp")) && theme_has == 3);
   theme_unload(); faces_n = progs_n = themes_n = 0; store_start("theme-orbit"); CK(theme_has == 0);
-  faces_n = progs_n = themes_n = 0; store_start(""); CK(theme_has == 1);
+  faces_n = progs_n = themes_n = 0; store_start(""); CK(theme_has == 3);
   host_wipe(), printf("skin: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

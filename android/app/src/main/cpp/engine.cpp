@@ -1,7 +1,7 @@
 #include <jni.h>
 #include "faces/engine.h"
 
-static bool app_icon_copy(const char *, ShapeList &) { return false; }
+static bool preview_copy(const char *, bool, ShapeList &) { return false; }
 static void faces_lock() {}
 static void faces_unlock() {}
 

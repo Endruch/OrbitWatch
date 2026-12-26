@@ -33,8 +33,8 @@ struct AppTap { int16_t x, y; bool hit; FaceState w; };
 static void faces_lock();
 static void faces_unlock();
 
-enum Surface : uint8_t { SURF_MENU, SURF_N };
-static const char *const SURF_NAMES[SURF_N] = {"menu"};
+enum Surface : uint8_t { SURF_MENU, SURF_FACES, SURF_N };
+static const char *const SURF_NAMES[SURF_N] = {"menu", "faces"};
 enum ZoneAct : uint8_t { Z_OWN, Z_OPEN, Z_REMOVE, Z_SCROLL, Z_BACK, ZONE_ACTS };
 static const char *const ZONE_NAMES[ZONE_ACTS] = {nullptr, "open", "remove", "scroll", "back"};
 #define ZONES_MAX 32
@@ -44,10 +44,11 @@ struct Surf {
   ShapeList list;
   Zone zones[ZONES_MAX];
   int zones_n;
-  float end, snap;
+  float end, snap, start;
+  bool fresh;
 };
 #define MENU_MAX 24
-struct MenuItem { char id[ID_MAX + 1], name[40]; };
+struct MenuItem { char id[ID_MAX + 1], name[40]; bool now, removable; };
 struct ThemeState {
   FaceState w;
   uint8_t surf, n;
@@ -56,7 +57,8 @@ struct ThemeState {
   MenuItem items[MENU_MAX];
 };
 struct ThemeAct { char name[ZONE_NAME + 1], arg[ID_MAX + 1]; };
-static bool app_icon_copy(const char *id, ShapeList &out);
+#define SHAPES_SPARE 96
+static bool preview_copy(const char *id, bool face, ShapeList &out);
 
 struct PartInfo { char name[STYLE_NAME + 1]; const StylePart *look; bool fixed, drawn; float x0, y0, x1, y1; };
 struct ColorInfo { char name[STYLE_NAME + 1]; uint32_t own, now; };
@@ -356,7 +358,7 @@ static int l_zone(lua_State *L) { return zone_add(L, false); }
 static int l_hold(lua_State *L) { return zone_add(L, true); }
 static int l_scroll(lua_State *L) {
   Surf *f = surf_of(L);
-  return f->end = arg_n(L, 1, 0, 100000), f->snap = lua_isnoneornil(L, 2) ? 0 : arg_n(L, 2, 0, 1000), 0;
+  return f->end = arg_n(L, 1, 0, 100000), f->snap = lua_isnoneornil(L, 2) ? 0 : arg_n(L, 2, 0, 1000), f->start = lua_isnoneornil(L, 3) ? -1 : arg_n(L, 3, 0, f->end), 0;
 }
 static int l_word(lua_State *L) {
   const char *k = luaL_checkstring(L, 1);
@@ -368,31 +370,40 @@ static int l_word(lua_State *L) {
     }
   return luaL_argerror(L, 1, "no such word");
 }
-static int l_appicon(lua_State *L) {
-  static ShapeList *from = (ShapeList *)psram(sizeof(ShapeList));
+static bool list_copy(lua_State *L, const ShapeList &from, float x, float y, float k, float light) {
   Runtime *r = rt_of(L);
-  if (!r->out) luaL_error(L, "draws only in draw() and preview()");
-  const char *id = luaL_checkstring(L, 1);
-  const float x = arg_xy(L, 2), y = arg_xy(L, 3), k = arg_n(L, 4, 0.1f, 10), light = arg_n(L, 5, 0, 1);
-  if (!from || !app_icon_copy(id, *from) || !from->n) return lua_pushboolean(L, false), 1;
-  for (int i = 0; i < from->n; i++)
-    if (from->s[i].kind == SH_IMAGE || (from->s[i].kind == SH_TEXT && from->s[i].c2)) return lua_pushboolean(L, false), 1;
+  const uint32_t cost = from.cost * k * k;
+  if (!from.n || r->out->n + from.n > SHAPES_MAX - SHAPES_SPARE || r->out->cost + cost > SHAPES_COST - SHAPES_COST / 8) return false;
+  size_t words = 0;
+  for (int i = 0; i < from.n; i++) {
+    if (from.s[i].kind == SH_IMAGE || (from.s[i].kind == SH_TEXT && from.s[i].c2)) return false;
+    if (from.s[i].kind == SH_TEXT) words += strlen(from.text + from.s[i].at) + 1;
+  }
+  if (r->out->text_n + words > SHAPES_TEXT - 512) return false;
   auto dim = [&](uint32_t c) { return (uint32_t)((c >> 16) * light) << 16 | (uint32_t)((c >> 8 & 255) * light) << 8 | (uint32_t)((c & 255) * light); };
-  part_set(r, -1, 0, 0), r->k = k, r->dx = x, r->dy = y;
-  for (int i = 0; i < from->n; i++) {
-    Shape &s = shape_add(L, (ShapeKind)from->s[i].kind);
-    s = from->s[i], s.c = dim(s.c), s.c2 = dim(s.c2);
+  part_set(r, -1, 0, 0), r->k = k, r->dx = x, r->dy = y, r->out->cost += cost;
+  for (int i = 0; i < from.n; i++) {
+    Shape &s = r->out->s[r->out->n++];
+    s = from.s[i], s.c = dim(s.c), s.c2 = dim(s.c2);
+    if (s.kind == SH_RECT && k < 1 && s.x1 == s.y1 && s.r * 2 >= s.x1) s.kind = SH_LINE, s.x += s.r, s.y += s.r, s.x1 = s.x, s.y1 = s.y;
     if (s.kind == SH_TEXT) {
-      const char *w = from->text + s.at;
+      const char *w = from.text + s.at;
       const size_t n = strlen(w) + 1;
-      if (r->out->text_n + n > SHAPES_TEXT) luaL_error(L, "too much text");
       s.at = r->out->text_n, memcpy(r->out->text + s.at, w, n), r->out->text_n += n;
     }
-    shape_done(L, x - 22 * k, y - 22 * k, x + 22 * k, y + 22 * k, 1);
+    shape_place(r, s);
   }
-  part_set(r, -1, 0, 0);
-  return lua_pushboolean(L, true), 1;
+  return part_set(r, -1, 0, 0), true;
 }
+static int copy_of(lua_State *L, bool face) {
+  static ShapeList *from = (ShapeList *)psram(sizeof(ShapeList));
+  if (!rt_of(L)->out) luaL_error(L, "draws only in draw() and preview()");
+  const char *id = luaL_checkstring(L, 1);
+  const float x = arg_xy(L, 2), y = arg_xy(L, 3), k = arg_n(L, 4, 0.1f, 10), light = arg_n(L, 5, 0, 1);
+  return lua_pushboolean(L, from && preview_copy(id, face, *from) && list_copy(L, *from, x, y, k, light)), 1;
+}
+static int l_appicon(lua_State *L) { return copy_of(L, false); }
+static int l_faceicon(lua_State *L) { return copy_of(L, true); }
 static int l_rep(lua_State *L) {
   size_t n;
   const char *s = luaL_checklstring(L, 1, &n);
@@ -430,7 +441,7 @@ static int rt_setup(lua_State *L) {
   static const luaL_Reg FACE[] = {{"part", l_part}, {"color", l_color}, {"word", l_word}, {nullptr, nullptr}};
   static const luaL_Reg APP[] = {{"save", l_save}, {"load", l_load}, {"wake", l_wake}, {nullptr, nullptr}};
   luaL_requiref(L, "_G", luaopen_base, 0), keep_only(L, BASE), luaL_setfuncs(L, OURS, 0);
-  static const luaL_Reg THEME[] = {{"zone", l_zone}, {"hold", l_hold}, {"scroll", l_scroll}, {"word", l_word}, {"appicon", l_appicon}, {"wake", l_wake}, {nullptr, nullptr}};
+  static const luaL_Reg THEME[] = {{"zone", l_zone}, {"hold", l_hold}, {"scroll", l_scroll}, {"word", l_word}, {"appicon", l_appicon}, {"faceicon", l_faceicon}, {"wake", l_wake}, {nullptr, nullptr}};
   luaL_setfuncs(L, rt_of(L)->man.app ? APP : rt_of(L)->man.kind == K_THEME ? THEME : FACE, 0);
   lua_pop(L, 1);
   luaL_requiref(L, "string", luaopen_string, 1), keep_only(L, STR);
@@ -488,7 +499,7 @@ static int rt_surf(lua_State *L) {
   for (int i = 0; i < s.n; i++) {
     lua_newtable(L);
     lua_pushstring(L, s.items[i].id), lua_setfield(L, -2, "id"), lua_pushstring(L, s.items[i].name), lua_setfield(L, -2, "name");
-    lua_pushboolean(L, i > 0), lua_setfield(L, -2, "removable"), lua_rawseti(L, -2, i + 1);
+    lua_pushboolean(L, s.items[i].removable), lua_setfield(L, -2, "removable"), lua_pushboolean(L, s.items[i].now), lua_setfield(L, -2, "now"), lua_rawseti(L, -2, i + 1);
   }
   lua_setfield(L, -2, "items");
   return lua_call(L, 2, 0), 0;
@@ -570,7 +581,7 @@ static bool rt_run(Runtime *r, const FaceState &w, ShapeList *out, bool preview,
   return ok;
 }
 static bool rt_surface(Runtime *r, const ThemeState &s, Surf *out, char *err, size_t cap) {
-  out->list.clear(), out->zones_n = 0, out->end = out->snap = 0;
+  out->list.clear(), out->zones_n = 0, out->end = out->snap = 0, out->start = -1, out->fresh = s.fresh;
   r->out = &out->list, r->surf = out, r->small = false, r->parts_n = 0, part_set(r, -1, 0, 0);
   const bool ok = rt_call(r, rt_surf, (void *)&s, DRAW_OPS, DRAW_MS, err, cap);
   r->out = nullptr, r->surf = nullptr;

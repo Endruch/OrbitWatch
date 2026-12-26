@@ -189,26 +189,26 @@ local function ask(app)
   zone("remove", 206, 384, 184, 100, app.id)
 end
 
-function menu(w, v)
-  if v.fresh then editing, asked = false, nil end
+local function wheel(v, at, sizes, picture, mark)
   local n = #v.items
-  local at = v.at / STEP
-  scroll((n - 1) * STEP, STEP)
   if asked then
-    for _, app in ipairs(v.items) do
-      if app.id == asked then return ask(app) end
+    for _, item in ipairs(v.items) do
+      if item.id == asked then return ask(item) end
     end
     asked = nil
   end
   local now = math.min(n, math.max(1, math.floor(at + 1.5)))
+  local order = {now}
   for i = 1, n do
+    if i ~= now then order[#order + 1] = i end
+  end
+  for _, i in ipairs(order) do
     local d = i - 1 - at
     local far = math.abs(d)
     if far < 2.6 then
       local a = math.rad(d * 24.8)
       local x, y = 1 + 300 * math.cos(a), 251 + 300 * math.sin(a)
-      local k = near(far, 0.84, 0.45, 0.36, 0.36)
-      icon(v.items[i].id, v.items[i].name, x, y, k, near(far, 1, 0.72, 0.42, 0.42))
+      picture(v.items[i], x, y, near(far, sizes[1], sizes[2], sizes[3], sizes[3]), near(far, 1, 0.72, 0.42, 0.42))
       if i ~= now then zone("scroll", math.floor(x) - 60, math.floor(y) - 50, 120, 100, (i - 1) * STEP) end
     end
     local t = d * 5.6
@@ -220,14 +220,43 @@ function menu(w, v)
       line(x, y, x, y, size, c)
     end
   end
-  local app = v.items[now]
+  local item = v.items[now]
   local off = math.abs(at - (now - 1)) * 2
-  local s, k = fit("title", app.name, 142)
+  local s, k = fit("title", item.name, 142)
   text("title", s, 76, 254, dark(INK, 1 - off * 0.8), "left", k)
-  zone("open", 60, 186, 330, 130, app.id)
-  if editing and app.removable then
+  if mark and item.now then
+    local c = dark(BLUE, 1 - off)
+    line(78, 208, 86, 216, 2.5, c)
+    line(86, 216, 101, 200, 2.5, c)
+  end
+  zone("open", 60, 186, 330, 130, item.id)
+  if editing and item.removable then
     text("body", word("remove"), 76, 300, dark(ORANGE, 1 - off), "left")
-    zone("ask", 40, 276, 180, 60, app.id)
+    zone("ask", 40, 276, 180, 60, item.id)
   end
   hold(editing and "done" or "edit", 0, 100, 410, 302)
+end
+
+function menu(w, v)
+  if v.fresh then editing, asked = false, nil end
+  scroll((#v.items - 1) * STEP, STEP)
+  wheel(v, v.at / STEP, {0.84, 0.45, 0.36}, function(app, x, y, k, light) icon(app.id, app.name, x, y, k, light) end)
+end
+
+function faces(w, v)
+  local at = v.at / STEP
+  local last = math.max(0, #v.items - 1) * STEP
+  if v.fresh then
+    editing, asked = false, nil
+    for i, face in ipairs(v.items) do
+      if face.now then at = i - 1 end
+    end
+    scroll(last, STEP, at * STEP)
+  else
+    scroll(last, STEP)
+  end
+  if #v.items == 0 then return end
+  wheel(v, at, {0.76, 0.42, 0.34}, function(face, x, y, k, light)
+    if not faceicon(face.id, x, y, k, light) then icon("", face.name, x, y, k, light) end
+  end, true)
 end

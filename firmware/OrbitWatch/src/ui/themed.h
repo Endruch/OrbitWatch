@@ -12,6 +12,13 @@ static float themed_end(Surface f) {
   faces_unlock();
   return end;
 }
+static bool themed_first(Surface f, float &start) {
+  faces_lock();
+  const bool ready = surf_front[f]->fresh;
+  start = surf_front[f]->start;
+  faces_unlock();
+  return ready;
+}
 static void themed_snap(Surface f, float &to) {
   faces_lock();
   const float step = surf_front[f]->snap, end = surf_front[f]->end;

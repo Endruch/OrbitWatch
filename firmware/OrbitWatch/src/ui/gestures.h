@@ -15,7 +15,7 @@ static void on_tap(int x, int y) {
   if (out(notes)) return tap_notes(x, y);
   if (out(apps)) return tap_apps(x, y);
   if (side != 0) return;
-  if (view != HOME && y < 105) {
+  if (view != HOME && y < 105 && themed_now() != SURF_FACES) {
     if (view == W_SETTINGS || view == W_APP) sheet_set(apps, LCD_H, true);
     if (view == W_NOTE) return note_back();
     return go(SCREENS[view].back);
@@ -169,14 +169,14 @@ static void on_touch(const TouchEv &e) {
 }
 static void hold_poll(const TouchEv &p) {
   Zone z;
-  const bool own = open_all(apps) && !out(notes) && themed(SURF_MENU);
-  const bool in_grid = own ? zone_at(SURF_MENU, drag_0.x, drag_0.y, true, z) : open_all(apps) && !out(notes) && !grid_edit && app_at(drag_0.x, drag_0.y) >= APP_N && drag_0.y >= 105;
+  const Surface own = themed_now();
+  const bool in_grid = own != SURF_N ? zone_at(own, drag_0.x, drag_0.y, true, z) : open_all(apps) && !out(notes) && !grid_edit && app_at(drag_0.x, drag_0.y) >= APP_N && drag_0.y >= 105;
   if (drag == DRAG_NONE || drag_on || screen != AWAKE || (!in_grid && (view != HOME || out(notes) || out(apps)))) return;
   if (abs(p.x - drag_0.x) > TAP_SLOP || abs(p.y - drag_0.y) > TAP_SLOP) return (void)(hold_off = true);
   if (!in_grid && (drag_0.x < HOLD_EDGE_X || drag_0.x >= LCD_W - HOLD_EDGE_X || drag_0.y < HOLD_EDGE_Y || drag_0.y >= LCD_H - HOLD_EDGE_Y)) return;
   if (p.force > FINGER_FORCE || p.points > 1) return (void)(hold_off = true);
   if (hold_off || (int32_t)(millis() - drag_0.ms) < HOLD_MS) return;
-  if (in_grid && own) return drag = DRAG_NONE, haptics_touch(set.haptic), zone_do(z);
+  if (in_grid && own != SURF_N) return drag = DRAG_NONE, haptics_touch(set.haptic), zone_do(own, z);
   if (in_grid) return drag = DRAG_NONE, grid_edit = redraw = true, haptics_touch(set.haptic);
   Serial.printf("face: held at %d,%d, force %d\n", p.x, p.y, p.force);
   drag = DRAG_NONE, scroll = scroll_to = 0, go(W_FACES), haptics_touch(set.haptic);
