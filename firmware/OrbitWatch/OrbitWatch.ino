@@ -133,9 +133,9 @@ void setup() {
   haptics_begin();
   settings_load();
   theme_begin();
-  Serial.printf("settings: brightness %s, screen off after %u s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", en(BRIGHT_W[set.bright]),
+  Serial.printf("settings: brightness %s, screen off after %u s, always on %s, cover to sleep %s, bluetooth %s, haptics %s\n", en(BRIGHT_W[bright_level()]),
                 SLEEP_V[set.sleep], set.aod ? "on" : "off", set.palm ? "on" : "off", set.bt ? "on" : "off", en(HAP_W[set.haptic]));
-  lcd_level = BRIGHT_V[set.bright];
+  lcd_level = set.light;
   Serial.println(lcd_begin() ? "display: ok" : "display: FAILED");
   i2c_begin();
   clock_begin();

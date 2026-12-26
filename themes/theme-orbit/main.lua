@@ -371,7 +371,7 @@ end
 function settings(w, v)
   header(word("settings"))
   local rows = {
-    {"display", "display", v.bright_word}, {"bluetooth", "bluetooth", v.bt_word}, {"clock", "clock", word(v.h24 and "hours_24" or "hours_12")},
+    {"display", "display", v.bright .. "%"}, {"bluetooth", "bluetooth", v.bt_word}, {"clock", "clock", word(v.h24 and "hours_24" or "hours_12")},
     {"system", "system", w.battery < 0 and "--" or w.battery .. "%"}, {"haptics", "haptics", v.haptic_word}, {"callset", "calls", v.log_word},
   }
   for i, r in ipairs(rows) do
@@ -387,13 +387,13 @@ end
 
 function display(w, v)
   header(word("display"))
-  put("body", word("brightness"), 38, 112, DIM, "left", 330, SMALL)
-  for i = 0, 3 do
-    local x = 74 + i * 88
-    for j = 0, 3 do line(x - 23 + j * 15, 180, x - 23 + j * 15, 168 - j * 10, 2.8, j <= i and ACTION or 0x2A3650) end
-    if i == v.bright then dot(x, 197, 4, ORANGE) end
-    zone("set", x - 44, 126, 88, 84, "bright=" .. i)
+  value(122, word("brightness"), v.bright .. "%", ACTION)
+  local at = math.floor((v.bright - 1) * 33 / 99 + 0.5)
+  for i = 0, 33 do
+    local x = 40 + i * 10
+    if i == at then line(x, 145, x, 171, 2.6, ORANGE) else line(x, 150, x, 166, 1.7, i < at and BLUE or 0x2C3038) end
   end
+  zone("slide", 40, 100, 330, 96, "bright")
   put("body", word("screen_off_after"), 38, 228, DIM, "left", 330, SMALL)
   local times = {"10 " .. word("sec"), "15 " .. word("sec"), "30 " .. word("sec"), "1 " .. word("min"), "5 " .. word("min"), word("never")}
   for i, s in ipairs(times) do

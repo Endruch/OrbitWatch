@@ -552,7 +552,8 @@ static bool zone_at(Surface f, int x, int y, bool hold, Zone &out) {
   const Surf *const s = theme_has >> f & 1 ? surf_of(f) : nullptr;
   for (int i = 0; s && i < s->zones_n; i++) {
     const Zone &z = s->zones[i];
-    if (z.hold == hold && x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) out = z, hit = true;
+    const int edge = z.act == Z_SLIDE ? SLIDE_EDGE : 0;
+    if (z.hold == hold && x >= z.x - edge && x < z.x + z.w + edge && y >= z.y && y < z.y + z.h) out = z, hit = true;
   }
   faces_unlock();
   return hit;

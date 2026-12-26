@@ -40,7 +40,7 @@ static void draw_settings_w() {
   header(tr(L_settings));
   char b[8];
   battery_text(b, sizeof b);
-  tile(0, tr(L_display), tr(BRIGHT_W[set.bright]), false);
+  tile(0, tr(L_display), tr(BRIGHT_W[bright_level()]), false);
   tile(1, tr(L_bluetooth), bt_word(), st == CONNECTED);
   tile(2, tr(L_clock), set.h24 ? tr(L_hours_24) : tr(L_hours_12), false);
   tile(3, tr(L_system), b, false);
@@ -57,7 +57,7 @@ static void tap_settings(int x, int y) {
 static void draw_display_w() {
   const int off = (int)scroll;
   text_in(f_small, tr(L_brightness), X0 + 12, 125 - off, RW - 24, DIM, LEFT);
-  chips(170 - off, 4, BRIGHT_W, set.bright);
+  chips(170 - off, 4, BRIGHT_W, bright_level());
   text_in(f_small, tr(L_screen_off_after), X0 + 12, 235 - off, RW - 24, DIM, LEFT);
   char s[6][32];
   const char *after[6];
@@ -77,7 +77,7 @@ static void draw_display_w() {
 static int display_end() { return 60; }
 static void tap_display(int x, int y) {
   y += (int)scroll;
-  if (y > 140 && y < 200) set.bright = chip_at(x, 4), lcd_brightness(BRIGHT_V[set.bright]);
+  if (y > 140 && y < 200) set.light = BRIGHT_V[chip_at(x, 4)], lcd_brightness(set.light);
   else if (y > 240 && y < 312) set.sleep = chip_at(x, 3);
   else if (y > 312 && y < 376) set.sleep = 3 + chip_at(x, 3);
   else if (y > 388 && y < 462) set.aod = !set.aod;

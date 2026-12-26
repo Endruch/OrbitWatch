@@ -83,7 +83,11 @@ static void all(const char *words) {
   st = CONNECTED, bat_pct = 87, set = Settings(), set.secs = true;
   go(W_SETTINGS), run(100), view_is(W_SETTINGS, "settings");
   tap(200, 131), view_is(W_DISPLAY, "display");
-  tap(75, 170); CK(set.bright == 0); tap(320, 322); CK(set.sleep == 5); tap(90, 268); CK(set.sleep == 0); tap(200, 384); CK(set.aod); tap(200, 440); CK(!set.palm);
+  tap(205, 158); CK(light_percent() > 48 && light_percent() < 53 && lcd_level == set.light);
+  drag_(205, 158, 400, 165, 300); CK(light_percent() == 100 && set.light == 255 && lcd_level == 255 && view == W_DISPLAY && side == 0);
+  drag_(300, 158, 5, 158, 300); CK(light_percent() == 1 && set.light == 50 && view == W_DISPLAY); { const int was = set.light; settings_load(); CK(set.light == was); }
+  drag_(100, 158, 270, 158, 300); inside("display3"); CK(light_percent() > 65 && light_percent() < 73);
+  drag_(200, 158, 205, 60, 300); CK(view == W_DISPLAY && light_percent() > 65 && notes.to == 0); tap(320, 322); CK(set.sleep == 5); tap(90, 268); CK(set.sleep == 0); tap(200, 384); CK(set.aod); tap(200, 440); CK(!set.palm);
   inside("display2"), set.aod = false, tap(60, 55); CK(view == W_SETTINGS);
   tap(200, 192), view_is(W_BT, "bt"), tap(200, 388), inside("bt_pair"); CK(st == CONNECTED);
   tap(117, 427), tap(200, 438), inside("bt_forget"), tap(117, 427); CK(view == W_BT);

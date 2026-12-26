@@ -29,7 +29,7 @@ static int armed_what;
 
 struct Sheet { float at, to; };
 static Sheet notes, apps;
-enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL, DRAG_CARD, DRAG_PEEK };
+enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL, DRAG_CARD, DRAG_PEEK, DRAG_SLIDE };
 static int drag = DRAG_NONE;
 static float side, side_to;
 static Sheet *drag_sheet;

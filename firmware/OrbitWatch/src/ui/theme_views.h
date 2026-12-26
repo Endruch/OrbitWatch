@@ -12,11 +12,11 @@ static MenuItem *theme_item(ThemeState &s, const char *id, const char *name) {
   return &m;
 }
 static void theme_settings(ThemeState &s) {
-  s.number("bright", set.bright), s.number("sleep", set.sleep), s.number("haptic", set.haptic);
+  s.number("bright", light_percent()), s.number("sleep", set.sleep), s.number("haptic", set.haptic);
   s.flag("aod", set.aod), s.flag("palm", set.palm), s.flag("h24", set.h24), s.flag("secs", set.secs), s.flag("sync", set.sync);
   s.flag("log", set.calls), s.flag("dial", set.dial), s.flag("bt", set.bt);
   s.flag("connected", st == CONNECTED), s.flag("paired", bonds() > 0), s.text("phone", st == CONNECTED || st == CONNECTING ? peer : "");
-  s.text("bt_word", bt_word()), s.text("log_word", calls_word()), s.text("bright_word", tr(BRIGHT_W[set.bright])), s.text("haptic_word", tr(HAP_W[set.haptic]));
+  s.text("bt_word", bt_word()), s.text("log_word", calls_word()), s.text("bright_word", tr(BRIGHT_W[bright_level()])), s.text("haptic_word", tr(HAP_W[set.haptic]));
 }
 static void theme_calls(ThemeState &s) {
   static const Word NONE[] = {L_no_calls, L_no_call_log, L_no_phone};
@@ -77,17 +77,25 @@ static void theme_data(ThemeState &s, uint8_t f) {
 }
 static const bool theme_fills = (theme_fill = theme_data, true);
 
+static void light_put(int percent) {
+  const uint8_t v = light_of(percent);
+  if (v != set.light) set.light = v, lcd_brightness(v), redraw = true;
+}
+static bool zone_slide(const Zone &z, int x) {
+  if (strcmp(z.arg, "bright")) return false;
+  return light_put(1 + lroundf((x - z.x) * 99.0f / max<int>(1, z.w))), true;
+}
 static void theme_set(const char *arg) {
   struct Level { const char *key; uint8_t *v, most; };
   struct Flag { const char *key; bool *v; };
-  static const Level LEVELS[] = {{"bright", &set.bright, 3}, {"sleep", &set.sleep, 5}, {"haptic", &set.haptic, HAP_LEVELS - 1}};
+  static const Level LEVELS[] = {{"sleep", &set.sleep, 5}, {"haptic", &set.haptic, HAP_LEVELS - 1}};
   static const Flag FLAGS[] = {{"aod", &set.aod}, {"palm", &set.palm}, {"h24", &set.h24}, {"secs", &set.secs}, {"sync", &set.sync}, {"log", &set.calls}, {"dial", &set.dial}};
   if (!strcmp(arg, "bt")) return pressed(), bt_enable(!set.bt), (void)(changed = true);
+  if (!strncmp(arg, "bright=", 7)) return light_put(atoi(arg + 7)), save();
   const char *const eq = strchr(arg, '=');
   for (const Level &l : LEVELS)
     if (eq && strlen(l.key) == (size_t)(eq - arg) && !strncmp(l.key, arg, eq - arg)) {
       *l.v = constrain(atoi(eq + 1), 0, l.most);
-      if (l.v == &set.bright) lcd_brightness(BRIGHT_V[set.bright]);
       return save(), (void)(redraw = true);
     }
   for (const Flag &g : FLAGS)
@@ -99,7 +107,7 @@ static void theme_step(const char *arg) {
   for (int i = 0; eq && i < 5; i++)
     if (strlen(FIELDS[i]) == (size_t)(eq - arg) && !strncmp(FIELDS[i], arg, eq - arg)) return time_step(i, atoi(eq + 1) < 0 ? -1 : 1);
 }
-static void zone_do(Surface f, const Zone &z) {
+static void zone_do(Surface f, const Zone &z, int x = 0) {
   const bool menu = f == SURF_MENU;
   const int i = atoi(z.arg);
   switch (z.act) {
@@ -123,6 +131,7 @@ static void zone_do(Surface f, const Zone &z) {
         if (!strcmp(SURF_NAMES[VIEW_SURF[v]], z.arg)) return sheet_set(apps, 0, true), go((View)v);
       return;
     case Z_SET: return theme_set(z.arg);
+    case Z_SLIDE: return zone_slide(z, x) ? save() : (void)0;
     case Z_STEP: return theme_step(z.arg);
     case Z_PAIR: return set.bt ? (pressed(), bt_pair(), changed = true, face_now()) : (void)0;
     case Z_FORGET: return pressed(), bt_forget(), (void)(changed = true);

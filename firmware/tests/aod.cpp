@@ -62,7 +62,7 @@ int main(int, char **v) {
   tap(330, 425); CK(set.aod && Preferences::kept["aod"] && set.palm); shot("display_on", false);
   swipe(350, 250); CK(view == W_DISPLAY && scroll == 60); shot("display_end");
   tap(330, 440); CK(!set.palm); tap(330, 440); CK(set.palm); tap(330, 365); CK(!set.aod); tap(330, 365); CK(set.aod);
-  tap(60, 220); CK(set.sleep == 0); tap(150, 110); CK(set.bright == 1 && level == 110); tap(250, 110); CK(set.bright == 2 && level == 200 && view == W_DISPLAY);
+  tap(60, 220); CK(set.sleep == 0); tap(150, 110); CK(bright_level() == 1 && level == 110); tap(250, 110); CK(bright_level() == 2 && level == 200 && view == W_DISPLAY);
   { set = {}, settings_load(); CK(set.aod && set.palm); } set.sync = false, set.sleep = 0;
   off_cmds = 0;
 
@@ -79,7 +79,7 @@ int main(int, char **v) {
   go(W_CLOCK), sleep_now(), run(350); CK(screen == FADING && view == HOME); wake(), run(20), sleep_now(), run(100); CK(level > 100); run(500); CK(screen == AMBIENT && level == 24);
   plug(true), run(200); CK(charge_on && screen == AWAKE && level == 200); run(5600); CK(!charge_on && screen == AMBIENT && level == 24); plug(false), run(200); CK(screen == AMBIENT);
   st = CONFIRM, run(100); CK(screen == AWAKE); st = WAITING, run(50);
-  set.bright = 0, lcd_brightness(50), sleep_now(), run(600); CK(level == 24); tap(200, 200); CK(level == 50);
+  set.light = 50, lcd_brightness(50), sleep_now(), run(600); CK(level == 24); tap(200, 200); CK(level == 50);
   set.aod = false, palm(); CK(screen == ASLEEP && off_cmds == 2); tap(200, 200); CK(screen == AWAKE);
   set.aod = true;
 

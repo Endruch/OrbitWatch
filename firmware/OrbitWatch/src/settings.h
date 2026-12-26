@@ -7,7 +7,7 @@ static const Word BRIGHT_W[4] = {L_low, L_mid, L_high, L_max};
 static const uint16_t SLEEP_V[6] = {10, 15, 30, 60, 300, 0};
 
 struct Settings {
-  uint8_t bright = 2;
+  uint8_t light = 200;
   uint8_t sleep = 1;
   bool palm = true;
   bool aod = false;
@@ -21,10 +21,17 @@ struct Settings {
 };
 static Settings set;
 static Preferences prefs;
+static int bright_level() {
+  int i = 3;
+  while (i && set.light < BRIGHT_V[i]) i--;
+  return i;
+}
+static int light_percent() { return 1 + ((set.light - BRIGHT_V[0]) * 99 + 102) / 205; }
+static uint8_t light_of(int percent) { return BRIGHT_V[0] + ((constrain(percent, 1, 100) - 1) * 205 + 49) / 99; }
 
 static void settings_load() {
   prefs.begin("orbit", false);
-  set.bright = min<int>(prefs.getUChar("bright", set.bright), 3);
+  set.light = max<int>(prefs.getUChar("light", BRIGHT_V[min<int>(prefs.getUChar("bright", 2), 3)]), BRIGHT_V[0]);
   set.sleep = min<int>(prefs.getUChar("sleep", set.sleep), 5);
   set.palm = prefs.getBool("palm", set.palm);
   set.aod = prefs.getBool("aod", set.aod);
@@ -36,7 +43,7 @@ static void settings_load() {
   set.sync = prefs.getBool("sync", set.sync);
 }
 static void settings_save() {
-  prefs.putUChar("bright", set.bright), prefs.putUChar("sleep", set.sleep);
+  prefs.putUChar("light", set.light), prefs.putUChar("sleep", set.sleep);
   prefs.putBool("palm", set.palm), prefs.putBool("aod", set.aod), prefs.putBool("bt", set.bt);
   prefs.putBool("h24", set.h24), prefs.putBool("secs", set.secs);
   prefs.putUChar("haptic", set.haptic);

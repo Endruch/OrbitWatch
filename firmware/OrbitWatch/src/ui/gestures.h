@@ -14,7 +14,7 @@ static void on_tap(int x, int y) {
   if (peek_out() && y < peek_h()) return note_open(peek.id);
   if (out(notes)) return tap_notes(x, y);
   if (const Surface f = themed_now(); f != SURF_N) {
-    if (Zone z; zone_at(f, x, y, false, z)) zone_do(f, z);
+    if (Zone z; zone_at(f, x, y, false, z)) zone_do(f, z, x);
     return;
   }
   if (out(apps)) return tap_apps(x, y);
@@ -54,7 +54,13 @@ static void glide_start(const TouchEv &e) {
   glide = way > 1 ? constrain(fabsf(v) * 1000 / way, GLIDE_FADE, 20.0f) : 0;
 }
 static void drag_to(const TouchEv &e) {
+  static Zone slide;
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
+  if ((drag == DRAG_WAIT || drag == DRAG_MAYBE) && !drag_on && abs(dx) > TAP_SLOP && abs(dx) >= abs(dy)) {
+    const Surface f = themed_now();
+    if (f != SURF_N && zone_at(f, drag_0.x, drag_0.y, false, slide) && slide.act == Z_SLIDE) drag = DRAG_SLIDE, drag_on = true;
+  }
+  if (drag == DRAG_SLIDE) return (void)zone_slide(slide, e.x);
   if (drag == DRAG_SIDE) {
     const float at = constrain(side_to + dx, -LCD_W, LCD_W);
     if (at != side) side = at, redraw = true;
@@ -134,7 +140,8 @@ static void on_touch(const TouchEv &e) {
   } else if (e.type == T_UP) {
     if (drag != DRAG_NONE && e.id == drag_0.id) {
       drag_to(e);
-      if (drag == DRAG_SCROLL) {
+      if (drag == DRAG_SLIDE) save();
+      else if (drag == DRAG_SCROLL) {
         const float v = (float)(drag_0.y - e.y) / max(1, (int)(e.ms - drag_0.ms));
         if (scroll_of == SCROLL_NOTES || (scroll_of == SCROLL_VIEW && (view == W_CALLS || view == W_NOTE || view == W_REPLY))) glide_start(e);
         else scroll_goal() = constrain(scroll_at() + v * 200, 0, scroll_end());

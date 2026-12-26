@@ -35,8 +35,9 @@ static void faces_unlock();
 
 enum Surface : uint8_t { SURF_MENU, SURF_FACES, SURF_SETTINGS, SURF_DISPLAY, SURF_BT, SURF_CLOCK, SURF_TIME, SURF_DATE, SURF_HAPTICS, SURF_CALLSET, SURF_SYSTEM, SURF_CALLS, SURF_CALL, SURF_OPENED, SURF_PAIRING, SURF_N };
 static const char *const SURF_NAMES[SURF_N] = {"menu", "faces", "settings", "display", "bluetooth", "clock", "time", "date", "haptics", "callset", "system", "calls", "call", "opened", "pairing"};
-enum ZoneAct : uint8_t { Z_OWN, Z_OPEN, Z_REMOVE, Z_SCROLL, Z_BACK, Z_GO, Z_SET, Z_STEP, Z_PAIR, Z_FORGET, Z_RESTART, Z_CALL, Z_DIAL, Z_RESUME, Z_SHUT, Z_ANSWER, ZONE_ACTS };
-static const char *const ZONE_NAMES[ZONE_ACTS] = {nullptr, "open", "remove", "scroll", "back", "go", "set", "step", "pair", "forget", "restart", "call", "dial", "resume", "shut", "answer"};
+enum ZoneAct : uint8_t { Z_OWN, Z_OPEN, Z_REMOVE, Z_SCROLL, Z_BACK, Z_GO, Z_SET, Z_STEP, Z_PAIR, Z_FORGET, Z_RESTART, Z_CALL, Z_DIAL, Z_RESUME, Z_SHUT, Z_ANSWER, Z_SLIDE, ZONE_ACTS };
+static const char *const ZONE_NAMES[ZONE_ACTS] = {nullptr, "open", "remove", "scroll", "back", "go", "set", "step", "pair", "forget", "restart", "call", "dial", "resume", "shut", "answer", "slide"};
+#define SLIDE_EDGE 24
 #define ZONES_MAX 32
 #define ZONE_NAME 15
 struct Zone { uint8_t act; bool hold; int16_t x, y, w, h; float to; char name[ZONE_NAME + 1], arg[ID_MAX + 1]; };
