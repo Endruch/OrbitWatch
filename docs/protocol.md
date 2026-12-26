@@ -1,6 +1,6 @@
-# The protocol of faces and apps
+# The protocol of faces, apps and themes
 
-How the phone (or a Mac: `tools/orbit.py`) installs, removes and selects faces and apps. It is the same over any channel. The code on
+How the phone (or a Mac: `tools/orbit.py`) installs, removes and selects faces, apps and themes. It is the same over any channel. The code on
 the watch is in `firmware/OrbitWatch/src`: `faces/store.h` (commands), `link/link.h` (channels), `faces/pack.h` (the package). All numbers
 are little-endian.
 
@@ -31,9 +31,9 @@ carried out again, the watch sends the previous answer. The first seq is random.
 
 | op | Command | Data | Answer |
 |---|---|---|---|
-| 1 | HELLO | | protocol u8 (1), engine u8, flags u8, frame u16, window u8, total u32, free u32, package limit u32, faces u8, limit u8, firmware (string), apps u8, limit u8 (without the last two the firmware knows no apps) |
-| 2 | LIST | index u8 from 0 | how many in all u8, revision u8, flags u8 (1: shown, 2: does not work, 4: app), version u32, size u32, id, name, error (strings). Past the last one: status 11 |
-| 3 | BEGIN | type u8 (0: face, 1: app), size u32, SHA-256 (32), id (string) | the byte to send from u32 |
+| 1 | HELLO | | protocol u8 (1), engine u8, flags u8, frame u16, window u8, total u32, free u32, package limit u32, faces u8, limit u8, firmware (string), apps u8, limit u8 (without these two the firmware knows no apps), themes u8, limit u8 (without these two: no themes) |
+| 2 | LIST | index u8 from 0 | how many in all u8, revision u8, flags u8 (1: shown, 2: does not work, 4: app, 8: theme), version u32, size u32, id, name, error (strings). Past the last one: status 11 |
+| 3 | BEGIN | type u8 (0: face, 1: app, 2: theme), size u32, SHA-256 (32), id (string) | the byte to send from u32 |
 | 4 | DATA | offset u32, bytes | the byte the watch waits for u32 (with status 7 too) |
 | 5 | FINISH | | u32 0. With status 8: how much was taken u32 |
 | 6 | ABORT | | |
@@ -46,9 +46,9 @@ three times in a row and does not start the face by itself.
 
 Statuses: 0 fine; 1 bad request; 2 no such command; 3 the storage is not ready; 4 no space; 5 too big; 6 nothing is being
 received; 7 wrong offset; 8 not everything arrived; 9 wrong checksum; 10 bad package (the text says what); 11 no such item; 12 flash
-error; 13 the limit of faces or apps is reached.
+error; 13 the limit of faces, apps or themes is reached.
 
-In LIST faces come first, then apps. The ids are shared: a face and an app with the same id cannot be installed together.
+In LIST faces come first, then apps, then themes. The ids are shared: a face, an app and a theme with the same id cannot be installed together.
 
 If the revision in LIST changes in the middle of reading, read the list again.
 
@@ -166,18 +166,12 @@ To try it without a phone: `orbit.py style digital my.json`, where the JSON is
 
 ## Themes
 
-The colours of the watch's own screens: the settings, the sheets, the apps' grid, the call log. Faces and apps keep their own. The code:
-`link/theme.h`. Status 2 to op 0x50 means the firmware knows no themes.
+The colours of the watch's own screens: the settings, the sheets, the apps' grid, the call log. Faces and apps keep their own. A theme is a
+package like a face: BEGIN with type 2, LIST, USE and REMOVE by its id. FINISH and USE put it on at once, in one frame; one theme is worn at
+a time (flag 1 in LIST). Removing the worn one, or having none, gives the watch's own colours. It is kept over a restart. Without the last
+two bytes in HELLO the firmware knows no themes. The code: `faces/pack.h` (`theme_read`), `link/theme.h`.
 
-| op | Command | From | Data | Answer |
-|---|---|---|---|---|
-| 0x50 | THEME | phone | | version u8 (1), id (string, empty: the watch's own colours), how many colours u8 (8), colours |
-| 0x51 | THEME_SET | phone | id (string), how many colours u8 (8), colours | |
-
-- A colour is 3 bytes: red, green, blue. The order: background, panel, sheet, switched off, text, dim text, accent, accented panel.
-- THEME_SET with an empty id and 0 colours brings back the watch's own. Another number of colours or a wrong id: status 1, nothing changes.
-- The id is as a package's. The watch only keeps it and gives it back, so that the phone knows its theme again.
-- All the colours change in one frame. They are kept over a restart. Green and red (done, danger) are not in a theme.
+To try it without a phone: `orbit.py install themes/theme-tide`.
 
 ## Language
 
@@ -206,11 +200,19 @@ To try it without a phone: `orbit.py lang android/app/src/main/res/raw/watch.txt
 `OWP1`, the number of files u16 (1..32), for each: name (string, up to 31, `a-z 0-9 - _ .`), size u32. Then the files themselves in the
 same order; each starts at a multiple of 4 from the start of the package (zeros in between), nothing after the last one. Up to 768 KB.
 
-The first file is `manifest.json` (up to 1 KB, within the first 4 KB together with the table), then `main.lua` and the pictures.
+The first file is `manifest.json` (up to 1 KB, within the first 4 KB together with the table), then `main.lua` and the pictures; a theme has `theme.json` instead.
 
     {"id": "dial", "name": "Dial", "version": 1, "type": "face", "engine": 1}
 
-`type`: `face` or `app` (how to write apps: `docs/apps.md`). id: `a-z`, then `a-z 0-9 - _`, up to 24. The name: ASCII, up to 20. version, engine: integers. Unknown fields are skipped.
+`type`: `face`, `app` (how to write apps: `docs/apps.md`) or `theme`. id: `a-z`, then `a-z 0-9 - _`, up to 24. The name: ASCII, up to 20. version, engine: integers. Unknown fields are skipped.
+
+`theme.json` holds the colours, each `"#rrggbb"`; the first eight are required, unknown fields are skipped:
+
+    {"background": "#000000", "panel": "#14211F", "sheet": "#0B1312", "off": "#2E403D", "text": "#FFFFFF", "dim": "#86A09B",
+     "accent": "#3CC8B4", "tint": "#164840", "second": "#FFB86B"}
+
+`off`: what is switched off; `tint`: an accented panel; `second`: the phone app's other accent, the watch does not use it. Green and red (done,
+danger) are not in a theme. The app's own themes are in `themes/`.
 
 A picture: `OWI1`, width u16, height u16 (up to 512), kind u8, three zeros; RGB565 pixels, **high byte first**; with kind 1 also one
 byte of opacity per pixel. `orbit.py` makes them from .png by itself.
