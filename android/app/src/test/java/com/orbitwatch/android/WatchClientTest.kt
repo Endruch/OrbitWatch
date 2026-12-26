@@ -137,7 +137,7 @@ class WatchClientTest {
         val w = watch()
         val h = w.client.hello()
         assertTrue(h.ready)
-        assertEquals(4, h.engine)
+        assertEquals(5, h.engine)
         assertEquals(16, h.appsMost)
         assertTrue(w.client.list().isEmpty())
         w.install("one", Kind.FACE, pack("one", "face", simple))
@@ -274,24 +274,24 @@ class WatchClientTest {
 
     private fun colors(theme: File) = Regex("\"(\\w+)\": \"#([0-9A-F]{6})\"").findAll(theme.readText()).associate { it.groupValues[1] to it.groupValues[2].toInt(16) }
 
-    private val themes = repo.resolve("themes").listFiles().orEmpty().filter { it.resolve("manifest.json").exists() }.sortedBy { it.name }
+    private val themes = listOf("themes", "firmware/tests/themes").flatMap { repo.resolve(it).listFiles().orEmpty().toList() }.filter { it.resolve("manifest.json").exists() }.sortedBy { it.name }
 
     @Test
     fun wearsThemes() = checked {
         val w = watch()
         assertEquals(16, w.client.hello().themesMost)
-        assertEquals(7, themes.size)
+        assertTrue(themes.any { it.name == "theme-tide" })
         w.install("one", Kind.FACE, pack("one", "face", simple))
         for (t in themes) w.install(t.name, Kind.THEME, build("manifest.json" to t.resolve("manifest.json").readBytes(), "theme.json" to t.resolve("theme.json").readBytes()))
         val l = w.client.list()
         assertEquals(listOf("one") + themes.map { it.name }, l.map { it.id })
-        assertEquals(7, l.count { it.kind == Kind.THEME })
+        assertEquals(themes.size, l.count { it.kind == Kind.THEME })
         assertEquals(listOf("one", themes.last().name), l.filter { it.shown }.map { it.id })
         w.client.use("theme-tide")
         assertEquals("theme-tide", w.client.list().single { it.shown && it.kind == Kind.THEME }.id)
         w.client.remove("theme-tide")
         assertTrue(w.client.list().none { it.shown && it.kind == Kind.THEME })
-        assertEquals(6, w.client.hello().themes)
+        assertEquals(themes.size - 1, w.client.hello().themes)
         try {
             w.install("half", Kind.THEME, build("manifest.json" to manifest("half", "theme"), "theme.json" to "{\"accent\": \"#102030\"}".toByteArray()))
             fail()

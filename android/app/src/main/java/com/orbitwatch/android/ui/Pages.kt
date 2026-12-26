@@ -93,7 +93,7 @@ fun TransferPage(t: Transfer, s: WatchState) {
                 Progress(part, Modifier.fillMaxWidth().aspectRatio(1f))
                 when (t.pack.kind) {
                     Kind.APP -> AppIcon(t.pack, t.pack.name, faceInput(s), 112.dp)
-                    Kind.THEME -> ThemePicture(t.pack, t.pack.name, s, 150.dp)
+                    Kind.THEME -> ThemeCover(t.pack, t.pack.name, s, 150.dp)
                     Kind.FACE -> Face(t.pack, t.pack.name, 150.dp, faceInput(s))
                 }
             }
