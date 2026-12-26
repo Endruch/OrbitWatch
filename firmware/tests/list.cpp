@@ -76,12 +76,18 @@ static bool put(const Bytes &b) {
   return !o[2];
 }
 static void view_is(View v, const char *n) { CK(view == v && themed_now() == VIEW_SURF[v] && surf_of(VIEW_SURF[v])); inside(n); }
+static bool turns() {
+  static uint16_t was[LCD_W * LCD_H];
+  run(100), memcpy(was, scr, sizeof scr), run(300);
+  return memcmp(was, scr, sizeof scr);
+}
 static void all(const char *words) {
   Bytes b = load(words);
   if (b.empty()) return;
   lang_now->size = b.size(), memcpy(lang_now->text, b.data(), b.size()); CK(lang_parse(*lang_now) == L_N); theme_fresh = true;
+  int turning = 0;
   st = CONNECTED, bat_pct = 87, set = Settings(), set.secs = true;
-  go(W_SETTINGS), run(100), view_is(W_SETTINGS, "settings");
+  go(W_SETTINGS), run(100), view_is(W_SETTINGS, "settings"); CK(!turns());
   tap(200, 131), view_is(W_DISPLAY, "display");
   tap(205, 158); CK(light_percent() > 48 && light_percent() < 53 && lcd_level == set.light);
   drag_(205, 158, 400, 165, 300); CK(light_percent() == 100 && set.light == 255 && lcd_level == 255 && view == W_DISPLAY && side == 0);
@@ -89,9 +95,9 @@ static void all(const char *words) {
   drag_(100, 158, 270, 158, 300); inside("display3"); CK(light_percent() > 65 && light_percent() < 73);
   drag_(200, 158, 205, 60, 300); CK(view == W_DISPLAY && light_percent() > 65 && notes.to == 0); tap(320, 322); CK(set.sleep == 5); tap(90, 268); CK(set.sleep == 0); tap(200, 384); CK(set.aod); tap(200, 440); CK(!set.palm);
   inside("display2"), set.aod = false, tap(60, 55); CK(view == W_SETTINGS);
-  tap(200, 192), view_is(W_BT, "bt"), tap(200, 388), inside("bt_pair"); CK(st == CONNECTED);
+  tap(200, 192), view_is(W_BT, "bt"), tap(200, 388), inside("bt_pair"); CK(turns()); CK(st == CONNECTED);
   tap(117, 427), tap(200, 438), inside("bt_forget"), tap(117, 427); CK(view == W_BT);
-  tap(200, 130); CK(!set.bt); st = BT_OFF, inside("bt_off"), tap(200, 130); CK(set.bt); st = UNPAIRED, bonds_n = 0, inside("bt_none"), bonds_n = 1, st = CONNECTED;
+  tap(200, 130); CK(!set.bt); st = BT_OFF, inside("bt_off"), tap(200, 130); CK(set.bt); st = UNPAIRED, bonds_n = 0, inside("bt_none"), turning += turns(), bonds_n = 1, st = CONNECTED;
   tap(60, 55), tap(200, 253), view_is(W_CLOCK, "clock"), tap(200, 130); CK(!set.sync); inside("clock_hand");
   tap(200, 334), view_is(W_TIME, "time"); { const int h = clock_now().tm_hour; tap(351, 255); CK(clock_now().tm_hour == (h + 1) % 24); tap(207, 255); CK(clock_now().tm_hour == h); }
   tap(60, 55); CK(view == W_CLOCK); tap(200, 398), view_is(W_DATE, "date"); { const int y = clock_now().tm_year; tap(351, 394); CK(clock_now().tm_year == y + 1); tap(207, 394); CK(clock_now().tm_year == y); }
@@ -106,13 +112,14 @@ static void all(const char *words) {
   drag_(200, 400, 200, 200, 300, 200); CK(scroll > 100); shot("calls_mid"), drag_(200, 450, 200, 20, 200), drag_(200, 450, 200, 20, 200), inside("calls_end"); CK(scroll == calls_end_y());
   scroll = scroll_to = 0, run(100), tap(200, 140), view_is(W_CALL, "call"), tap(293, 427); CK(dial.state == DIAL_WAIT); inside("call_wait");
   dial.state = DIAL_FAILED, dial.why = DIAL_SILENT, redraw = true, run(50), inside("call_failed"), tap(117, 427); CK(view == W_CALLS); dial_clear();
-  log_(rev++, 0), view_is(W_CALLS, "calls_none"), face_now(), run(100);
+  log_(rev++, 0), view_is(W_CALLS, "calls_none"), turning += turns(), face_now(), run(100);
   go(W_OPEN), run(100), view_is(W_OPEN, "opened"); CK(open_n >= 1); tap(200, 152); CK(view != W_OPEN); face_now(), go(W_OPEN), run(100);
   while (open_n) { const int was = open_n; tap(342, 152); CK(open_n == was - 1); if (open_n == was) break; }
-  inside("opened_none"), face_now(), run(100);
-  st = PAIRING, pair_until = millis() + 80000, redraw = true, run(100); CK(themed_now() == SURF_PAIRING); inside("pairing");
+  inside("opened_none"), turning += turns(), face_now(), run(100);
+  st = PAIRING, pair_until = millis() + 80000, redraw = true, run(100); CK(themed_now() == SURF_PAIRING); inside("pairing"), turning += turns();
   st = CONFIRM, answer = -1, redraw = true, run(100), inside("confirm"), tap(293, 427); CK(answer == 1); answer = -1, tap(117, 427); CK(answer == 0);
-  st = FAILED, redraw = true, run(100), inside("failed"), st = CONNECTED, run(100); CK(view == HOME && themed_now() == SURF_N);
+  st = FAILED, redraw = true, run(100), inside("failed"), turning += turns(), st = CONNECTED, run(100); CK(view == HOME && themed_now() == SURF_N);
+  CK(turning == 5);
   printf("list %s: work %lu\n", tongue, (unsigned long)surf_front[1]->list.cost);
 }
 

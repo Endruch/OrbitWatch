@@ -196,6 +196,11 @@ local function comet(x, y, r, degrees, c, size)
   end
 end
 
+local function around(v, x, y, r, c, size)
+  comet(x, y, r, (47 + v.up % 6000 * 0.06) % 360, c, size)
+  wake(40)
+end
+
 local function rune(x, y, k, c, hw)
   line(x, y - 42 * k, x, y + 42 * k, hw, c)
   line(x, y - 42 * k, x + 25 * k, y - 21 * k, hw, c)
@@ -284,21 +289,22 @@ local function button(y, s, c, what, arg)
   zone(what, 40, math.floor(y) - 28, 330, 56, arg)
 end
 
-local function crossed(y, r)
+local function crossed(v, y, r)
   orbit(205, y, r, 36, 0x5C4A38)
+  around(v, 205, y, r, ORANGE, r / 10)
   line(185, y - 20, 225, y + 20, 1.5, ORANGE)
   line(225, y - 20, 185, y + 20, 1.5, ORANGE)
 end
 
-local function ask(app)
-  crossed(172, 62)
+local function ask(v, app)
+  crossed(v, 172, 62)
   put("title", app.name, 205, 285, INK, "center", 300)
   two(word("cancel"), word("remove"), "remove", app.id)
 end
 
-local function nothing(s, y)
+local function nothing(v, s, y)
   orbit(205, 230, 90, 48, 0x4A5162)
-  comet(205, 230, 90, 47, BLUE, 9)
+  around(v, 205, 230, 90, BLUE, 9)
   if y then put("body", s, 205, y, DIM, "center", 320) else put("body", s, 205, 230, INK, "center", 160) end
 end
 
@@ -310,7 +316,7 @@ local function wheel(v, at, sizes, picture, mark)
   local n = #v.items
   if asked then
     for _, item in ipairs(v.items) do
-      if item.id == asked then return ask(item) end
+      if item.id == asked then return ask(v, item) end
     end
     asked = nil
   end
@@ -470,8 +476,8 @@ function bluetooth(w, v)
   fresh(v)
   header(word("bluetooth"))
   if asked and v.paired then
-    arc(205, 169, 60, 1.6, 100, 285, ORANGE)
-    dot(264, 158, 6, ORANGE)
+    orbit(205, 169, 62, 36, 0x5C4A38)
+    around(v, 205, 169, 62, ORANGE, 6)
     rune(205, 169, 1, BLUE, 4)
     put("body", word(asked == "pair" and "pair_new_phone" or "forget_phone"), 205, 285, INK, "center", 330, 1.1)
     return two(word("cancel"), word("yes"), asked)
@@ -493,6 +499,7 @@ function bluetooth(w, v)
     button(438, word("forget_phone"), ORANGE, "ask", "forget")
   else
     orbit(205, 256, 69, 38, 0x4A5162)
+    around(v, 205, 256, 69, BLUE, 7)
     rune(205, 256, 0.86, BLUE, 3.6)
     put("body", word("no_phone_paired"), 205, 361, DIM, "center", 330, SMALL)
     button(428, word("pair_phone"), ACTION, "pair")
@@ -519,7 +526,7 @@ function calls(w, v)
   if n == 0 then
     header(word("calls"))
     orbit(205, 230, 90, 48, 0x4A5162)
-    comet(205, 230, 90, 47, BLUE, 9)
+    around(v, 205, 230, 90, BLUE, 9)
     handset(205, 230, 1, INK)
     return put("body", v.none, 205, 381, DIM, "center", 330)
   end
@@ -562,7 +569,7 @@ end
 
 function opened(w, v)
   header(word("open_apps"))
-  if #v.items == 0 then return nothing(word("no_open_apps")) end
+  if #v.items == 0 then return nothing(v, word("no_open_apps")) end
   for i, app in ipairs(v.items) do
     local y = 66 + i * 86
     if i > 1 then rule(y - 43) end
@@ -586,11 +593,11 @@ function pairing(w, v)
     return two(word("no"), word("yes"), "answer", "yes", "answer")
   end
   put("title", word(v.state == "failed" and "not_paired" or "pairing"), 205, 57, INK, "center", 260)
-  if v.state == "failed" then return crossed(230, 88) end
+  if v.state == "failed" then return crossed(v, 230, 88) end
   orbit(205, 220, 108, 60, 0x4A5162)
   local part = math.min(1, v.left / 120) * 360
   if part > 1 then arc(205, 220, 108, 1.8, 0, part, BLUE) end
-  comet(205, 220, 108, part, ORANGE, 8)
+  around(v, 205, 220, 108, ORANGE, 8)
   text("title", string.format("%d:%02d", v.left // 60, v.left % 60), 205, 220, INK, "center", 1.4)
   button(432, word("cancel"), ACTION, "answer", "no")
 end

@@ -507,7 +507,7 @@ static int rt_surf(lua_State *L) {
   if (lua_getglobal(L, SURF_NAMES[s.surf]) != LUA_TFUNCTION) return 0;
   push_w(L, s.w);
   lua_newtable(L);
-  lua_pushnumber(L, s.at), lua_setfield(L, -2, "at"), lua_pushboolean(L, s.fresh), lua_setfield(L, -2, "fresh");
+  lua_pushnumber(L, s.at), lua_setfield(L, -2, "at"), lua_pushboolean(L, s.fresh), lua_setfield(L, -2, "fresh"), lua_pushinteger(L, millis() & 0x7FFFFFFF), lua_setfield(L, -2, "up");
   for (int i = 0; i < s.data_n;) {
     const char kind = s.data[i], *key = s.data + i + 1, *v = key + strlen(key) + 1;
     if (kind == 's') lua_pushstring(L, v);

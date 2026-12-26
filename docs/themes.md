@@ -15,7 +15,7 @@ The package is `docs/protocol.md`'s, with `"type": "theme", "engine": 4`:
 | `face.owp` | the theme's face: installed and shown when the theme is installed. `"face": "orbit"` in `manifest.json` makes `orbit.py` put it in from `faces/orbit` |
 
 `main.lua` defines a function `name(w, v)` for each screen it draws; a screen without one stays the firmware's own. `w` is as in faces. `v` always has
-`at` (how far it is scrolled), `fresh` (true for the first drawing after opening) and `items`, and also:
+`at` (how far it is scrolled), `up` (milliseconds, for motion with `wake`), `fresh` (true for the first drawing after opening) and `items`, and also:
 
 | Screen | `v` |
 |---|---|
