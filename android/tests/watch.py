@@ -4,8 +4,10 @@ firmware/tests/run.sh) behind a virtual Bluetooth device with the services and t
 
   python -m venv venv && venv/bin/pip install bumble grpcio protobuf
   venv/bin/python android/tests/watch.py [folder for the packages]
+  LIVE=1 runs the whole firmware with its screen (firmware/tests/out/live) instead.
 
-Lines on the standard input: 0-9 dials that call of the log, t asks for the time, b 55 the battery, x drops the link."""
+Lines on the standard input: 0-9 dials that call of the log, t asks for the time, b 55 the battery, x drops the link.
+With LIVE: tap x y, drag x0 y0 x1 y1 ms, shot file.ppm."""
 import asyncio, base64, os, sys, tempfile
 
 from bumble.att import Attribute
@@ -41,7 +43,7 @@ class Confirm(PairingDelegate):
 
 async def main():
     store = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()
-    firmware = await asyncio.create_subprocess_exec(ROOT + "/firmware/tests/out/watch", store, "0", "0",
+    firmware = await asyncio.create_subprocess_exec(ROOT + "/firmware/tests/out/" + ("live" if os.environ.get("LIVE") else "watch"), store, "0", "0",
                                                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
 
     def asked(_, frame):
@@ -91,7 +93,9 @@ async def main():
             await asyncio.get_running_loop().connect_read_pipe(lambda: asyncio.StreamReaderProtocol(keys), sys.stdin)
             async for line in keys:
                 line = line.decode().strip()
-                if line.isdigit() or line == "?":
+                if line.split(" ")[0] in ("tap", "drag", "shot"):
+                    firmware.stdin.write(line.encode() + b"\n")
+                elif line.isdigit() or line == "?":
                     firmware.stdin.write(line.encode())
                 elif line == "t":
                     await device.notify_subscribers(answer, bytes([0x31, 0]))

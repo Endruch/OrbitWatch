@@ -195,6 +195,40 @@ A new language: `android/app/src/main/res/raw-<language>/watch.txt` from `raw/wa
 
 To try it without a phone: `orbit.py lang android/app/src/main/res/raw/watch.txt --usb`.
 
+## Notifications
+
+The phone's list, shown in the shade. The code: `link/notes.h`, `gfx/rich.h`, `ui/notes.h`; in the app `protocol/Notes.kt`, `phone/Notes.kt`.
+Status 2 to op 0x70 means the firmware has no notifications. None of these ops waits for an installation to end.
+
+| op | Command | From | Data | Answer |
+|---|---|---|---|---|
+| 0x70 | NOTES_INFO | phone | none | version u8 (1), flags u8, notes at most u8 (30), bytes of a note u16 (4096), of a picture u16 (6144), height of a text picture u8 (30), side of an icon u8 (44), notes held u8 |
+| 0x71 | NOTES_LIST | phone | number u8, for each, newest first: id u32, revision u32 | which of them to send, a bit for each u32 |
+| 0x72 | NOTES_PICS | phone | number u8 (up to 60), ids u32 | which of them to send, 8 bytes, the lowest bit first |
+| 0x73 | ITEM_BEGIN | phone | kind u8 (0 note, 1 picture, 2 ready replies), id u32, CRC-32 u32, size u16 | the byte to send from u16; the size: the watch has it |
+| 0x74 | ITEM_PUT | phone | offset u16, bytes | the byte the watch waits for u16 (with status 7 too) |
+| 0x75 | ITEM_END | phone | kind u8, id u32, CRC-32 u32, alert u8 | with status 8: how much was taken u16 |
+| 0x78 | NOTE_DO | watch | request u32, id u32, revision u32, what u8 (0 clear, 1 press, 2 reply), button u8, reply u8, CRC-32 of the ready replies u32 | none |
+| 0x79 | NOTE_DONE | phone | request u32, result u8 (0 done, 1 the note is gone or changed, 2 failed) | status 11: no such request |
+
+A note's id is any number but 0 that stays the same while the notification lives; its revision is the CRC-32 of its bytes. NOTES_LIST is the
+whole list: a note that is not in it goes from the watch. A note can be sent only after a list with it (status 11 otherwise). With `alert` the
+watch vibrates and shows the note over the screen. Send the list after each connection and each time it changes. The watch keeps
+notes and pictures in RAM only, up to 512 pictures or 1 MB.
+
+NOTE_DO has seq 0 and may come again with the same request: do it once and answer the same. Clears made without the link come after the next
+NOTES_LIST; buttons and replies are never kept for later.
+
+The bytes of a note: flags u8 (bit 0: can be cleared, bit 1: silent), time u32 (seconds since 1970 in local time), color u24, icon u32 (a
+picture's id, 0: none), the table of pictures, app (string), title (string), the line for the card (string), text (length u16, bytes), the
+number of buttons u8 (up to 6), for each: takes a reply u8, label (string). The ready replies: the table of pictures, number u8 (up to 12),
+strings.
+
+The fonts have Latin-1 and Cyrillic; everything else inside a text is a picture. The table: number u8 (up to 64), for each: id u32, width u8. The
+character U+E000 + n in a text stands for the picture n of the table. A picture: width u8, height u8, color u8, 0, then the pixels. Color 1: RGB565,
+the high byte first, for all pixels, then 4 bits of opacity for each, the high half first. Color 0: only the opacity, drawn in the text's color,
+the baseline 24 rows from the top.
+
 ## The package (.owp)
 
 `OWP1`, the number of files u16 (1..32), for each: name (string, up to 31, `a-z 0-9 - _ .`), size u32. Then the files themselves in the
