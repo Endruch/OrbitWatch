@@ -1,6 +1,7 @@
 #pragma once
 #include "face_picker.h"
 #include "home.h"
+#include "notes.h"
 #include "shell.h"
 #include "themed.h"
 #include "windows.h"
@@ -30,9 +31,47 @@ static void theme_calls(ThemeState &s) {
     m->kind = c.kind, m->count = r.n, m->now = set.dial && *c.num, call_when(m->more, sizeof m->more, c.at);
   }
 }
+static void theme_note(ThemeState &s, const Note &k) {
+  char id[12];
+  snprintf(id, sizeof id, "%lu", (unsigned long)k.id);
+  MenuItem *const m = theme_item(s, id, k.app);
+  if (!m) return;
+  call_when(m->more, sizeof m->more, k.at);
+  m->removable = k.flags & NOTE_CLEARABLE, m->now = k.flags & NOTE_QUIET, m->count = k.acts_n, m->color = k.color, m->rev = k.rev;
+}
 static void theme_data(ThemeState &s, uint8_t f) {
   faces_lock();
+  if (f >= SURF_NOTES) f_now = clock_now();
   switch (f) {
+    case SURF_NOTES:
+      for (int i = 0; i < notes_n; i++)
+        if (note_shown(notes_v[i])) theme_note(s, *notes_v[i].note);
+      s.flag("clearable", notes_clearable());
+      break;
+    case SURF_PEEK:
+      if (const Note *k = note_of(peek.id)) theme_note(s, *k);
+      break;
+    case SURF_CHARGE: break;
+    case SURF_NOTE:
+    case SURF_REPLY: {
+      const Note *const k = note_of(note_id);
+      char v[32];
+      snprintf(v, sizeof v, "%lu", (unsigned long)note_id), s.text("id", v);
+      if (!k) break;
+      call_when(v, sizeof v, k->at);
+      s.text("app", k->app), s.text("when", v), s.flag("clearable", k->flags & NOTE_CLEARABLE), s.number("color", k->color), s.number("rev", k->rev);
+      if (f == SURF_REPLY) {
+        s.text("action", note_act < k->acts_n ? k->acts[note_act].label : ""), s.number("phrases", phrases ? phrases->n : 0), s.number("prev", phrases ? phrases->crc : 0);
+        break;
+      }
+      for (int i = 0; i < k->acts_n; i++) {
+        MenuItem *const m = theme_item(s, "", k->acts[i].label);
+        const DialState at = note_asked.id == note_id && note_asked.index == i ? note_asked.state : DIAL_IDLE;
+        m->now = k->acts[i].reply, snprintf(m->more, sizeof m->more, "%s", at == DIAL_WAIT ? "wait" : at == DIAL_TAKEN ? "taken" : at == DIAL_FAILED ? "failed" : "");
+      }
+      s.text("why", note_asked.id == note_id && note_asked.state == DIAL_FAILED ? note_why() : "");
+      break;
+    }
     case SURF_MENU:
       for (const App &a : APPS) theme_item(s, "settings", tr(a.name));
       for (int i = 0; i < progs_n; i++) theme_item(s, progs[i].id, progs[i].name)->removable = true;
@@ -102,7 +141,8 @@ static void theme_set(const char *arg) {
       return save(), (void)(redraw = true);
     }
   for (const Flag &g : FLAGS)
-    if (!strcmp(g.key, arg)) return *g.v = !*g.v, save(), (void)(redraw = true);
+    if (eq && strlen(g.key) == (size_t)(eq - arg) && !strncmp(g.key, arg, eq - arg)) return *g.v = atoi(eq + 1), save(), (void)(redraw = true);
+    else if (!strcmp(g.key, arg)) return *g.v = !*g.v, save(), (void)(redraw = true);
 }
 static void theme_step(const char *arg) {
   static const char *const FIELDS[] = {"hour", "min", "day", "mon", "year"};
@@ -116,9 +156,13 @@ static void zone_do(Surface f, const Zone &z, int x = 0) {
   switch (z.act) {
     case Z_BACK:
       if (menu) return sheet_set(apps, 0);
+      if (f == SURF_NOTES) return sheet_set(notes, 0);
+      if (f == SURF_PEEK) return peek_off();
+      if (view == W_NOTE) return note_back();
+      if (view == W_REPLY) return go(W_NOTE);
       if (view == W_SETTINGS) sheet_set(apps, LCD_H, true);
       return go(view == W_SETTINGS || view == W_FACES || view == W_CALLS || view == W_OPEN ? HOME : view == W_CALL ? W_CALLS : view == W_TIME || view == W_DATE ? W_CLOCK : W_SETTINGS);
-    case Z_SCROLL: return pressed(), (void)((menu ? grid_to : scroll_to) = constrain(z.to, 0, themed_end(f))), (void)(redraw = true);
+    case Z_SCROLL: return pressed(), (void)((menu ? grid_to : f == SURF_NOTES ? nlist_to : scroll_to) = constrain(z.to, 0, themed_end(f))), (void)(redraw = true);
     case Z_REMOVE: return pressed(), (void)face_ask(OP_REMOVE, z.arg);
     case Z_OPEN: {
       if (!menu) return face_use(z.arg);
@@ -158,46 +202,119 @@ static void zone_do(Surface f, const Zone &z, int x = 0) {
       if (st == PAIRING) pressed(), bt_cancel_pair(), changed = true;
       else if (st == CONFIRM) pressed(), answer = !strcmp(z.arg, "yes") ? 1 : 0;
       return;
+    case Z_NOTE: return note_open(strtoul(z.arg, nullptr, 10));
+    case Z_CLEAR: {
+      const uint32_t id = !strcmp(z.arg, "all") ? 0 : *z.arg ? strtoul(z.arg, nullptr, 10) : note_id;
+      pressed(), id ? note_clear(id) : notes_clear(), redraw = true;
+      if (id && peek.id == id) peek_off();
+      return;
+    }
+    case Z_PRESS: return view == W_NOTE ? note_press(i - 1) : (void)0;
+    case Z_SAY: return view == W_REPLY ? note_say(i - 1) : (void)0;
+    case Z_CLOSE: return f == SURF_PEEK ? peek_off() : f == SURF_NOTES ? sheet_set(notes, 0) : menu ? sheet_set(apps, 0) : go(HOME);
+    case Z_BUZZ: return haptics_touch(*z.arg ? constrain(i, 0, 100) : set.touch);
     default: return pressed(), theme_act(z.name, z.arg);
   }
 }
 
-static uint32_t theme_since;
-static Surface theme_shown = SURF_N;
-static Surface theme_here() {
-  const Surface f = out(apps) ? SURF_MENU : surf_view();
+static struct Seen { Surface f; bool first, starting; uint32_t since; } theme_seen[SLOTS] = {{SURF_N}, {SURF_N}, {SURF_N}, {SURF_N}};
+static Surface slot_now(int k) {
+  Surface f = SURF_N;
+  if (k == 3) f = charge_on ? SURF_CHARGE : peek_out() ? SURF_PEEK : SURF_N;
+  else if (charge_on) f = theme_seen[k].f;
+  else if (k == 2) f = out(notes) ? SURF_NOTES : SURF_N;
+  else if (k == 0) f = out(apps) ? SURF_MENU : SURF_N;
+  else f = surf_view();
   return themed(f) ? f : SURF_N;
 }
+static bool slot_covered(int k) {
+  if (k == 3) return false;
+  const bool by_notes = open_all(notes) && !theme_motion[M_NOTES].clear, by_apps = open_all(apps) && !theme_motion[M_APPS].clear;
+  return charge_on || (k < 2 && by_notes) || (k == 1 && (by_apps || by_notes));
+}
+static Surface theme_here() {
+  for (int k : {3, 2, 0, 1})
+    if (const Surface f = slot_now(k); f != SURF_N && !slot_covered(k)) return f;
+  return SURF_N;
+}
 static bool theme_waits() {
-  const Surface f = theme_here();
-  if (f == SURF_N || f != theme_shown || millis() - theme_since > THEME_WAIT_MS) return false;
+  for (int k = 0; k < SLOTS; k++) {
+    const Surface f = slot_now(k);
+    if (f == SURF_N || slot_covered(k) || (f == theme_seen[k].f && millis() - theme_seen[k].since > THEME_WAIT_MS)) continue;
+    faces_lock();
+    const bool ready = f == theme_seen[k].f && surf_of(f);
+    faces_unlock();
+    if (!ready) return true;
+  }
+  return false;
+}
+static bool scroll_vars(Surface f, float *&at, float *&to) {
+  if (f == SURF_PEEK || f == SURF_CHARGE) return false;
+  at = f == SURF_MENU ? &grid : f == SURF_NOTES ? &nlist : &scroll, to = f == SURF_MENU ? &grid_to : f == SURF_NOTES ? &nlist_to : &scroll_to;
+  return true;
+}
+static bool slot_update(int k, const tm &now) {
+  static ThemeState &s = *(ThemeState *)psram(sizeof(ThemeState));
+  Seen &e = theme_seen[k];
+  const Surface f = slot_now(k);
+  if (f == SURF_N) return e.f = SURF_N, false;
+  float none = 0, *at = &none, *to = &none;
+  const bool rolls = scroll_vars(f, at, to);
+  if (f != e.f) {
+    e = {f, true, false, (uint32_t)millis()}, theme_blank(f);
+    if (k == 1 && f != SURF_FACES && f != SURF_CALLS) scroll = scroll_to = 0;
+  }
+  if ((screen != AWAKE && screen != WAKING) || slot_covered(k) || theme_asked) return false;
+  if (e.starting) {
+    float start;
+    if (!themed_first(f, start)) return false;
+    e.starting = false;
+    if (rolls && start >= 0 && drag != DRAG_SCROLL) *at = *to = start;
+  }
+  if (rolls && drag == DRAG_NONE && !e.first) themed_snap(f, *to);
+  memset(&s, 0, sizeof s);
+  s.w = face_state_now(now, false), s.w.sec = 0, s.surf = f, s.at = *at, s.fresh = e.first;
+  theme_data(s, f);
+  if (!theme_update(s)) return false;
+  return e.starting = e.first, e.first = false, true;
+}
+static Zone pulled;
+static TouchEv pull_was;
+static float pull_vx, pull_vy;
+static void pull_send(PullPhase phase, const TouchEv &e) {
+  ThemeAct a = {};
+  strcpy(a.name, pulled.name), strcpy(a.arg, pulled.arg);
+  const float ms = (int)(e.ms - pull_was.ms);
+  if (phase == P_START) pull_was = e, pull_vx = pull_vy = 0;
+  else if (ms >= 10) pull_vx += ((e.x - pull_was.x) / ms - pull_vx) * 0.5f, pull_vy += ((e.y - pull_was.y) / ms - pull_vy) * 0.5f, pull_was = e;
+  else if (phase == P_END && (int)(millis() - pull_was.ms) > 100) pull_vx = pull_vy = 0;
+  a.phase = phase, a.x = e.x, a.y = e.y, a.dx = e.x - drag_0.x, a.dy = e.y - drag_0.y, a.ms = e.ms - drag_0.ms, a.vx = pull_vx * 1000, a.vy = pull_vy * 1000;
+  theme_pull(a);
+}
+static void theme_commands() {
+  ThemeCmd c[CMDS_MAX];
   faces_lock();
-  const bool ready = surf_of(f);
+  const int n = theme_cmds_n;
+  memcpy(c, theme_cmds, sizeof c), theme_cmds_n = 0;
   faces_unlock();
-  return !ready;
+  for (int i = 0; i < n; i++) {
+    const Surface f = theme_here();
+    if (f == SURF_N) return;
+    Zone z = {};
+    z.act = c[i].act, z.to = atof(c[i].arg), strcpy(z.arg, c[i].arg);
+    if (z.act == Z_SLIDE) continue;
+    zone_do(f, z);
+  }
 }
 static void theme_watch(const tm &now) {
-  static ThemeState &s = *(ThemeState *)psram(sizeof(ThemeState));
-  static bool first, starting;
-  const Surface f = theme_here();
-  if (theme_drawn) theme_drawn = false, redraw = redraw || out(apps) || surf_view() != SURF_N;
-  if (f == SURF_N) return (void)(theme_shown = SURF_N);
-  float &at = f == SURF_MENU ? grid : scroll, &to = f == SURF_MENU ? grid_to : scroll_to;
-  if (f != theme_shown) {
-    first = true, starting = false, theme_since = millis(), theme_blank(f);
-    if (f != SURF_MENU && f != SURF_FACES && f != SURF_CALLS) scroll = scroll_to = 0;
+  static int from;
+  if (pull_lost) pull_lost = false, pull_send(P_CANCEL, pull_was);
+  theme_commands();
+  if (unsaved && drag != DRAG_PULL) save();
+  if (theme_drawn) theme_drawn = false, redraw = redraw || theme_here() != SURF_N;
+  const int first = from;
+  for (int i = 0; i < SLOTS; i++) {
+    const int k = (first + i) % SLOTS;
+    if (slot_update(k, now)) from = (k + 1) % SLOTS;
   }
-  theme_shown = f;
-  if (screen != AWAKE || theme_asked) return;
-  if (starting) {
-    float start;
-    if (!themed_first(f, start)) return;
-    starting = false;
-    if (start >= 0 && drag != DRAG_SCROLL) at = to = start;
-  }
-  if (drag == DRAG_NONE && !first) themed_snap(f, to);
-  memset(&s, 0, sizeof s);
-  s.w = face_state_now(now, false), s.w.sec = 0, s.surf = f, s.at = at, s.fresh = first;
-  theme_data(s, f);
-  if (theme_update(s)) starting = first, first = false;
 }

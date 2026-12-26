@@ -34,11 +34,12 @@ static int shots;
 static void snap(const char *n) { char f[60]; snprintf(f, sizeof f, "%02d-%s", ++shots, n), shot(f); }
 static void show(View v, const char *n) { go(v), run(150), snap(n); }
 
+#ifndef SCREENS_PARTS
 int main(int, char **v) {
   out_dir = v[1]; const std::string pk = v[2];
   host_dir(), on_restart = [] {}, setup(), store_start(""), set.sleep = 5, sim_off = time(nullptr) * 1000000LL - (long long)T * 1000, run(100);
   for (const char *n : {"digital", "dial", "stopwatch", "theme-orbit"}) CK(put(load(pk + "/" + n + ".owp")));
-  tongue = "screen_";
+  tongue = "screen_", quiet = !getenv("LOUD");
   Bytes b = load(v[3]);
   if (!b.empty()) lang_now->size = b.size(), memcpy(lang_now->text, b.data(), b.size()), lang_parse(*lang_now), theme_fresh = true;
   st = CONNECTED, bat_pct = 87, set = Settings(), set.sleep = 5, set.secs = true, run(1200);
@@ -68,3 +69,4 @@ int main(int, char **v) {
   host_wipe(), printf("screens: %d, %d failed\n", shots, fails);
   return fails != 0;
 }
+#endif

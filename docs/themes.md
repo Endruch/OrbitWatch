@@ -1,10 +1,10 @@
-# How a theme works (engine 4)
+# How a theme works (engine 5)
 
 The firmware keeps the places of the screens (notifications above the face, apps below, the call log at the left) and the data. The look, the
 positions, the icons and the behaviour of a screen come from the theme. A screen the theme does not draw stays the firmware's own, in the theme's
 colours, so a theme may be colours only (`firmware/tests/themes/theme-tide`) or draw everything (`themes/theme-orbit`).
 
-The package is `docs/protocol.md`'s, with `"type": "theme", "engine": 4`:
+The package is `docs/protocol.md`'s, with `"type": "theme", "engine": 5`:
 
 | | |
 |---|---|
@@ -40,5 +40,67 @@ Shapes are the faces' ones, `text` has a 7th argument, the scale, and there are 
 | `hold(what, x, y, w, h, arg)` | the same for a long press |
 | `word(key)` | the firmware's word in the phone's language (the keys are in `src/lang.h`); faces have it too |
 | `wake(ms)` | draw once more after this time |
+
+## Engine 5
+
+A theme with `"engine": 4` works as before and gets none of this.
+
+More screens:
+
+| Screen | `v` |
+|---|---|
+| `notes`: the notifications | items: `id`, `name` (the app), `more` (when), `removable`, `now` (silent), `count` (buttons), `color`, `rev`; `clearable`: something can be cleared |
+| `peek`: a notification that has just come, over any screen | the same, one item; `size(h)` says how tall it is |
+| `note`: one opened | `id`, `app`, `when`, `clearable`, `color`, `rev`, `why` (a button failed); items are its buttons: `name`, `now` (asks for a reply), `more`: `wait`, `taken`, `failed` or empty |
+| `reply`: the ready replies | `id`, `app`, `when`, `action`, `phrases` (how many) |
+| `charge` | nothing more, the battery is in `w` |
+
+Words of a notification, with its emoji and any script:
+
+| | |
+|---|---|
+| `lines(what, id, nth, font, width)` | how many lines it takes; `what` is `app`, `title`, `brief`, `text`, `action` (the `nth` button) or `phrase` (the `nth` reply) |
+| `words(what, id, nth, font, x, y, color, width, most, from, step, align)` | draws up to `most` lines beginning with `from`, `step` pixels apart; gives how many it drew |
+| `badge(id, x, y, scale, color)` | the app's icon; false if there is none |
+
+Drawing. These three hold for the shapes after them, until called with nothing:
+
+| | |
+|---|---|
+| `alpha(0..1)` | transparency |
+| `gradient(color2, x0, y0, x1, y1)` | from the shape's own color to `color2` along the line; `gradient(color2, x, y, r)` from a center |
+| `clip(x, y, w, h)` | draws only inside |
+
+| | |
+|---|---|
+| `poly(color, {x, y, ...})` | a filled polygon, 2 to 128 points |
+| `path(half, color, {x, y, ...}, closed)` | a line through the points, `half` its half width |
+| `text(..., scale, turn)`, `image(name, x, y, scale, turn)` | `turn` in degrees; a scaled or turned picture is placed by its center |
+
+The finger:
+
+| | |
+|---|---|
+| `pull(name, x, y, w, h, arg, axis)` | a place to drag; `axis` is `x`, `y`, `any`, or `now` (from the touch itself). 20 pixels at the left and right edges stay the firmware's |
+| `moved(name, arg, m)` | called while it is dragged: `m.phase` is `start`, `move`, `end` or `cancel`; `x`, `y`, `dx`, `dy`, `ms`, `vx`, `vy` |
+| `run(what, arg)` | only in `act` and `moved`: does what a `zone` of that name does |
+
+More names for `zone` and `run`: `note` id, `clear` id or `all`, `press` the button from 1, `say` the reply from 1, `close`, `buzz` 0..100.
+`wake` may be as short as 16 ms.
+
+The moves between screens are the table `motion`:
+
+```lua
+motion = {
+  open = {ms = 420, ease = "back", {new = {y = 502, corner = 114}, old = {}}, {new = {}, old = {scale = 0.8, alpha = 0}}},
+}
+```
+
+- The names: `notes`, `apps`, `calls`, `opened`, `side`, `open` (a window goes deeper), `back`, `peek`. One left out moves as the firmware's own.
+- 2 to 8 steps, each with `at` 0..1 (evenly spaced if left out), `new` for what comes and `old` for what was: `x`, `y`, `scale`, `alpha`, `corner`.
+- `ease`: `linear`, `in`, `out`, `both`, `back`, `bounce`. `over = true` keeps the old screen on top.
+- `clear = true` is for a screen without a background of its own: what is under it shows through. `peek` is always so. Its `new` has no `scale` and no `corner`.
+
+`firmware/tests/themes/theme-prism` uses all of this.
 
 A theme with an error is not installed. One that fails later is taken off its screens (the colours stay), and the firmware's own screens come back.

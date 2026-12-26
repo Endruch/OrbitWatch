@@ -29,7 +29,7 @@ static int armed_what;
 
 struct Sheet { float at, to; };
 static Sheet notes, apps;
-enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL, DRAG_CARD, DRAG_PEEK, DRAG_SLIDE };
+enum { DRAG_NONE, DRAG_WAIT, DRAG_MAYBE, DRAG_OPEN, DRAG_CLOSE, DRAG_SIDE, DRAG_SCROLL, DRAG_CARD, DRAG_PEEK, DRAG_SLIDE, DRAG_PULL };
 static int drag = DRAG_NONE;
 static float side, side_to;
 static Sheet *drag_sheet;
@@ -51,8 +51,11 @@ static bool tapping;
 static void pressed() {
   if (tapping) tapping = false, haptics_touch(set.touch);
 }
+static bool unsaved;
 static void save() {
   pressed();
+  if (drag == DRAG_PULL) return (void)(unsaved = true);
+  unsaved = false;
   const Stage was = mark(S_FLASH);
   settings_save();
   mark(was);
@@ -84,7 +87,9 @@ static void open_note(View v) {
   for (i = min(i, OPEN_ROWS - 1); i > 0; i--) opened[i] = opened[i - 1];
   opened[0] = {(int8_t)a, v}, strcpy(opened[0].id, id);
 }
+static void (*view_change)(View v);
 static void go(View v) {
+  if (view_change && v != view) view_change(v);
   pressed(), open_note(v), side = side_to = 0, view = v, armed_ms = 0, redraw = true;
   if (v == W_DISPLAY) scroll = scroll_to = 0;
 }
@@ -97,7 +102,8 @@ static void sheet_set(Sheet &h, float to, bool at_once = false) {
   if (at_once) h.at = to;
   redraw = true;
 }
-static void drag_cancel() { drag = DRAG_NONE, redraw = true; }
+static bool pull_lost;
+static void drag_cancel() { pull_lost |= drag == DRAG_PULL, drag = DRAG_NONE, redraw = true; }
 static void face_now() { peek = {}, drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), go(HOME); }
 static bool armed(int what) { return armed_ms && armed_what == what; }
 static bool arm(int what) {

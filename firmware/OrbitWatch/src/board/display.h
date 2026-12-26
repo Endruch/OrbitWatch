@@ -146,6 +146,8 @@ static uint32_t band_hash(const uint16_t *band, int rows) {
 }
 #pragma GCC pop_options
 
+static uint16_t *lcd_shot;
+static bool lcd_shot_all;
 static void lcd_frame(void (*paint)()) {
   const spi_device_handle_t lcd_px = lcd_pxs[lcd_px_slow];
   spi_transaction_t t[2];
@@ -168,6 +170,7 @@ static void lcd_frame(void (*paint)()) {
     const uint32_t t0 = micros();
     paint();
     const uint32_t h = band_hash(fb, rows);
+    if (lcd_shot && (lcd_shot_all || h != sent_hash[b])) memcpy(lcd_shot + clip0 * LCD_W, fb, rows * LCD_W * 2);
     f_paint_us += micros() - t0;
     if (h == sent_hash[b]) {
       run = false;
@@ -181,5 +184,5 @@ static void lcd_frame(void (*paint)()) {
     spi_device_queue_trans(lcd_px, &t[k], portMAX_DELAY);
     busy++, k ^= 1, sent_hash[b] = h, run = true, f_sent++;
   }
-  wait(0);
+  wait(0), lcd_shot_all = false;
 }

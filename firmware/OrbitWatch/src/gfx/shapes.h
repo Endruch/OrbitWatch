@@ -1,27 +1,34 @@
 #pragma once
 #include "draw.h"
 #include "../faces/pack.h"
+#include "fx.h"
+#include "rich.h"
 
 #define SHAPES_MAX 512
 #define SHAPES_TEXT 4096
 #define SHAPES_ADDS 24
 #define TEXT_ADDS 512
 #define SHAPES_COST 1500000
-enum ShapeKind : uint8_t { SH_RECT, SH_RING, SH_LINE, SH_TEXT, SH_IMAGE, SH_BT, SH_BATTERY, SH_ARC };
+enum ShapeKind : uint8_t { SH_RECT, SH_RING, SH_LINE, SH_TEXT, SH_IMAGE, SH_BT, SH_BATTERY, SH_ARC, SH_POLY, SH_PATH, SH_RICH, SH_BADGE };
+#define SHAPES_PTS 1024
+#define SHAPES_PAINTS 128
 struct Shape {
-  uint8_t kind, a, b;
+  uint8_t kind, a, b, paint;
   uint32_t c, c2;
   float x, y, x1, y1, r, k;
   uint32_t at;
+  int16_t box[4];
 };
 struct KeyZone { int8_t key; int16_t x, y, w, h; };
 struct ShapeList {
-  int n, text_n, keys_n;
+  int n, text_n, keys_n, pts_n, paints_n;
   uint32_t cost;
   Shape s[SHAPES_MAX + SHAPES_ADDS];
   char text[SHAPES_TEXT + TEXT_ADDS];
   KeyZone keys[4];
-  void clear() { n = text_n = keys_n = 0, cost = 0; }
+  float pts[SHAPES_PTS];
+  Paint paints[SHAPES_PAINTS];
+  void clear() { n = text_n = keys_n = pts_n = paints_n = 0, cost = 0; }
 };
 
 static const Font *const SHAPE_FONTS[] = {&f_small, &f_tile, &f_mid, &f_big, &f_clock, &f_dial};
@@ -115,30 +122,73 @@ static void image(const uint8_t *p, int x, int y) {
   }
 }
 
+static void rich_shape(const ShapeList &l, const Shape &s, const uint8_t *pack, int x, int y, uint32_t c) {
+  static Rich r;
+  const char *const words = l.text + s.at;
+  r.n = s.b;
+  for (int i = 0; i < r.n; i++) {
+    uint32_t v[2];
+    memcpy(v, l.pts + s.c2 + 2 * i, 8), r.v[i] = {v[0], (uint8_t)v[1]};
+  }
+  const Font own = s.x1 ? font_at(pack + (uint32_t)s.x1) : Font{};
+  rich_line(s.x1 ? own : *SHAPE_FONTS[s.a], r, words, {0, (uint16_t)strlen(words), s.k != 1}, x, y, c);
+}
+static void badge_draw(const Shape &s, float x, float y, uint32_t c) {
+  const Pic *const p = pic_get ? pic_get(s.at) : nullptr;
+  if (!p) return;
+  if (s.k == 1) return pic_draw(*p, (int)x - p->w / 2, (int)y - p->h / 2, c);
+  const int n = p->w * p->h;
+  const uint8_t *const alpha = p->px + (p->color ? n * 2 : 0);
+  const uint16_t flat = rgb(c);
+  sampled(p->w, p->h, x, y, s.k, 0, [&](int i, uint16_t &to) {
+    uint16_t v = flat;
+    if (p->color) memcpy(&v, p->px + i * 2, 2);
+    return to = v >> 8 | v << 8, (i & 1 ? alpha[i >> 1] & 15 : alpha[i >> 1] >> 4) * 17;
+  });
+}
+static void shape_draw(const ShapeList &l, const Shape &s, const uint8_t *pack, int ox, int oy, uint32_t c, uint32_t c2) {
+  const int x = (int)s.x + ox, y = (int)s.y + oy;
+  switch (s.kind) {
+    case SH_RECT: rrect(x, y, (int)s.x1, (int)s.y1, (int)s.r, c); break;
+    case SH_RING: ring(x, y, (int)s.r, (int)s.y1, c, c2); break;
+    case SH_LINE: stroke(s.x + ox, s.y + oy, s.x1 + ox, s.y1 + oy, s.r, c); break;
+    case SH_ARC: arc(s.x + ox, s.y + oy, s.r, s.k, s.x1, s.y1, c); break;
+    case SH_POLY: poly(l.pts + s.at, s.a, ox, oy, c); break;
+    case SH_PATH: path(l.pts + s.at, s.a, ox, oy, s.r, s.b, c); break;
+    case SH_RICH: rich_shape(l, s, pack, x, y, c); break;
+    case SH_BADGE: badge_draw(s, s.x + ox, s.y + oy, c); break;
+    case SH_TEXT: {
+      float k = s.k;
+      const Font own = s.c2 ? font_at(pack + s.c2) : Font{};
+      const Font &f = s.c2 ? own : k == 1 || s.y1 ? *SHAPE_FONTS[s.a] : font_near(s.a, k);
+      if (s.y1) text_turned(f, l.text + s.at, s.x + ox, s.y + oy, c, s.b, k, s.y1);
+      else if (k == 1) text(f, l.text + s.at, x, y, c, s.b);
+      else text_scaled(f, l.text + s.at, x, y, c, s.b, k);
+      break;
+    }
+    case SH_IMAGE:
+      if (s.b) image_turned(pack + s.at, s.x + ox, s.y + oy, s.k, s.y1);
+      else image(pack + s.at, x, y);
+      break;
+    case SH_BT: s.k == 1 ? icon_bt(x, y, c) : icon_bt(x, y, c, s.k); break;
+    case SH_BATTERY: s.k == 1 && !s.b ? icon_battery(x, y, (int8_t)s.a, c, c2) : icon_battery(x, y, (int8_t)s.a, c, c2, s.k, s.b); break;
+  }
+}
 static void shapes_draw(const ShapeList &l, const uint8_t *pack, int ox = 0, int oy = 0) {
   for (int i = 0; i < l.n; i++) {
     const Shape &s = l.s[i];
-    const int x = (int)s.x + ox, y = (int)s.y + oy;
-    switch (s.kind) {
-      case SH_RECT: rrect(x, y, (int)s.x1, (int)s.y1, (int)s.r, s.c); break;
-      case SH_RING: ring(x, y, (int)s.r, (int)s.y1, s.c, s.c2); break;
-      case SH_LINE: stroke(s.x + ox, s.y + oy, s.x1 + ox, s.y1 + oy, s.r, s.c); break;
-      case SH_ARC: arc(s.x + ox, s.y + oy, s.r, s.k, s.x1, s.y1, s.c); break;
-      case SH_TEXT: {
-        if (s.c2) {
-          const Font own = font_at(pack + s.c2);
-          s.k == 1 ? text(own, l.text + s.at, x, y, s.c, s.b) : text_scaled(own, l.text + s.at, x, y, s.c, s.b, s.k);
-          break;
-        }
-        float k = s.k;
-        const Font &f = k == 1 ? *SHAPE_FONTS[s.a] : font_near(s.a, k);
-        if (k == 1) text(f, l.text + s.at, x, y, s.c, s.b);
-        else text_scaled(f, l.text + s.at, x, y, s.c, s.b, k);
-        break;
+    if (s.paint) {
+      Paint p = l.paints[s.paint - 1];
+      p.x0 += ox, p.y0 += oy, p.cx0 += ox, p.cx1 += ox, p.cy0 += oy, p.cy1 += oy;
+      if (p.kind == PAINT_LINE) p.x1 += ox, p.y1 += oy;
+      if (s.kind == SH_IMAGE || s.kind == SH_BADGE || s.kind == SH_RICH) {
+        faded(p, s.box[0] + ox, s.box[1] + oy, s.box[2] + ox, s.box[3] + oy, [&] { shape_draw(l, s, pack, ox, oy, s.c, s.c2); });
+        continue;
       }
-      case SH_IMAGE: image(pack + s.at, x, y); break;
-      case SH_BT: s.k == 1 ? icon_bt(x, y, s.c) : icon_bt(x, y, s.c, s.k); break;
-      case SH_BATTERY: s.k == 1 && !s.b ? icon_battery(x, y, (int8_t)s.a, s.c, s.c2) : icon_battery(x, y, (int8_t)s.a, s.c, s.c2, s.k, s.b); break;
+      painted(p, s.c, s.box[0] + ox, s.box[1] + oy, s.box[2] + ox, s.box[3] + oy, [&] { shape_draw(l, s, pack, ox, oy, 0xFFFFFF, s.kind == SH_TEXT ? s.c2 : 0); });
+      continue;
     }
+    if (clip1 <= s.box[1] + oy || clip0 >= s.box[3] + oy) continue;
+    shape_draw(l, s, pack, ox, oy, s.c, s.c2);
   }
 }

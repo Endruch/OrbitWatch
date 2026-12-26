@@ -34,15 +34,18 @@ static volatile bool app_asked, app_fresh, app_dirty, app_hit;
 static volatile uint32_t app_wake_at, app_calls;
 static char app_called[ID_MAX + 1];
 static Runtime *rt_theme;
-static Surf *surf_front[2], *surf_back;
-static ThemeState *theme_want;
+#define SLOTS 4
+static Surf *surf_front[SLOTS], *surf_back;
+static ThemeState *theme_want[SLOTS];
+static volatile uint8_t theme_slot;
+static Motion theme_motion[MOTIONS];
 static void (*theme_fill)(ThemeState &s, uint8_t surf);
-static int slot_of(uint8_t f) { return f != SURF_MENU; }
+static int slot_of(uint8_t f) { return f == SURF_MENU ? 0 : f == SURF_NOTES ? 2 : f == SURF_PEEK || f == SURF_CHARGE ? 3 : 1; }
 static Surf *surf_of(uint8_t f) { return surf_front[slot_of(f)]->surf == f ? surf_front[slot_of(f)] : nullptr; }
 static ThemeAct theme_acts[8];
 static int theme_acts_n;
-static volatile uint32_t theme_has, theme_wake_at;
-static volatile bool theme_asked, theme_fresh, theme_drawn;
+static volatile uint32_t theme_has, theme_wake_at[SLOTS];
+static volatile bool theme_asked, theme_fresh, theme_drawn, theme_again[SLOTS];
 static FaceState face_want;
 static volatile bool face_asked, face_fresh;
 static volatile bool face_dirty;
@@ -107,7 +110,10 @@ static void app_change(Runtime *r) {
 static void theme_change(Runtime *r) {
   faces_lock();
   Runtime *old = rt_theme;
-  rt_theme = r, theme_acts_n = 0, theme_wake_at = 0, theme_has = r ? r->has : 0;
+  rt_theme = r, theme_acts_n = theme_cmds_n = 0, theme_has = r ? r->has : 0;
+  for (int i = 0; i < SLOTS; i++) theme_wake_at[i] = 0;
+  if (r) memcpy(theme_motion, r->motions, sizeof theme_motion);
+  else memset(theme_motion, 0, sizeof theme_motion);
   for (Surf *s : surf_front) s->surf = SURF_N;
   faces_unlock();
   theme_fresh = theme_drawn = true;
@@ -117,21 +123,28 @@ static bool theme_run(char *err, size_t cap) {
   static ThemeState &s = *(ThemeState *)psram(sizeof(ThemeState));
   ThemeAct acts[8];
   faces_lock();
-  s = *theme_want;
+  s = *theme_want[theme_slot];
   const int n = theme_acts_n;
   memcpy(acts, theme_acts, sizeof acts), theme_acts_n = 0;
   faces_unlock();
   rt_theme->wake = 0;
-  for (int i = 0; i < n; i++)
-    if (!rt_call(rt_theme, rt_act, &acts[i], DRAW_OPS, DRAW_MS, err, cap)) return false;
+  for (int i = 0; i < n; i++) {
+    rt_theme->acting = true;
+    const bool ok = rt_call(rt_theme, rt_act, &acts[i], DRAW_OPS, DRAW_MS, err, cap);
+    rt_theme->acting = false;
+    if (!ok) return false;
+  }
+  for (int i = 0; n && i < SLOTS; i++)
+    if (i != slot_of(s.surf)) theme_again[i] = true;
   if (!rt_surface(rt_theme, s, surf_back, err, cap)) return false;
   faces_lock(), std::swap(surf_front[slot_of(s.surf)], surf_back), faces_unlock();
-  theme_wake_at = rt_theme->wake ? (millis() + rt_theme->wake) | 1 : 0;
+  theme_wake_at[slot_of(s.surf)] = rt_theme->wake ? (millis() + rt_theme->wake) | 1 : 0;
   return true;
 }
 static bool theme_tryout(Runtime *r, char *err, size_t cap) {
   static ThemeState &s = *(ThemeState *)psram(sizeof(ThemeState));
   for (int i = 0; theme_fill && i < SURF_N; i++) {
+    if (!(r->has >> i & 1)) continue;
     memset(&s, 0, sizeof s), s.surf = i, s.fresh = true, s.w = face_state(), theme_fill(s, i);
     if (!rt_surface(r, s, surf_back, err, cap)) return false;
   }
@@ -522,22 +535,34 @@ static void theme_act(const char *name, const char *arg) {
   faces_lock();
   if (theme_acts_n < 8) {
     ThemeAct &a = theme_acts[theme_acts_n++];
-    snprintf(a.name, sizeof a.name, "%s", name), snprintf(a.arg, sizeof a.arg, "%s", arg);
+    a = {}, snprintf(a.name, sizeof a.name, "%s", name), snprintf(a.arg, sizeof a.arg, "%s", arg);
   }
   faces_unlock();
 }
+static void theme_pull(const ThemeAct &a) {
+  faces_lock();
+  const bool over = theme_acts_n && a.phase == P_MOVE && theme_acts[theme_acts_n - 1].phase == P_MOVE;
+  if (over || theme_acts_n >= 8) theme_acts[theme_acts_n - 1] = a;
+  else theme_acts[theme_acts_n++] = a;
+  faces_unlock();
+}
 static bool theme_update(const ThemeState &s) {
-  const bool due = theme_wake_at && (int32_t)(millis() - theme_wake_at) >= 0;
-  if (theme_asked || (!due && !theme_acts_n && !theme_fresh && !memcmp(&s, theme_want, sizeof s))) return false;
-  theme_fresh = false;
-  faces_lock(), *theme_want = s, faces_unlock();
-  theme_asked = true;
+  const int k = slot_of(s.surf);
+  if (theme_fresh) {
+    theme_fresh = false;
+    for (volatile bool &v : theme_again) v = true;
+  }
+  const bool due = theme_wake_at[k] && (int32_t)(millis() - theme_wake_at[k]) >= 0;
+  if (theme_asked || (!due && !theme_acts_n && !theme_again[k] && !memcmp(&s, theme_want[k], sizeof s))) return false;
+  theme_again[k] = false;
+  faces_lock(), *theme_want[k] = s, faces_unlock();
+  theme_slot = k, theme_asked = true;
 #ifdef ORBIT_HOST
   Job run = {J_THEME_RUN};
   job_do(run);
 #else
   Job *none = nullptr;
-  if (xQueueSend(job_q, &none, 0) != pdTRUE) return theme_asked = false, theme_fresh = true, false;
+  if (xQueueSend(job_q, &none, 0) != pdTRUE) return theme_asked = false, theme_again[k] = true, false;
 #endif
   return true;
 }
@@ -546,14 +571,14 @@ static void theme_blank(Surface f) {
   surf_front[slot_of(f)]->surf = SURF_N;
   faces_unlock();
 }
-static bool zone_at(Surface f, int x, int y, bool hold, Zone &out) {
+static bool zone_at(Surface f, int x, int y, bool hold, Zone &out, bool pull = false) {
   bool hit = false;
   faces_lock();
   const Surf *const s = theme_has >> f & 1 ? surf_of(f) : nullptr;
   for (int i = 0; s && i < s->zones_n; i++) {
     const Zone &z = s->zones[i];
     const int edge = z.act == Z_SLIDE ? SLIDE_EDGE : 0;
-    if (z.hold == hold && x >= z.x - edge && x < z.x + z.w + edge && y >= z.y && y < z.y + z.h) out = z, hit = true;
+    if ((pull ? z.way >= W_PULL_X : z.way == (hold ? W_HOLD : W_TAP)) && x >= z.x - edge && x < z.x + z.w + edge && y >= z.y && y < z.y + z.h) out = z, hit = true;
   }
   faces_unlock();
   return hit;
@@ -582,7 +607,8 @@ static void faces_begin(const FaceState &s) {
   face_want = s;
   for (ShapeList **l : {&face_front, &face_back, &face_tried, &app_front, &app_back}) *l = (ShapeList *)psram(sizeof(ShapeList)), (*l)->clear();
   auto surf = [] { Surf *s = (Surf *)psram(sizeof(Surf)); return memset(s, 0, sizeof *s), s; };
-  surf_back = surf(), theme_want = (ThemeState *)psram(sizeof(ThemeState)), memset(theme_want, 0, sizeof *theme_want);
+  surf_back = surf();
+  for (ThemeState *&w : theme_want) w = (ThemeState *)psram(sizeof(ThemeState)), memset(w, 0, sizeof *w);
   for (Surf *&s : surf_front) s = surf(), s->surf = SURF_N;
 #ifndef ORBIT_HOST
   guard_begin();

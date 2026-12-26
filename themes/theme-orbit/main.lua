@@ -163,6 +163,7 @@ local function fit(font, s, room)
 end
 
 local editing, asked
+local card, shift, held = nil, 0, false
 
 function act(name, arg)
   if name == "edit" then editing = true
@@ -609,4 +610,167 @@ function pairing(w, v)
   around(v, 205, 220, 108, ORANGE, 8)
   text("title", string.format("%d:%02d", v.left // 60, v.left % 60), 205, 220, INK, "center", 1.4)
   button(432, word("cancel"), ACTION, "answer", "no")
+end
+
+local function badge_of(id, name, color, x, y, k)
+  if badge(id, x, y, k) then return end
+  dot(x, y, 22 * k, color ~= 0 and color or OFF)
+  local b = name:byte(1) or 32
+  text("body", name:sub(1, b < 128 and 1 or b < 224 and 2 or b < 240 and 3 or 4), math.floor(x), math.floor(y), INK, "center", k)
+end
+
+local ROOM = 334
+local function tall_of(n)
+  local lead = math.min(2, lines("brief", n.id, 1, "body", ROOM))
+  local head = math.min(1, lines("title", n.id, 1, "body", ROOM))
+  return 62 + head * 34 + lead * 31 + 12, head, lead
+end
+
+local function note_row(n, y, tall, head)
+  local off = card == n.id and shift or 0
+  local x = 38 + off
+  if off ~= 0 then alpha(math.max(0, 1 - math.abs(off) / 380)) end
+  badge_of(n.id, n.name, n.color, x + 18, y + 32, 0.82)
+  local wide = put("body", n.more, x + ROOM, y + 32, DIM, "right", 130, SMALL)
+  put("body", n.name, x + 50, y + 32, ACTION, "left", ROOM - 64 - wide, SMALL)
+  local at = y + 78
+  if head > 0 then
+    words("title", n.id, 1, "body", x, at, INK, ROOM, 1)
+    at = at + 34
+  end
+  words("brief", n.id, 1, "body", x, at, head > 0 and DIM or INK, ROOM, 2, 1, 31)
+  alpha()
+end
+
+function moved(name, arg, m)
+  if name ~= "swipe" then return end
+  if m.phase == "start" or m.phase == "move" then card, shift, held = arg, m.dx, true return end
+  held = false
+  if m.phase == "end" and (math.abs(m.dx) > 120 or (math.abs(m.vx) > 500 and m.vx * m.dx > 0)) then
+    run("clear", arg)
+    run("buzz")
+    card, shift = nil, 0
+  end
+end
+
+local function settle()
+  if not card or held then return end
+  shift = shift * 0.65
+  if math.abs(shift) < 2 then card, shift = nil, 0 else wake(16) end
+end
+
+local function grip(y) rect(178, y, 54, 4, 2, OFF) end
+
+local function bell(x, y, c)
+  arc(x, y - 16, 29, 2.4, 270, 450, c)
+  path(2.4, c, {x - 29, y - 16, x - 29, y + 6, x - 41, y + 24, x + 41, y + 24, x + 29, y + 6, x + 29, y - 16})
+  arc(x, y + 28, 13, 2.4, 100, 260, BLUE)
+end
+
+function notes(w, v)
+  fresh(v)
+  if v.fresh then card, shift, held = nil, 0, false end
+  local n = #v.items
+  if n == 0 then
+    orbit(205, 205, 80, 44, 0x4A5162)
+    around(v, 205, 205, 80, ORANGE, 8)
+    bell(205, 205, INK)
+    put("body", word("no_notifications"), 205, 326, INK, "center", 330)
+    grip(476)
+    return zone("back", 0, 462, 410, 40)
+  end
+  settle()
+  local y = 40 - v.at
+  for i, item in ipairs(v.items) do
+    local tall, head = tall_of(item)
+    if y < 502 and y + tall > 0 then
+      if i > 1 then rule(y) end
+      note_row(item, y, tall, head)
+      if y < 462 then
+        zone("note", 0, y, 410, tall, item.id)
+        if item.removable then pull("swipe", 0, y, 410, tall, item.id, "x") end
+      end
+    end
+    y = y + tall
+  end
+  if v.clearable then
+    rule(y)
+    if y < 462 then button(y + 40, word(asked == "clear" and "tap_again" or "clear"), ORANGE, asked == "clear" and "clear" or "ask", asked == "clear" and "all" or "clear") end
+    y = y + 76
+  end
+  scroll(math.max(0, y + v.at - 456))
+  rect(0, 460, 410, 42, 0, 0)
+  grip(476)
+  zone("back", 0, 462, 410, 40)
+end
+
+function peek(w, v)
+  local n = v.items[1]
+  if not n then return end
+  if v.fresh then card, shift, held = nil, 0, false end
+  settle()
+  local tall, head = tall_of(n)
+  size(tall + 62)
+  rect(0, -48, 410, tall + 110, 44, LINE)
+  rect(0, -50, 410, tall + 110, 44, 0)
+  note_row(n, 32, tall, head)
+  grip(tall + 42)
+  zone("note", 0, 0, 410, tall + 40, n.id)
+  if n.removable then pull("swipe", 0, 0, 410, tall + 40, n.id, "x") end
+end
+
+function note(w, v)
+  if not v.app then return header("") end
+  local y = 136 - v.at
+  badge_of(v.id, v.app, v.color, 60, y, 1)
+  put("body", v.when, 96, y, DIM, "left", 270, SMALL)
+  y = y + 50
+  local n = math.min(3, lines("title", v.id, 1, "body", ROOM))
+  words("title", v.id, 1, "body", 38, y, INK, ROOM, 3, 1, 34)
+  y = y + n * 34 + (n > 0 and 6 or 0)
+  local all = lines("text", v.id, 1, "body", ROOM)
+  local skip = math.max(0, math.floor((40 - y) / 32))
+  words("text", v.id, 1, "body", 38, y + skip * 32, n > 0 and DIM or INK, ROOM, 16, skip + 1, 32)
+  y = y + all * 32 + 6
+  for i, a in ipairs(v.items) do
+    local why = a.more == "failed"
+    rule(y)
+    local c = why and ORANGE or a.more == "taken" and BLUE or a.more == "wait" and DIM or ACTION
+    put("body", why and v.why or a.name, 205, y + 36, c, "center", 320)
+    if a.more == "wait" then around(v, 205, y + 36, 24, BLUE, 3) end
+    if y > 40 and y < 500 then zone("press", 20, y, 370, 72, "" .. i) end
+    y = y + 72
+  end
+  if v.clearable then
+    rule(y)
+    put("body", word("clear"), 205, y + 36, ORANGE, "center", 320)
+    if y > 40 and y < 500 then zone("clear", 20, y, 370, 72) end
+    y = y + 72
+  end
+  scroll(math.max(0, y + v.at - 452))
+  rect(0, 0, 410, 96, 0, 0)
+  header(v.app)
+end
+
+function reply(w, v)
+  for i = 1, v.phrases or 0 do
+    local y = 60 + i * 72 - v.at
+    if y > 40 and y < 540 then
+      if i > 1 then rule(y - 36) end
+      words("phrase", "", i, "body", 38, y, INK, ROOM, 1)
+      zone("say", 20, y - 36, 370, 72, "" .. i)
+    end
+  end
+  scroll(math.max(0, 60 + (v.phrases or 0) * 72 + 36 - 452))
+  rect(0, 0, 410, 96, 0, 0)
+  header(v.action or "")
+end
+
+function charge(w, v)
+  orbit(205, 225, 128, 72, 0x4A5162)
+  local part = math.max(0, w.battery) * 3.6
+  if part > 1 then arc(205, 225, 128, 2.4, 0, part, BLUE) end
+  around(v, 205, 225, 128, ORANGE, 9)
+  if w.battery >= 0 then text("title", w.battery .. "%", 205, 232, INK, "center", 1.9) end
+  poly(w.charging and ORANGE or OFF, {211, 142, 192, 172, 204, 172, 199, 192, 218, 162, 206, 162})
 end

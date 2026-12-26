@@ -2,6 +2,8 @@
 #include "../faces/faces.h"
 #include "calls.h"
 #include "charge.h"
+#include "motion.h"
+#include "themed.h"
 #include "widgets.h"
 
 #define NOTE_Y 40
@@ -59,6 +61,7 @@ template <class F> static int notes_each(F f) {
   return y;
 }
 static int notes_end() {
+  if (themed(SURF_NOTES)) return themed_end(SURF_NOTES);
   faces_lock();
   int y = notes_each([](const Note &, int) {}) + (int)nlist;
   if (notes_clearable()) y += 72 + NOTE_GAP;
@@ -86,6 +89,7 @@ static void draw_notes() {
   const int h = (int)notes.at, dy = h - LCD_H;
   if (open_all(notes)) fill(SHADE_BG);
   else rrect(0, -48, LCD_W, h + 48, 44, SHADE_BG);
+  if (themed(SURF_NOTES)) return themed_draw(SURF_NOTES, dy);
   const int band = clip1;
   clip1 = max(clip0, min(clip1, h - NOTE_HANDLE));
   bool any = false;
@@ -159,6 +163,16 @@ static void draw_note_w() {
   if (off > 0) rrect(0, 0, LCD_W, 105, 0, BG);
   header(k->app);
 }
+static void note_press(int i) {
+  faces_lock();
+  const Note *const k = note_of(note_id);
+  const bool there = k && i >= 0 && i < k->acts_n, reply = there && k->acts[i].reply;
+  faces_unlock();
+  if (!there || note_asked.state == DIAL_WAIT) return;
+  note_act = i;
+  if (reply) return scroll = scroll_to = 0, go(W_REPLY);
+  pressed(), note_ask(note_id, NOTE_PRESS, i), redraw = true;
+}
 static void tap_note(int x, int y) {
   if (x < 45 || x >= 365) return;
   faces_lock();
@@ -166,14 +180,10 @@ static void tap_note(int x, int y) {
   const int rows = k ? note_rows(*k) : 0, acts = k ? k->acts_n : 0;
   int i = 0;
   while (i < rows && abs(y + (int)scroll - note_row_y(i)) > 36) i++;
-  const bool reply = i < acts && k->acts[i].reply;
   faces_unlock();
   if (i >= rows) return;
   if (i == acts) return pressed(), note_clear(note_id), note_back();
-  if (note_asked.state == DIAL_WAIT) return;
-  note_act = i;
-  if (reply) return scroll = scroll_to = 0, go(W_REPLY);
-  pressed(), note_ask(note_id, NOTE_PRESS, i), redraw = true;
+  note_press(i);
 }
 
 static int reply_end() { return max(0, 150 + ((phrases ? phrases->n : 0) - 1) * NOTE_ROW + 40 - 450); }
@@ -190,11 +200,15 @@ static void draw_reply_w() {
   const Note *const k = note_of(note_id);
   header(k && note_act < k->acts_n ? k->acts[note_act].label : "");
 }
-static void tap_reply(int x, int y) {
-  const int at = y + (int)scroll - (150 - 36), i = at / NOTE_ROW;
-  if (x < X0 || x >= X0 + RW || at < 0 || at % NOTE_ROW >= 72 || !phrases || i >= phrases->n) return;
+static void note_say(int i) {
+  if (!phrases || i < 0 || i >= phrases->n) return;
   pressed(), note_ask(note_id, NOTE_REPLY, note_act, i);
   go(W_NOTE), scroll = scroll_to = note_end();
+}
+static void tap_reply(int x, int y) {
+  const int at = y + (int)scroll - (150 - 36), i = at / NOTE_ROW;
+  if (x < X0 || x >= X0 + RW || at < 0 || at % NOTE_ROW >= 72) return;
+  note_say(i);
 }
 
 static void tap_notes(int, int y) {
@@ -210,6 +224,7 @@ static void tap_notes(int, int y) {
 
 static bool peek_out() { return peek.at > 0 || peek.on; }
 static int peek_h() {
+  if (themed(SURF_PEEK)) return themed_tall(SURF_PEEK);
   faces_lock();
   const Note *const k = note_of(peek.id);
   const int h = k ? PEEK_Y + note_h(*k) + 38 : 0;
@@ -248,10 +263,11 @@ static void note_arrived(uint32_t id) {
   drag_cancel(), wake();
 }
 static bool notes_moving() {
+  static uint32_t last;
   bool moving = false;
   const float to = peek.on ? 1 : 0;
   if (screen == AWAKE && drag != DRAG_PEEK && peek.at != to) {
-    peek.at += (to - peek.at) * 0.3f;
+    peek.at += (to - peek.at) * glide_part(M_PEEK, min(50, (int)(millis() - last)) / 1000.0f, 0.3f);
     if (fabsf(to - peek.at) < 0.01f) peek.at = to;
     moving = redraw = true;
   }
@@ -267,6 +283,7 @@ static bool notes_moving() {
     }
     moving = redraw = true;
   }
+  last = millis();
   return moving;
 }
 static void notes_watch() {
@@ -292,7 +309,7 @@ static void notes_watch() {
     if ((view == W_NOTE || view == W_REPLY) && scroll_to > view_end()) scroll_to = view_end();
   }
   if (note_asked.state == DIAL_FAILED && note_asked.ms && millis() - note_asked.ms > NOTE_WHY_MS) note_asked.ms = 0, note_asked.state = DIAL_IDLE, redraw = true;
-  if (peek.on && screen == AWAKE && drag != DRAG_PEEK && drag != DRAG_CARD && millis() - peek.ms > PEEK_MS) {
+  if (peek.on && screen == AWAKE && drag != DRAG_PEEK && drag != DRAG_CARD && drag != DRAG_PULL && millis() - peek.ms > PEEK_MS) {
     const bool back = peek.back;
     peek_off();
     if (back) peek = {}, sleep_now(false, true);

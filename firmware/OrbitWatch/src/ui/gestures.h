@@ -11,8 +11,11 @@
 static void on_tap(int x, int y) {
   Serial.printf("tap %d,%d\n", x, y);
   if (caught) return;
-  if (peek_out() && y < peek_h()) return note_open(peek.id);
-  if (out(notes)) return tap_notes(x, y);
+  if (peek_out() && y < peek_h()) {
+    if (Zone z; themed(SURF_PEEK) && zone_at(SURF_PEEK, x, y, false, z)) return zone_do(SURF_PEEK, z, x);
+    return note_open(peek.id);
+  }
+  if (out(notes) && !themed(SURF_NOTES)) return tap_notes(x, y);
   if (const Surface f = themed_now(); f != SURF_N) {
     if (Zone z; zone_at(f, x, y, false, z)) zone_do(f, z, x);
     return;
@@ -54,9 +57,29 @@ static void glide_start(const TouchEv &e) {
   glide = way > 1 ? constrain(fabsf(v) * 1000 / way, GLIDE_FADE, 20.0f) : 0;
 }
 static Zone slide;
+#define PULL_EDGE 20
+static bool pull_at(const TouchEv &e) {
+  const bool popup = peek_out() && e.y < peek_h();
+  const Surface f = popup ? (themed(SURF_PEEK) ? SURF_PEEK : SURF_N) : themed_now();
+  if (f == SURF_N || !zone_at(f, e.x, e.y, false, pulled, true)) return false;
+  return !(f == SURF_NOTES && e.y >= LCD_H - NOTE_HANDLE) && !(f == SURF_MENU && e.y < 60);
+}
+static bool pull_take(const TouchEv &e, int dx, int dy) {
+  if (drag_on || drag == DRAG_OPEN || drag == DRAG_NONE || (abs(dx) <= TAP_SLOP && abs(dy) <= TAP_SLOP) || !pull_at(drag_0)) return false;
+  const bool flat = abs(dx) >= abs(dy);
+  if (pulled.way == W_PULL_X && !flat) return false;
+  if (pulled.way == W_PULL_Y && flat) return false;
+  if (flat && (drag_0.x < PULL_EDGE || drag_0.x >= LCD_W - PULL_EDGE)) return false;
+  return drag = DRAG_PULL, drag_on = true, pull_send(P_START, drag_0), true;
+}
 static void drag_to(const TouchEv &e) {
   const int dx = e.x - drag_0.x, dy = e.y - drag_0.y, ms = max(1, (int)(e.ms - drag_0.ms));
-  if ((drag == DRAG_WAIT || drag == DRAG_MAYBE) && !drag_on && abs(dx) > TAP_SLOP && abs(dx) >= abs(dy)) {
+  if (drag != DRAG_PULL) pull_take(e, dx, dy);
+  if (drag == DRAG_PULL) {
+    if (e.x != pull_was.x || e.y != pull_was.y) pull_send(P_MOVE, e);
+    return;
+  }
+  if ((drag == DRAG_WAIT || drag == DRAG_MAYBE || (drag == DRAG_CLOSE && open_all(*drag_sheet))) && !drag_on && abs(dx) > TAP_SLOP && abs(dx) >= abs(dy)) {
     const Surface f = themed_now();
     if (f != SURF_N && zone_at(f, drag_0.x, drag_0.y, false, slide) && slide.act == Z_SLIDE) drag = DRAG_SLIDE, drag_on = true;
   }
@@ -77,7 +100,7 @@ static void drag_to(const TouchEv &e) {
     if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
       faces_lock();
       const Note *const k = note_of(peek.id);
-      const bool can = k && k->flags & NOTE_CLEARABLE;
+      const bool can = k && k->flags & NOTE_CLEARABLE && !themed(SURF_PEEK);
       faces_unlock();
       drag = can ? DRAG_CARD : DRAG_NONE, drag_on = true;
       if (can) card_take(peek.id);
@@ -97,12 +120,12 @@ static void drag_to(const TouchEv &e) {
   }
   if (!drag_on && abs(dx) > SIDE_SLOP && abs(dx) > 2 * abs(dy)) {
     if (drag == DRAG_CLOSE) {
-      const uint32_t id = drag_sheet == &notes && open_all(notes) && drag_0.y < LCD_H - NOTE_HANDLE ? note_at(drag_0.y, true) : 0;
+      const uint32_t id = drag_sheet == &notes && open_all(notes) && drag_0.y < LCD_H - NOTE_HANDLE && !themed(SURF_NOTES) ? note_at(drag_0.y, true) : 0;
       drag = id ? DRAG_CARD : DRAG_NONE, drag_on = true;
       if (id) card_take(id);
       return;
     }
-    if (view == HOME) dx > 0 && set.calls ? calls_open() : go(W_OPEN), side_to = -copysignf(LCD_W, dx);
+    if (view == HOME) dx > 0 && set.calls ? calls_open() : go(W_OPEN), side_to = -copysignf(LCD_W, dx), shift.on = false;
     drag = DRAG_SIDE, drag_on = true;
     return drag_to(e);
   }
@@ -137,10 +160,12 @@ static void on_touch(const TouchEv &e) {
     else if (view_end()) {}
     else if (e.y < PULL_FAST_Y) take(notes, DRAG_MAYBE);
     else if (bottom < PULL_FAST_Y && view == HOME) take(apps, DRAG_MAYBE);
+    if (drag != DRAG_OPEN && pull_at(e) && pulled.way == W_PULL_NOW && e.x >= PULL_EDGE && e.x < LCD_W - PULL_EDGE) drag = DRAG_PULL, drag_on = true, pull_send(P_START, e);
   } else if (e.type == T_UP) {
     if (drag != DRAG_NONE && e.id == drag_0.id) {
-      drag_to(e);
-      if (drag == DRAG_SLIDE) {
+      if (drag != DRAG_PULL) drag_to(e);
+      if (drag == DRAG_PULL) pull_send(P_END, e);
+      else if (drag == DRAG_SLIDE) {
         save();
         if (!strcmp(slide.arg, "haptic")) haptics_touch(set.touch);
       }
@@ -202,7 +227,7 @@ static bool motion_poll() {
   bool moving = notes_moving();
   for (Sheet *h : {&notes, &apps}) {
     if (dragged(*h) || h->at == h->to) continue;
-    h->at += (h->to - h->at) * 0.35f;
+    h->at += (h->to - h->at) * glide_part(h == &notes ? M_NOTES : M_APPS, dt, 0.35f);
     if (fabsf(h->to - h->at) < 2) h->at = h->to;
     moving = redraw = true;
   }
@@ -213,7 +238,7 @@ static bool motion_poll() {
     moving = redraw = true;
   }
   if (drag != DRAG_SIDE && side != side_to) {
-    side += (side_to - side) * 0.35f;
+    side += (side_to - side) * glide_part(view == W_CALLS ? M_CALLS : view == W_OPEN ? M_OPENED : M_SIDE, dt, 0.35f);
     if (fabsf(side_to - side) < 2) side = side_to;
     if (side == side_to && side != 0) go(HOME);
     moving = redraw = true;

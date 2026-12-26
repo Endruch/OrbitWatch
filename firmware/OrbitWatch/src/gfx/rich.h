@@ -10,7 +10,7 @@ struct PicRef { uint32_t id; uint8_t w; };
 struct Rich { int n; PicRef v[RICH_PICS]; };
 struct Line { uint16_t at, n; bool more; };
 
-static const Pic *pic_of(uint32_t id);
+static const Pic *(*pic_get)(uint32_t id);
 
 static size_t pic_size(int w, int h, bool color) { return sizeof(Pic) + (color ? w * h * 2 : 0) + (w * h + 1) / 2; }
 static void pic_draw(const Pic &p, int x, int y, uint32_t c) {
@@ -95,7 +95,7 @@ static void rich_line(const Font &f, const Rich &r, const char *s, const Line &l
     if (k >= PIC_MARK && k < PIC_MARK + (uint32_t)r.n) {
       flush();
       const PicRef &q = r.v[k - PIC_MARK];
-      if (const Pic *pic = pic_of(q.id)) pic_draw(*pic, x, y - pic->h / 2, c);
+      if (const Pic *pic = pic_get ? pic_get(q.id) : nullptr) pic_draw(*pic, x, y - pic->h / 2, c);
       x += q.w;
       continue;
     }

@@ -40,7 +40,7 @@ static void screen_poll() {
     lcd_dim(0), lcd_sleep(), screen = ASLEEP;
     face_now();
     Serial.println("screen: asleep");
-  } else if (screen == WAKING && lcd_wake() && (!face_asked || millis() - active_ms > 250)) {
+  } else if (screen == WAKING && lcd_wake() && !theme_waits() && (!face_asked || millis() - active_ms > 250)) {
     screen = AWAKE;
     draw(), redraw = false;
     lcd_dim(lcd_level);

@@ -81,6 +81,7 @@ static const Pic *pic_of(uint32_t id) {
   const int i = id ? pic_find(id) : -1;
   return i < 0 ? nullptr : pics_v[i].pic;
 }
+static const bool pics_given = (pic_get = pic_of, true);
 static bool rich_has(const Rich &r, uint32_t id) {
   for (int i = 0; i < r.n; i++)
     if (r.v[i].id == id) return true;
@@ -171,6 +172,27 @@ static const Note *note_of(uint32_t id) {
   const int i = slot_find(id);
   return i < 0 ? nullptr : notes_v[i].note;
 }
+static bool note_words(const char *what, uint32_t id, int nth, const Rich *&r, const char *&s) {
+  static const Rich NONE = {};
+  r = &NONE, s = nullptr;
+  if (!strcmp(what, "phrase")) {
+    if (phrases && nth >= 0 && nth < phrases->n) r = &phrases->pics, s = phrases->s[nth];
+    return s;
+  }
+  const Note *const k = note_of(id);
+  if (!k) return false;
+  if (!strcmp(what, "app")) s = k->app;
+  else if (!strcmp(what, "title")) r = &k->pics, s = k->title;
+  else if (!strcmp(what, "brief")) r = &k->pics, s = *k->brief ? k->brief : k->text;
+  else if (!strcmp(what, "text")) r = &k->pics, s = *k->text ? k->text : k->brief;
+  else if (!strcmp(what, "action") && nth >= 0 && nth < k->acts_n) s = k->acts[nth].label;
+  return s;
+}
+static uint32_t note_badge(uint32_t id) {
+  const Note *const k = note_of(id);
+  return k && pic_of(k->icon) ? k->icon : 0;
+}
+static const bool words_given = (rich_words = note_words, rich_badge = note_badge, true);
 static int cleared_find(uint32_t id) {
   for (int i = 0; i < cleared_n; i++)
     if (cleared[i].id == id) return i;

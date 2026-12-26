@@ -1,4 +1,5 @@
 #pragma once
+#include "themed.h"
 #include "widgets.h"
 
 #define CHARGE_MS 5000
@@ -11,6 +12,7 @@ static void charge_off() {
   if (charge_on) charge_on = false, redraw = true;
 }
 static void draw_charge() {
+  if (themed(SURF_CHARGE)) return fill(BG), themed_draw(SURF_CHARGE, 0);
   const int pct = bat_pct, x = LCD_W / 2, y = 190;
   const uint32_t c = bat_charging ? OK : INK;
   fill(BG);
