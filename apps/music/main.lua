@@ -1,4 +1,4 @@
-local INK, DIM, BLUE, ACTION, ORANGE = 0xF1F4EF, 0xA0AABA, 0x4C8DFF, 0x73AAFF, 0xFF9F43
+local INK, DIM, BLUE, ORANGE = 0xF1F4EF, 0xA0AABA, 0x4C8DFF, 0xFF9F43
 local OFF, TRACK = 0x3A3C42, 0x2A3240
 local X0, X1, BAR_Y, KEYS_Y = 62, 348, 337, 258
 
@@ -85,7 +85,6 @@ function draw(w)
   elseif p.at > 0 then
     put("body", clock(p.at), 205, 371, DIM, 300, 0.8)
   end
-  if p.coming ~= "" then put("body", word("up_next") .. " · " .. p.coming, 205, 435, ACTION, 300, 0.86) end
 end
 
 local function within(x, y, cx, cy, rx, ry) return math.abs(x - cx) <= rx and math.abs(y - cy) <= ry end
@@ -101,7 +100,7 @@ function tap(x, y, w)
   end
   if not p.on then return false end
   if p.prev and within(x, y, 97, KEYS_Y, 54, 50) then return player("prev") end
-  if p.next and (within(x, y, 313, KEYS_Y, 54, 50) or (p.coming ~= "" and within(x, y, 205, 435, 150, 30))) then return player("next") end
+  if p.next and within(x, y, 313, KEYS_Y, 54, 50) then return player("next") end
   if p.seek and p.length > 0 and within(x, y, 205, BAR_Y, 163, 26) then
     local at = math.floor(p.length * math.min(1, math.max(0, (x - X0) / (X1 - X0))))
     if not player("seek", at) then return false end

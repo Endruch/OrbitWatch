@@ -39,7 +39,7 @@ int main(int c, char **v) {
   PlayerNow p; CK(player_look(p) && p.at >= 84000 && p.at < 85500); const uint32_t was = p.at; run(3000); CK(player_look(p) && p.at - was >= 2990 && p.at - was < 3100);
   sent.clear(), tap(205, 258); CK(asked(PLAYER_DO_PAUSE, 7)); shot("guess");
   CK(tell(frame(29, 7, 88000, 224000, 100, "Night Transit", "Lumen Park", "Low Tide")) == 0); run(2000); CK(player_look(p) && p.at == 88000 && !p.runs); shot("paused");
-  sent.clear(), tap(205, 258); CK(asked(PLAYER_DO_PLAY, 7)); tap(97, 258); CK(asked(PLAYER_DO_PREV, 7)); tap(313, 258); CK(asked(PLAYER_DO_NEXT, 7)); tap(205, 435); CK(asked(PLAYER_DO_NEXT, 7));
+  sent.clear(), tap(205, 258); CK(asked(PLAYER_DO_PLAY, 7)); tap(97, 258); CK(asked(PLAYER_DO_PREV, 7)); tap(313, 258); CK(asked(PLAYER_DO_NEXT, 7)); sent.clear(), tap(205, 435); CK(sent.empty());
   tap(205, 337); CK(asked(PLAYER_DO_SEEK, 7, 112000)); tap(50, 337); CK(asked(PLAYER_DO_SEEK, 7, 0));
   CK(tell(frame(3, 8, 5000, 0, 150, "\u041E\u0447\u0435\u043D\u044C \u0434\u043B\u0438\u043D\u043D\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043F\u0435\u0441\u043D\u0438 \u043D\u0430", "\u0413\u0440\u0443\u043F\u043F\u0430 \u0441 \u0434\u043B\u0438\u043D\u043D\u044B\u043C \u0438\u043C\u0435\u043D\u0435\u043C", "")) == 0); run(2000); shot("long");
   CK(player_look(p) && p.at > 7900 && p.at < 8300); tap(97, 258), tap(313, 258), tap(205, 337); CK(sent.empty());
