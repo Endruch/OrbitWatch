@@ -28,7 +28,7 @@ data class Look(
 
     companion object {
         private val KEYS = listOf("background", "panel", "sheet", "off", "text", "dim", "accent", "tint", "second")
-        val OWN = of(listOf(0x000000, 0x1C1E22, 0x101114, 0x3A3C42, 0xFFFFFF, 0x8A8F98, 0x4C8DFF, 0x1E3358, 0xFF9F43))
+        val OWN = of(listOf(0x000000, 0x1C1E22, 0x101114, 0x3A3C42, 0xF1F4EF, 0xA0AABA, 0x4C8DFF, 0x1E3358, 0xFF9F43))
 
         private fun of(c: List<Int>) = c.map { SOLID or it }.let { Look(it[0], it[1], it[2], it[3], it[4], it[5], it[6], it[7], it[8]) }
 

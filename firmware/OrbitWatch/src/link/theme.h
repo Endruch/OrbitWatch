@@ -6,7 +6,7 @@ struct Theme {
   char id[ID_MAX + 1];
   ThemeColors rgb;
 };
-static const uint32_t THEME_OWN[THEME_COLORS] = {0x000000, 0x1C1E22, 0x101114, 0x3A3C42, 0xFFFFFF, 0x8A8F98, 0x4C8DFF, 0x1E3358};
+static const uint32_t THEME_OWN[THEME_COLORS] = {0x000000, 0x1C1E22, 0x101114, 0x3A3C42, 0xF1F4EF, 0xA0AABA, 0x4C8DFF, 0x1E3358};
 static uint32_t pal[THEME_COLORS];
 static Theme theme_now, theme_next;
 static volatile bool theme_changed;
