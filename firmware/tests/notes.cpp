@@ -82,7 +82,7 @@ int main(int c, char **v) {
   out_dir = v[1], host_dir(), on_restart = [] {};
   setup(), faces_ready = true, store_start(""), set.sleep = 5, bat_pct = 87, st = CONNECTED, run(300);
   CK(ask(OP_NOTES_INFO, {}) == ST_OK && ans[5] == NOTES_MAX);
-  open_list(); CK(notes.at == NOTES_EMPTY); shot("empty"); tap(205, 480); CK(!out(notes));
+  open_list(); CK(notes.at == LCD_H); shot("empty"); tap(205, 480); CK(!out(notes));
 
   const std::string ru = "\u041f\u0440\u0438\u0432\u0435\u0442! \u0411\u0443\u0434\u0435\u0448\u044c \u0441\u0435\u0433\u043e\u0434\u043d\u044f \u0432\u0435\u0447\u0435\u0440\u043e\u043c \u0434\u043e\u043c\u0430? \u0425\u043e\u0447\u0443 \u0437\u0430\u0435\u0445\u0430\u0442\u044c \u0438 \u0437\u0430\u0431\u0440\u0430\u0442\u044c \u043a\u043d\u0438\u0433\u0438";
   N chat = make(1, "Messenger", "\u0410\u043d\u043d\u0430 \u041f\u0435\u0442\u0440\u043e\u0432\u0430", ru + " \uE000", "\u0410\u043d\u043d\u0430: 1\n\u0410\u043d\u043d\u0430: " + ru + " \uE000\uE001", {{1, "Reply"}, {0, "Mark as read"}}, 1, {{77, 28}, {78, 30}}, 99);
@@ -95,7 +95,7 @@ int main(int c, char **v) {
   CK(give(ITEM_PIC, 77, pic(28, 30, true)) == ST_OK && give(ITEM_PIC, 78, pic(30, 30, false)) == ST_OK && give(ITEM_PIC, 99, pic(44, 44, true)) == ST_OK);
   CK(ask(OP_NOTES_PICS, q) == ST_OK && ans[3] == 0 && pics_n == 3);
   { Bytes bad = pic(28, 30, true); bad.pop_back(); CK(give(ITEM_PIC, 80, bad) == ST_BAD_PACKAGE && pics_n == 3); }
-  open_list(); CK(notes.at == NOTES_MOST); shot("list"); CK(shown() == 3 && notes_end() > 0);
+  open_list(); CK(notes.at == LCD_H); shot("list"); CK(shown() == 3 && notes_end() > 0);
   tap(205, 120); CK(view == W_NOTE && note_id == 1 && !out(notes)); shot("chat");
   sent.clear(); tap(205, note_row_y(1) - (int)scroll); if (sent.empty()) { drag_(205, 400, 205, 200, 300); tap(205, note_row_y(1) - (int)scroll); }
   CK(sent.size() == 1 && sent[0].size() == 21 && sent[0][0] == OP_NOTE_DO && sent[0][14] == NOTE_PRESS && sent[0][15] == 1 && get32(&sent[0][10]) == crc(chat.b)); shot("asked");
@@ -129,7 +129,7 @@ int main(int c, char **v) {
   chat = make(1, "Messenger", "T", "new", "new", {{1, "Reply"}}); CK(post({chat, fix}, 1) == ST_OK); run(800); CK(screen == AWAKE && peek.on); run(7000); CK(screen == ASLEEP && !peek_out());
   chat = make(1, "Messenger", "T", "new2", "new2", {{1, "Reply"}}); CK(post({chat, fix}, 1) == ST_OK); run(800); drag_(205, 120, 205, 30, 150); CK(!peek_out() && screen == AWAKE); run(8000); CK(screen == AWAKE);
   chat = make(1, "Messenger", "T", "side", "side"); CK(post({chat, fix}, 1) == ST_OK); run(800); sent.clear(); drag_(205, 120, 350, 120, 150); CK(!peek_out() && view == HOME && shown() == 1 && sent.size() == 1 && sent[0][14] == NOTE_CLEAR); ask(OP_NOTE_DONE, done(sent[0], 0));
-  { std::vector<N> w{make(51, "A", "1", "", ""), make(52, "A", "2", "", ""), make(53, "A", "3", "", "")}; CK(post(w) == ST_OK); open_list(); shot("three"); sent.clear(); id++; for (int i = 0; i < 2; i++) { tp_now = {T_NONE, ++id, 100, 100, T}, tp_send(T_DOWN, id, 100, 100, T), loop(); pt(300, 100), loop(), loop(); tp_send(T_UP, id, 300, 100, T); run(i ? 900 : 20); } CK(shown() == 1 && sent.size() == 2); run(300); CK(notes.at == notes_h()); shot("one"); tap(205, 450); CK(!out(notes)); }
+  { std::vector<N> w{make(51, "A", "1", "", ""), make(52, "A", "2", "", ""), make(53, "A", "3", "", "")}; CK(post(w) == ST_OK); open_list(); shot("three"); sent.clear(); id++; for (int i = 0; i < 2; i++) { tp_now = {T_NONE, ++id, 100, 100, T}, tp_send(T_DOWN, id, 100, 100, T), loop(); pt(300, 100), loop(), loop(); tp_send(T_UP, id, 300, 100, T); run(i ? 900 : 20); } CK(shown() == 1 && sent.size() == 2); run(300); CK(notes.at == LCD_H); shot("one"); tap(205, 480); CK(!out(notes)); }
   chat = make(1, "Messenger", "T", "new3", "new3", {{1, "Reply"}}); CK(post({chat, fix}, 1) == ST_OK); run(800); tap(205, 120); CK(view == W_NOTE && !peek_out());
   chat = make(1, "Messenger", "T", "new4", "new4", {{1, "Reply"}}); CK(post({chat, fix}, 1) == ST_OK); CK(!peek_out() && note_rev == crc(chat.b)); CK(post({fix}) == ST_OK); CK(view == HOME); run(600); CK(open_all(notes)); tap(205, 480);
   { N b = make(9, "a", "b", "c", "d"); Bytes keep = b.b; std::vector<N> w{b}; CK(list(w) == ST_OK);

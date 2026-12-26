@@ -5,8 +5,6 @@
 #include "widgets.h"
 
 #define NOTE_Y 40
-#define NOTES_MOST 400
-#define NOTES_EMPTY 140
 #define NOTE_GAP 12
 #define NOTE_PAD 22
 #define NOTE_HANDLE 40
@@ -60,15 +58,13 @@ template <class F> static int notes_each(F f) {
     if (note_shown(notes_v[i])) f(*notes_v[i].note, y), y += note_h(*notes_v[i].note) + NOTE_GAP;
   return y;
 }
-static int notes_all() {
+static int notes_end() {
   faces_lock();
   int y = notes_each([](const Note &, int) {}) + (int)nlist;
   if (notes_clearable()) y += 72 + NOTE_GAP;
   faces_unlock();
-  return y == NOTE_Y ? NOTES_EMPTY : y + NOTE_HANDLE;
+  return max(0, y - (LCD_H - NOTE_HANDLE));
 }
-static int notes_h() { return min(notes_all(), NOTES_MOST); }
-static int notes_end() { return max(0, notes_all() - NOTES_MOST); }
 static bool note_there(uint32_t id) {
   faces_lock();
   const int i = slot_find(id);
@@ -87,8 +83,9 @@ static uint32_t note_at(int y, bool clearable = false) {
 }
 
 static void draw_notes() {
-  const int h = (int)notes.at, dy = min(0, h - notes_h());
-  rrect(0, -48, LCD_W, h + 48, 44, SHADE_BG);
+  const int h = (int)notes.at, dy = h - LCD_H;
+  if (open_all(notes)) fill(SHADE_BG);
+  else rrect(0, -48, LCD_W, h + 48, 44, SHADE_BG);
   const int band = clip1;
   clip1 = max(clip0, min(clip1, h - NOTE_HANDLE));
   bool any = false;
@@ -98,7 +95,7 @@ static void draw_notes() {
     if (y + dy < h) note_card(k, y + dy);
     draw_dx = 0;
   });
-  if (!any) text_in(f_mid, tr(L_no_notifications), LCD_W / 2, 70 + dy, RW, DIM);
+  if (!any) text_in(f_mid, tr(L_no_notifications), LCD_W / 2, LCD_H / 2 + dy, RW, DIM);
   else if (notes_clearable()) button(end + 36 + dy, tr(armed(ARM_CLEAR) ? L_tap_again : L_clear), armed(ARM_CLEAR) ? BAD : PANE, armed(ARM_CLEAR) ? 0x000000 : INK);
   clip1 = band;
   rrect(LCD_W / 2 - 30, h - 26, 60, 6, 3, OFFC);
@@ -123,7 +120,7 @@ static void note_open(uint32_t id) {
 }
 static void note_back(bool list = true) {
   go(note_from);
-  if (list) sheet_set(notes, notes_h(), true);
+  if (list) sheet_set(notes, LCD_H, true);
 }
 static int note_rows(const Note &k) { return k.acts_n + (k.flags & NOTE_CLEARABLE ? 1 : 0); }
 static int note_row_y(int i) { return 188 + note_head_n * 40 + note_body_n * 33 + 52 + i * NOTE_ROW; }
@@ -202,7 +199,7 @@ static void tap_reply(int x, int y) {
 
 static void tap_notes(int, int y) {
   if (!open_all(notes)) return;
-  if (y >= notes.at - NOTE_HANDLE) return sheet_set(notes, 0);
+  if (y >= LCD_H - NOTE_HANDLE) return sheet_set(notes, 0);
   if (const uint32_t id = note_at(y)) return note_open(id);
   faces_lock();
   const int end = notes_each([](const Note &, int) {});
@@ -293,10 +290,6 @@ static void notes_watch() {
     if (!out(notes)) nlist = nlist_to = 0;
     else if (nlist_to > notes_end()) nlist_to = notes_end();
     if ((view == W_NOTE || view == W_REPLY) && scroll_to > view_end()) scroll_to = view_end();
-  }
-  if (const int h = notes.to > 0 ? notes_h() : 0; notes.to != h) {
-    if (notes.at == notes.to && h > notes.to) notes.at = h;
-    notes.to = h, redraw = true;
   }
   if (note_asked.state == DIAL_FAILED && note_asked.ms && millis() - note_asked.ms > NOTE_WHY_MS) note_asked.ms = 0, note_asked.state = DIAL_IDLE, redraw = true;
   if (peek.on && screen == AWAKE && drag != DRAG_PEEK && drag != DRAG_CARD && millis() - peek.ms > PEEK_MS) {

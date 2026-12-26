@@ -140,7 +140,7 @@ int main(int c, char **v) {
   st = CONNECTED, run(50), tap(205, 440); CK(keys == 0); face_ask(OP_USE, "digital"), run(50);
   tap(205, 440); CK(keys == 1 && key_last == KEY_PLAY); tap(60, 440); CK(key_last == KEY_PREV); tap(350, 440); CK(keys == 3 && key_last == KEY_NEXT); tap(205, 300); CK(keys == 3); st = WAITING, run(50);
   palm(); CK(screen == ASLEEP); tap(200, 200); CK(FACE);
-  drag_(205, 10, 205, 300, 250); CK(open_all(notes) && notes.at < LCD_H); drag_(205, 400, 205, 100, 300); CK(FACE); drag_(205, 495, 205, 200, 250); CK(apps.at == LCD_H); tap(110, 160); CK(view == W_SETTINGS); drag_(205, 495, 205, 200, 250); CK(!out(apps)); drag_(205, 400, 205, 100, 150); CK(!out(apps)); CK(view == W_SETTINGS); drag_(60, 250, 350, 250, 200); CK(FACE);
+  drag_(205, 10, 205, 300, 250); CK(open_all(notes)); drag_(205, 400, 205, 100, 300); CK(FACE); drag_(205, 495, 205, 200, 250); CK(apps.at == LCD_H); tap(110, 160); CK(view == W_SETTINGS); drag_(205, 495, 205, 200, 250); CK(!out(apps)); drag_(205, 400, 205, 100, 150); CK(!out(apps)); CK(view == W_SETTINGS); drag_(60, 250, 350, 250, 200); CK(FACE);
   drag_(205, 250, 205, 250, 900); tap(110, CARD_X_Y); CK(faces_n == 2 && armed(ARM_FACE)); run(3500); CK(!armed(ARM_FACE));
   tap(110, CARD_X_Y), tap(300, CARD_X_Y); CK(faces_n == 2); tap(300, CARD_X_Y); CK(faces_n == 1 && !strcmp(face_cur, "dial") && view == W_FACES); run(50); shot("one");
   tap(205, CARD_X_Y), tap(205, CARD_X_Y); CK(faces_n == 1); tap(205, 240); CK(FACE);

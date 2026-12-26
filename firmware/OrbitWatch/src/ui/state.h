@@ -90,9 +90,7 @@ static void go(View v) {
 }
 static bool dragged(const Sheet &h) { return (drag == DRAG_OPEN || drag == DRAG_CLOSE) && drag_on && drag_sheet == &h; }
 static bool out(const Sheet &h) { return h.at > 0.5f || h.to > 0; }
-static int notes_h();
-static int sheet_h(const Sheet &h) { return &h == &notes ? notes_h() : LCD_H; }
-static bool open_all(const Sheet &h) { return h.at > sheet_h(h) - 1; }
+static bool open_all(const Sheet &h) { return h.at > LCD_H - 1; }
 static void sheet_set(Sheet &h, float to, bool at_once = false) {
   pressed();
   h.to = to;

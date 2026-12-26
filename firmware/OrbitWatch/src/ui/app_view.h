@@ -37,7 +37,7 @@ static void app_watch(const tm &now) {
   }
   if (app_hit) app_hit = false, haptics_touch(set.haptic);
   if (app_dirty) app_dirty = false, redraw = redraw || view == W_APP;
-  if (view != W_APP || screen != AWAKE || (notes.to > 0 && open_all(notes)) || open_all(apps) || !app_loaded(app_id)) return;
+  if (view != W_APP || screen != AWAKE || open_all(notes) || open_all(apps) || !app_loaded(app_id)) return;
   FaceState s = face_state_now(now, true);
   s.sec = now.tm_sec;
   app_update(s);
