@@ -21,6 +21,7 @@ PARTS = {
     "faces": ("faces-", ["faces"], "Faces"),
     "watchapps": ("watchapps-", ["apps"], "Watch apps"),
 }
+HEAD = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
 SDK = os.path.expanduser("~/Library/Android/sdk")
 
 
@@ -62,7 +63,7 @@ def next_tag(part):
     prefix, old = PARTS[part][0], tags(part)
     if part in PACKAGES:
         return prefix + str(number(old[-1], prefix)[0] + 1 if old else 1)
-    return prefix + version(part, "HEAD")
+    return prefix + version(part, HEAD)
 
 
 def manifests(folder, ref):
@@ -75,14 +76,14 @@ def sources(path, man):
 
 
 def changed(since, paths):
-    return git("diff", "--name-only", since, "HEAD", "--", *paths).split("\n") if since else []
+    return git("diff", "--name-only", since, HEAD, "--", *paths).split("\n") if since else []
 
 
 def problems(part):
     old, tag, found = tags(part), next_tag(part), []
     last = old[-1] if old else None
     if part in PACKAGES:
-        now = manifests(PACKAGES[part], "HEAD")
+        now = manifests(PACKAGES[part], HEAD)
         was = manifests(PACKAGES[part], last) if last else {}
         for path, man in now.items():
             before = was.get(path)
@@ -92,8 +93,8 @@ def problems(part):
         prefix = PARTS[part][0]
         if last and number(tag, prefix) <= number(last, prefix):
             found.append(f"the version is {tag[len(prefix):]}, {last} is released: raise it first")
-        if part == "app" and last and code("HEAD") <= code(last):
-            found.append(f"versionCode is {code('HEAD')}, as in {last} or lower: raise it first")
+        if part == "app" and last and code(HEAD) <= code(last):
+            found.append(f"versionCode is {code(HEAD)}, as in {last} or lower: raise it first")
     return found
 
 
@@ -110,7 +111,7 @@ def status():
 def clean_copy(folder):
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
-    blob = subprocess.run(["git", "-C", ROOT, "archive", "HEAD"], check=True, capture_output=True).stdout
+    blob = subprocess.run(["git", "-C", ROOT, "archive", HEAD], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(blob)) as t:
         t.extractall(folder, filter="data")
 
@@ -181,7 +182,7 @@ def packages(part, src, out, tag):
 
 
 def make(part, force):
-    if part in PACKAGES and not manifests(PACKAGES[part], "HEAD"):
+    if part in PACKAGES and not manifests(PACKAGES[part], HEAD):
         raise SystemExit(f"nothing to release: no packages in {PACKAGES[part]}/")
     tag, found = next_tag(part), problems(part)
     for p in found:
@@ -207,12 +208,12 @@ def make(part, force):
         f.write(notes)
     title = PARTS[part][2] + " " + tag[len(PARTS[part][0]):]
     latest = "true" if part == "firmware" else "false"
-    print(f"\n{where}: {len(files)} files and SHA256SUMS, from {git('rev-parse', '--short', 'HEAD')}")
+    print(f"\n{where}: {len(files)} files and SHA256SUMS, from {HEAD}")
     print("\nNot published. The notes to complete first: " + where + ".md. Then:\n")
     if found:
         print("  not with the problems above")
         return
-    print(f"  git tag {tag} {git('rev-parse', '--short', 'HEAD')}\n  git push origin main {tag}")
+    print(f"  git tag {tag} {HEAD}\n  git push origin main {tag}")
     print(f"  gh release create {tag} --verify-tag --latest={latest} --title '{title}' --notes-file {where}.md {where}/*")
 
 
