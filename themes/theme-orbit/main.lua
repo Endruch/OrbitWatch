@@ -381,6 +381,7 @@ function menu(w, v)
   if v.fresh then editing, asked = false, nil end
   scroll((#v.items - 1) * STEP, STEP)
   wheel(v, v.at / STEP, {0.84, 0.45, 0.36}, function(app, x, y, k, light) icon(app.id, app.name, x, y, k, light) end)
+  if asked then return end
   rect(0, 0, 410, 26, 0, 0)
   grip(14)
   zone("back", 0, 0, 410, 40)
