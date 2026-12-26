@@ -125,6 +125,7 @@ class Radio:
         def off(_):
             if self.link is c:
                 self.link = None
+                self.asked.set()
                 if self.answer and not self.answer.done():
                     self.answer.set_result(False)
                 tell("off")
@@ -133,6 +134,22 @@ class Radio:
             if c.is_encrypted:
                 tell("auth", int(c.authenticated), bonds())
 
+        async def alive():
+            while self.link is c:
+                try:
+                    await asyncio.wait_for(self.device.get_remote_le_features(c), 5)
+                except asyncio.TimeoutError:
+                    say("the phone does not answer, the link is lost")
+                    try:
+                        await asyncio.wait_for(c.disconnect(), 2)
+                    except Exception:
+                        pass
+                    off(0)
+                except Exception as e:
+                    say("link check", repr(e))
+                await asyncio.sleep(5)
+
+        self.watch = asyncio.ensure_future(alive())
         c.on("disconnection", off)
         c.on("connection_encryption_change", encrypted)
         c.on("pairing", lambda *_: tell("bonds", bonds()))
