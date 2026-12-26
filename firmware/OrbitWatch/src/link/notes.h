@@ -63,6 +63,7 @@ static uint8_t notes_ch;
 static bool notes_synced;
 static volatile bool notes_changed;
 static volatile uint32_t notes_alert, notes_ms;
+static volatile bool notes_hush;
 static struct { bool on; uint8_t kind, ch; uint32_t id, crc; uint16_t size, got; uint8_t *b; } item;
 
 static bool notes_op(uint8_t op) { return op >= OP_NOTES_INFO && op <= OP_NOTES_LAST; }
@@ -308,7 +309,7 @@ static void item_end(Answer &a, uint8_t ch, const uint8_t *p, size_t n) {
   if (!k) return a.fail(ST_BAD_PACKAGE, "");
   if (notes_v[i].note) store_mem_free(notes_v[i].note);
   notes_v[i].note = k, notes_changed = true;
-  if (alert) notes_alert = id;
+  if (alert) notes_hush = p[9] & 2, notes_alert = id;
   Serial.printf("notes: %08lx taken, %u bytes%s\n", (unsigned long)id, item.size, alert ? ", new" : "");
 }
 static void ask_set(DialState s, uint8_t why) {

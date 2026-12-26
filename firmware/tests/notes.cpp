@@ -61,10 +61,10 @@ static int give(int kind, uint32_t id, const Bytes &b, int alert = 0) {
   }
   return ask(OP_ITEM_END, last(kind, id, crc(b), alert));
 }
-static int post(const std::vector<N> &v, uint32_t alert = 0) {
+static int post(const std::vector<N> &v, uint32_t alert = 0, int how = 1) {
   if (int e = list(v)) return e;
   const uint32_t want = need;
-  for (size_t i = 0; i < v.size(); i++) if (want >> i & 1) if (int e = give(ITEM_NOTE, v[i].id, v[i].b, v[i].id == alert)) return e;
+  for (size_t i = 0; i < v.size(); i++) if (want >> i & 1) if (int e = give(ITEM_NOTE, v[i].id, v[i].b, v[i].id == alert ? how : 0)) return e;
   run(30); return 0;
 }
 static Bytes pic(int w, int h, bool color) {
@@ -90,6 +90,9 @@ int main(int c, char **v) {
   N fix = make(3, "System", "", "Cannot be cleared", "", {}, 0);
   CK(post({chat, mail, fix}, 1) == ST_OK); CK(peek.on && notes_alert == 0 && hap_asked == 180);
   run(500); CK(peek.at == 1); shot("peek"); run(7000); CK(!peek_out() && screen == AWAKE && view == HOME);
+  { N other = make(1, "Messenger", "Hush", "Quiet", "Quiet", {}, 1); hap_asked = 0;
+    CK(post({other, mail, fix}, 1, 3) == ST_OK); CK(peek.on && notes_alert == 0 && hap_asked == 0); run(7000); CK(!peek_out());
+    CK(post({chat, mail, fix}) == ST_OK); CK(!peek.on); }
   Bytes q; u(q, 3, 1), u(q, 77, 4), u(q, 78, 4), u(q, 99, 4);
   CK(ask(OP_NOTES_PICS, q) == ST_OK && ans[3] == 7);
   CK(give(ITEM_PIC, 77, pic(28, 30, true)) == ST_OK && give(ITEM_PIC, 78, pic(30, 30, false)) == ST_OK && give(ITEM_PIC, 99, pic(44, 44, true)) == ST_OK);

@@ -13,7 +13,7 @@ import java.util.Base64
 
 data class CallSettings(val log: Boolean = false, val names: Boolean = false, val dial: Boolean = false)
 
-data class NoteSettings(val on: Boolean = false, val ongoing: Boolean = false, val muted: Set<String> = emptySet(), val phrases: List<String>? = null)
+data class NoteSettings(val on: Boolean = false, val ongoing: Boolean = false, val muted: Set<String> = emptySet(), val phrases: List<String>? = null, val still: Boolean = false, val stillBuzz: Boolean = false)
 
 data class Snapshot(val hello: Hello, val items: List<Installed>, val at: Long)
 
@@ -42,9 +42,11 @@ class Store(context: Context) {
         get() = NoteSettings(
             p.getBoolean("notes_on", false), p.getBoolean("notes_ongoing", false), p.getStringSet("notes_muted", null).orEmpty().toSet(),
             p.getString("notes_phrases", null)?.let { s -> JSONArray(s).let { a -> List(a.length()) { a.getString(it) } } },
+            p.getBoolean("notes_still", false), p.getBoolean("notes_still_buzz", false),
         )
         set(v) = p.edit {
             putBoolean("notes_on", v.on).putBoolean("notes_ongoing", v.ongoing).putStringSet("notes_muted", v.muted)
+            putBoolean("notes_still", v.still).putBoolean("notes_still_buzz", v.stillBuzz)
             putString("notes_phrases", v.phrases?.let { JSONArray(it).toString() })
         }
 

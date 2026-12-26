@@ -256,7 +256,7 @@ class Session private constructor(private val context: Context, private val scop
         for (n in now.notes.filter { it.note.id in need }.sortedByDescending { it.note.id in now.alerts }) {
             if (n.note.icon != 0) picture(n.note.icon)
             n.pictures.keys.take(EARLY).forEach { picture(it) }
-            give(n.item, n.note.id in now.alerts)
+            give(n.item, n.note.id in now.alerts, n.note.id in now.hushed)
             Notes.sent(setOf(n.note.id))
             if (newer()) return
         }
@@ -269,9 +269,9 @@ class Session private constructor(private val context: Context, private val scop
 
     private fun newer() = notesWanted.tryReceive().isSuccess.also { if (it) notesWanted.trySend(Unit) }
 
-    private suspend fun give(item: Item, alert: Boolean = false) {
+    private suspend fun give(item: Item, alert: Boolean = false, hushed: Boolean = false) {
         try {
-            client.sendItem(item, alert)
+            client.sendItem(item, alert, hushed)
         } catch (e: WatchRefused) {
             Log.w(GattLink.TAG, "${item.kind} of ${item.bytes.size}: ${e.message}")
         }

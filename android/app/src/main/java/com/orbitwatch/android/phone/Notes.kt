@@ -50,7 +50,7 @@ class NoteListener : NotificationListenerService() {
     override fun onNotificationRankingUpdate(ranks: RankingMap) = Notes.changed()
 }
 
-class NotesNow(val notes: List<PackedNote>, val phrases: PackedPhrases, val alerts: Set<Int>)
+class NotesNow(val notes: List<PackedNote>, val phrases: PackedPhrases, val alerts: Set<Int>, val hushed: Set<Int>)
 
 object Notes {
     private const val TAG = "OrbitWatch"
@@ -66,7 +66,9 @@ object Notes {
     private class Button(val label: String, val action: Notification.Action, val reply: Boolean)
 
     private var listener: NoteListener? = null
-    private val fresh = HashMap<String, Long>()
+    private class Fresh(val at: Long, val hushed: Boolean)
+
+    private val fresh = HashMap<String, Fresh>()
     private var known = HashMap<Int, Known>()
     private var phrases = LinkedHashMap<Int, List<String>>()
     private val answered = object : LinkedHashMap<Long, NoteResult>() {
@@ -96,9 +98,12 @@ object Notes {
         val rank = NotificationListenerService.Ranking()
         val again = synchronized(this) { known[idOf(n.key)]?.key == n.key }
         val once = again && n.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
-        val heard = ranks.getRanking(n.key, rank) && !quiet(rank) && rank.matchesInterruptionFilter()
+        val set = Hub.store.notes
+        val ranked = ranks.getRanking(n.key, rank)
+        val still = ranked && !rank.matchesInterruptionFilter()
+        val heard = ranked && !quiet(rank) && (!still || set.still)
         synchronized(this) {
-            if (heard && !once && !lasting(n)) fresh[n.key] = SystemClock.elapsedRealtime()
+            if (heard && !once && !lasting(n)) fresh[n.key] = Fresh(SystemClock.elapsedRealtime(), still && !set.stillBuzz)
         }
         if (n.packageName != l.packageName) changed()
     }
@@ -138,7 +143,7 @@ object Notes {
         val chosen = all.filter { s ->
             if (s.packageName == c.packageName || (summary(s) && s.groupKey in withChildren)) return@filter false
             val rank = NotificationListenerService.Ranking()
-            if (ranks.getRanking(s.key, rank) && (rank.isSuspended || rank.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_NOTIFICATION_LIST != 0)) return@filter false
+            if (ranks.getRanking(s.key, rank) && (rank.isSuspended || !set.still && rank.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_NOTIFICATION_LIST != 0)) return@filter false
             if (lasting(s) && !set.ongoing) return@filter false
             seen[s.packageName] = label(c, s)
             s.packageName !in set.muted
@@ -164,8 +169,8 @@ object Notes {
             phrases.remove(own.item.sum)
             phrases[own.item.sum] = words
             while (phrases.size > SUMS) phrases.remove(phrases.keys.first())
-            fresh.values.removeAll { now - it > FRESH }
-            return NotesNow(done.map { it.second }, own, done.filter { it.first.key in fresh }.map { it.second.note.id }.toSet())
+            fresh.values.removeAll { now - it.at > FRESH }
+            return NotesNow(done.map { it.second }, own, done.filter { it.first.key in fresh }.map { it.second.note.id }.toSet(), done.filter { fresh[it.first.key]?.hushed == true }.map { it.second.note.id }.toSet())
         }
     }
 

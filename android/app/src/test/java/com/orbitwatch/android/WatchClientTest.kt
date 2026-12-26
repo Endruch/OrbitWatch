@@ -137,7 +137,7 @@ class WatchClientTest {
         val w = watch()
         val h = w.client.hello()
         assertTrue(h.ready)
-        assertEquals(5, h.engine)
+        assertEquals(6, h.engine)
         assertEquals(16, h.appsMost)
         assertTrue(w.client.list().isEmpty())
         w.install("one", Kind.FACE, pack("one", "face", simple))

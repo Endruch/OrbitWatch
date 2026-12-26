@@ -25,6 +25,9 @@
     <string name="notes_access">Notification access</string>
     <string name="notes_profile">Connected as a watch</string>
     <string name="notes_ongoing">Ongoing</string>
+    <string name="notes_still">Do Not Disturb and Bedtime</string>
+    <string name="notes_still_show">Notifications</string>
+    <string name="notes_still_buzz">Vibration</string>
     <string name="notes_sent">Notifications sent</string>
     <string name="me">You</string>
     <string name="replies">Quick replies</string>

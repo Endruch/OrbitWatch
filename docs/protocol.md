@@ -233,8 +233,8 @@ Status 2 to op 0x70 means the firmware has no notifications. None of these ops w
 | 0x79 | NOTE_DONE | phone | request u32, result u8 (0 done, 1 the note is gone or changed, 2 failed) | status 11: no such request |
 
 A note's id is any number but 0 that stays the same while the notification lives; its revision is the CRC-32 of its bytes. NOTES_LIST is the
-whole list: a note that is not in it goes from the watch. A note can be sent only after a list with it (status 11 otherwise). With `alert` the
-watch vibrates and shows the note over the screen. Send the list after each connection and each time it changes. The watch keeps
+whole list: a note that is not in it goes from the watch. A note can be sent only after a list with it (status 11 otherwise). With `alert` 1 the
+watch vibrates and shows the note over the screen, with 3 it shows it without vibration. Send the list after each connection and each time it changes. The watch keeps
 notes and pictures in RAM only, up to 512 pictures or 1 MB.
 
 NOTE_DO has seq 0 and may come again with the same request: do it once and answer the same. Clears made without the link come after the next

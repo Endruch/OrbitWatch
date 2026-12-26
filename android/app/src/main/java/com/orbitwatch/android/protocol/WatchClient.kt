@@ -301,7 +301,7 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         part.filterIndexed { i, _ -> need[i shr 3].toInt() shr (i and 7) and 1 != 0 }
     }
 
-    suspend fun sendItem(item: Item, alert: Boolean = false) {
+    suspend fun sendItem(item: Item, alert: Boolean = false, hushed: Boolean = false) {
         val head = Bytes().u8(item.kind.ordinal).u32(item.id).u32(item.sum).bytes
         val room = minOf(link.frame, FRAME_MOST) - 4
         val b = item.bytes
@@ -310,7 +310,7 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
             val part = Bytes().u16(at).raw(b.copyOfRange(at, minOf(b.size, at + room))).bytes
             at = Reader(ask(Op.ITEM_PUT, part, 1500, 4, setOf(Status.OK, Status.BAD_OFFSET)).second).u16()
         }
-        ask(Op.ITEM_END, head + byteArrayOf(if (alert) 1 else 0), 1500, 4, one)
+        ask(Op.ITEM_END, head + byteArrayOf(if (!alert) 0 else if (hushed) 3 else 1), 1500, 4, one)
     }
 
     suspend fun noteResult(request: Long, result: NoteResult) {

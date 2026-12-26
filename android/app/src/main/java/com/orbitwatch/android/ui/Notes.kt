@@ -94,6 +94,9 @@ fun NotesPage(s: WatchState, back: () -> Unit, open: (String) -> Unit) {
             if (companion.possible && s.paired) Entry(stringResource(R.string.notes_profile), stringResource(if (joined) R.string.on else R.string.off), onClick = if (joined) null else ({ join() }))
             Entry(stringResource(R.string.replies)) { open("phrases") }
             Toggle(stringResource(R.string.notes_ongoing), set.ongoing, enabled = set.on) { Hub.setNotes(set.copy(ongoing = it)) }
+            Text(stringResource(R.string.notes_still), Modifier.padding(top = 24.dp, bottom = 4.dp), style = Words.small, color = Ink.link)
+            Toggle(stringResource(R.string.notes_still_show), set.still, enabled = set.on) { Hub.setNotes(set.copy(still = it)) }
+            Toggle(stringResource(R.string.notes_still_buzz), set.stillBuzz, enabled = set.on && set.still) { Hub.setNotes(set.copy(stillBuzz = it)) }
             if (s.ready && s.notesSent != null) Entry(stringResource(R.string.notes_sent), "${s.notesSent}")
             if (apps.isNotEmpty()) Text(stringResource(R.string.tab_apps), Modifier.padding(top = 24.dp, bottom = 4.dp), style = Words.small, color = Ink.link)
             apps.forEach { (app, name) ->

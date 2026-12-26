@@ -253,10 +253,10 @@ static void peek_off() {
 static void wake();
 static void sleep_now(bool quick = false, bool through = false);
 static int view_end();
-static void note_arrived(uint32_t id) {
+static void note_arrived(uint32_t id, bool hush) {
   static uint32_t buzzed;
   static const uint16_t BUZZ[] = {90, 90, 90};
-  if (set.touch && (!buzzed || millis() - buzzed > PEEK_QUIET_MS)) haptics_play(BUZZ, 3), buzzed = millis() | 1;
+  if (set.touch && !hush && (!buzzed || millis() - buzzed > PEEK_QUIET_MS)) haptics_play(BUZZ, 3), buzzed = millis() | 1;
   if (pairing_shown() || charge_on || notes.to > 0 || (note_id == id && (view == W_NOTE || view == W_REPLY))) return;
   const bool back = screen != AWAKE && screen != WAKING, held = peek.on && peek.back;
   peek = {id, millis(), peek.on ? peek.at : 0, true, back || held};
@@ -302,7 +302,7 @@ static void notes_watch() {
     else if (other) note_layout();
     if (card_id && !note_there(card_id)) card_id = 0, card_dx = card_to = 0;
   }
-  if (const uint32_t id = notes_alert) notes_alert = 0, note_arrived(id);
+  if (const uint32_t id = notes_alert) notes_alert = 0, note_arrived(id, notes_hush);
   if (drag != DRAG_SCROLL) {
     if (!out(notes)) nlist = nlist_to = 0;
     else if (nlist_to > notes_end()) nlist_to = notes_end();
