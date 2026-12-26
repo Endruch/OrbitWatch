@@ -18,8 +18,13 @@ object Op {
     const val CALLS_BEGIN = 0x21
     const val CALLS_PUT = 0x22
     const val CALLS_END = 0x23
+    const val RING = 0x24
+    const val COVER = 0x25
     const val DIAL = 0x28
     const val DIAL_RESULT = 0x29
+    const val REJECT = 0x2A
+    const val REJECT_RESULT = 0x2B
+    const val COVER_NOW = 0x2C
     const val TIME = 0x30
     const val TIME_ASK = 0x31
     const val STYLE = 0x40
@@ -101,6 +106,18 @@ data class DialRequest(val id: Long, val number: String)
 
 enum class DialResult { STARTED, OFF, NO_PERMISSION, UNKNOWN, BUSY, FAILED }
 
+data class Cover(val reject: Boolean, val reply: Boolean) {
+    val flags get() = (if (reject) 1 else 0) or (if (reply) 2 else 0)
+
+    companion object {
+        fun of(flags: Int) = Cover(flags and 1 != 0, flags and 2 != 0)
+    }
+}
+
+data class RejectRequest(val id: Long, val call: Int, val reply: Boolean)
+
+enum class RejectResult { DONE, GONE, NO_PERMISSION, FAILED, UNSENT }
+
 data class CallsInfo(val version: Int, val flags: Int, val revision: Long, val held: Int, val most: Int, val numberMost: Int, val nameMost: Int)
 
 enum class CallKind(val code: Int) { INCOMING(1), OUTGOING(2), MISSED(3), REJECTED(4) }
@@ -115,20 +132,20 @@ data class CallEntry(val kind: CallKind, val localSeconds: Long, val number: Str
             .put(words.size.toByte()).put(words)
             .array()
     }
+}
 
-    private fun cut(s: String, most: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        var i = 0
-        while (i < s.length) {
-            val c = s.codePointAt(i)
-            i += Character.charCount(c)
-            if (c in 0xD800..0xDFFF) continue
-            val b = String(Character.toChars(c)).toByteArray()
-            if (out.size() + b.size > most) break
-            out.write(b)
-        }
-        return out.toByteArray()
+internal fun cut(s: String, most: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    var i = 0
+    while (i < s.length) {
+        val c = s.codePointAt(i)
+        i += Character.charCount(c)
+        if (c in 0xD800..0xDFFF) continue
+        val b = String(Character.toChars(c)).toByteArray()
+        if (out.size() + b.size > most) break
+        out.write(b)
     }
+    return out.toByteArray()
 }
 
 class Words(val tag: String, val bytes: ByteArray) {

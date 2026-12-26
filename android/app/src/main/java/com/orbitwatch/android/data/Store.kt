@@ -34,6 +34,10 @@ class Store(context: Context) {
         get() = CallSettings(p.getBoolean("calls_log", false), p.getBoolean("calls_names", false), p.getBoolean("calls_dial", false))
         set(v) = p.edit { putBoolean("calls_log", v.log).putBoolean("calls_names", v.names).putBoolean("calls_dial", v.dial) }
 
+    var reply: String?
+        get() = p.getString("calls_reply", null)
+        set(v) = p.edit { putString("calls_reply", v) }
+
     var notes: NoteSettings
         get() = NoteSettings(
             p.getBoolean("notes_on", false), p.getBoolean("notes_ongoing", false), p.getStringSet("notes_muted", null).orEmpty().toSet(),

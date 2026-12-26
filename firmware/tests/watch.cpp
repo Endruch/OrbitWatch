@@ -13,6 +13,8 @@ int main(int c, char **v) {
     if (n < 0) {
       if (ch >= '0' && ch <= '9' && dial_ask(calls_now->c[ch - '0'].num))
         for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));
+      if (ch == 'r' && ring_reject())
+        for (Bytes &b : sent) write(1, line, line_make(b.data(), b.size(), line));
       if (ch == '?') dprintf(1, "dial %d %d\n", dial.state, dial.why);
       sent.clear();
       continue;
@@ -21,6 +23,7 @@ int main(int c, char **v) {
     const size_t k = line_read(line, n, f); n = -1;
     if (!k || (lose && rand() % lose == 0)) continue;
     const size_t m = calls_op(f[0]) ? calls_handle(CH_USB, f, k, out) : time_op(f[0]) ? time_handle(CH_USB, f, k, out) : lang_op(f[0]) ? lang_handle(CH_USB, f, k, out) : notes_op(f[0]) ? notes_handle(CH_USB, f, k, out) : store_handle(f, k, out);
+    cover_poll(), sent.clear();
     if (crash && up.on && up.got >= crash) _exit(9);
     if (rand() % 5 == 0) dprintf(1, "loop: longest gap 15 ms (rest 15); heap 1, least 1\n");
     if (!m || (lose && rand() % lose == 0)) continue;

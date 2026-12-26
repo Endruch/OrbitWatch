@@ -105,7 +105,7 @@ static void all(const char *words) {
   tap(60, 55), tap(200, 375), view_is(W_HAPTICS, "haptics"), tap(370, 170); CK(set.touch == 100);
   drag_(300, 170, 5, 170, 300); CK(set.touch == 0 && view == W_HAPTICS); inside("haptics0"); { settings_load(); CK(set.touch == 0); }
   drag_(100, 170, 205, 170, 300); CK(set.touch == 50 && hap_ms(set.touch) == 36); inside("haptics50");
-  tap(60, 55), tap(200, 436), view_is(W_CALLS_SET, "callset"), tap(200, 236); CK(!set.dial); tap(200, 236); CK(set.dial);
+  tap(60, 55), tap(200, 436), view_is(W_CALLS_SET, "callset"), tap(200, 194); CK(!set.dial); tap(200, 194); CK(set.dial); tap(200, 258); CK(set.cover); tap(200, 322); CK(!set.reply); set.cover = false, set.reply = true;
   tap(60, 55), tap(60, 55); CK(open_all(apps)); face_now(), run(100);
   static uint32_t rev = 5;
   log_(rev++, 12), drag_(60, 250, 350, 250, 250), shot("calls"); CK(view == W_CALLS && themed_now() == SURF_CALLS && calls_end_y() > 0);

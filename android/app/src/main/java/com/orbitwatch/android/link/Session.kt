@@ -12,10 +12,15 @@ import com.orbitwatch.android.phone.Calls
 import com.orbitwatch.android.phone.Dialer
 import com.orbitwatch.android.phone.Notes
 import com.orbitwatch.android.phone.Pictures
+import com.orbitwatch.android.phone.Ringer
+import com.orbitwatch.android.phone.Ringing
+import com.orbitwatch.android.protocol.Cover
 import com.orbitwatch.android.protocol.Item
 import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.NotesInfo
+import com.orbitwatch.android.protocol.RejectRequest
+import com.orbitwatch.android.protocol.RejectResult
 import com.orbitwatch.android.protocol.Status
 import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WatchClient
@@ -25,6 +30,7 @@ import com.orbitwatch.android.protocol.Words
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -36,18 +42,18 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.TimeZone
 
-class Session private constructor(private val context: Context, private val scope: CoroutineScope, private val client: WatchClient, private val dialer: Dialer) {
+class Session private constructor(private val context: Context, private val scope: CoroutineScope, private val client: WatchClient, private val dialer: Dialer, private val ringer: Ringer) {
     companion object {
         private const val PROTOCOL = 1
         private const val EARLY = 4
 
-        suspend fun run(context: Context, link: GattLink, dialer: Dialer) = coroutineScope {
-            val s = Session(context, this, WatchClient(link, this), dialer)
+        suspend fun run(context: Context, link: GattLink, dialer: Dialer, ringer: Ringer) = coroutineScope {
+            val s = Session(context, this, WatchClient(link, this), dialer, ringer)
             try {
                 s.go()
             } finally {
                 if (Hub.session === s) Hub.session = null
-                Hub.update { h -> h.copy(transfer = h.transfer?.let { if (it.phase == Phase.SENDING) it.copy(phase = Phase.WAITING) else it }) }
+                Hub.update { h -> h.copy(cover = null, transfer = h.transfer?.let { if (it.phase == Phase.SENDING) it.copy(phase = Phase.WAITING) else it }) }
             }
         }
     }
@@ -59,6 +65,8 @@ class Session private constructor(private val context: Context, private val scop
     private val stylesWanted = Channel<Unit>(Channel.CONFLATED)
     private val stylesKnown = mutableSetOf<String>()
     private val wordsWanted = Channel<Unit>(Channel.CONFLATED)
+    private val ringWanted = Channel<Unit>(Channel.CONFLATED)
+    private var rung: Ringing? = null
     private var sending: Job? = null
 
     private suspend fun go() {
@@ -71,6 +79,11 @@ class Session private constructor(private val context: Context, private val scop
         Hub.session = this
         scope.launch { for (u in timeWanted) quietly("time") { sendTime() } }
         scope.launch { zoneChanges() }
+        scope.launch {
+            if (!covers()) return@launch
+            for (u in ringWanted) quietly("ringing") { ring() }
+        }
+        ringWanted.trySend(Unit)
         timeWanted.trySend(Unit)
         scope.launch { for (u in wordsWanted) quietly("language") { work.withLock { sendWords() } } }
         wordsWanted.trySend(Unit)
@@ -91,6 +104,8 @@ class Session private constructor(private val context: Context, private val scop
         for (e in client.events) when (e) {
             is WatchEvent.TimeAsk -> timeWanted.trySend(Unit)
             is WatchEvent.Note -> scope.launch { quietly("a button") { client.noteResult(e.request.request, Notes.answer(context, e.request)) } }
+            is WatchEvent.Reject -> scope.launch { quietly("reject") { reject(e.request) } }
+            is WatchEvent.CoverNow -> Hub.update { it.copy(cover = e.cover) }
             is WatchEvent.Dial -> scope.launch { quietly("dial") { client.dialResult(e.request.id, dialer.answer(e.request)) } }
         }
         throw LinkLost("the link is lost")
@@ -103,6 +118,52 @@ class Session private constructor(private val context: Context, private val scop
             Log.w(GattLink.TAG, "$what: ${e.message}")
         } catch (e: LinkLost) {
             Log.w(GattLink.TAG, "$what: ${e.message}")
+        }
+    }
+
+    private suspend fun covers(): Boolean {
+        try {
+            val cover = client.cover()
+            Hub.update { it.copy(cover = cover) }
+            return true
+        } catch (e: WatchRefused) {
+            if (e.status != Status.BAD_OP) Log.w(GattLink.TAG, "cover: ${e.message}")
+        } catch (e: LinkLost) {
+            Log.w(GattLink.TAG, "cover: ${e.message}")
+        }
+        return false
+    }
+
+    private suspend fun ring() {
+        val call = ringer.now
+        val before = rung
+        rung = call
+        if (before != null && before.id != call?.id) client.ringOver(before.id)
+        if (call == null || call == before) return
+        val names = Hub.store.calls.names && call.number.isNotEmpty()
+        val name = if (names) withContext(Dispatchers.IO) { Calls.contact(context, call.number) }.orEmpty() else ""
+        client.ring(call.id, call.number, name, call.quiet)
+    }
+
+    private suspend fun reject(r: RejectRequest) {
+        val call = ringer.now
+        val result = ringer.reject(r)
+        val words = Hub.store.reply ?: context.getString(R.string.call_reply_default)
+        val text = if (result == RejectResult.DONE && r.reply && call != null) Hub.scope.async { ringer.text(call, words) } else null
+        client.rejectResult(r.id, result)
+        if (text?.await() == false) client.rejectResult(r.id, RejectResult.UNSENT)
+    }
+
+    fun ringChanged() {
+        ringWanted.trySend(Unit)
+    }
+
+    fun coverWanted(c: Cover) {
+        scope.launch {
+            quietly("cover") {
+                val cover = client.cover(c)
+                Hub.update { it.copy(cover = cover) }
+            }
         }
     }
 

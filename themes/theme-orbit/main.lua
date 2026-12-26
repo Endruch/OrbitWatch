@@ -458,10 +458,12 @@ end
 
 function callset(w, v)
   header(word("calls"))
-  switch(140, word("call_log"), v.log, "log")
-  rule(188)
-  switch(236, word("calling"), v.dial, "dial")
-  handset(205, 360, 1, ACTION)
+  switch(130, word("call_log"), v.log, "log")
+  switch(194, word("calling"), v.dial, "dial")
+  rule(226)
+  switch(258, word("cover_reject"), v.cover, "cover")
+  switch(322, word("call_reply"), v.reply, "reply")
+  handset(205, 410, 0.8, ACTION)
 end
 
 function system(w, v)

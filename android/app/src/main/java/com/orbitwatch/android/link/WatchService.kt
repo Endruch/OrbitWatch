@@ -31,6 +31,7 @@ import com.orbitwatch.android.MainActivity
 import com.orbitwatch.android.R
 import com.orbitwatch.android.phone.Calls
 import com.orbitwatch.android.phone.Dialer
+import com.orbitwatch.android.phone.Ringer
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.WatchRefused
 import kotlinx.coroutines.Job
@@ -73,6 +74,7 @@ class WatchService : Service() {
 
     private lateinit var bluetooth: BluetoothManager
     private lateinit var dialer: Dialer
+    private lateinit var ringer: Ringer
     private var link: Job? = null
     private var notes: Job? = null
     private var parting: Job? = null
@@ -129,6 +131,8 @@ class WatchService : Service() {
         super.onCreate()
         bluetooth = getSystemService(BluetoothManager::class.java)
         dialer = Dialer(this)
+        ringer = Ringer(this)
+        ringer.listen()
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel_link), NotificationManager.IMPORTANCE_LOW))
         registerReceiver(changes, IntentFilter().apply {
@@ -169,6 +173,7 @@ class WatchService : Service() {
     override fun onDestroy() {
         unregisterReceiver(changes)
         unregisterReceiver(remote)
+        ringer.close()
         parting?.cancel()
         contentResolver.unregisterContentObserver(log)
         link?.cancel()
@@ -240,7 +245,7 @@ class WatchService : Service() {
                     direct = false
                     live = gatt
                     liveAt = SystemClock.elapsedRealtime()
-                    Session.run(this@WatchService, gatt, dialer)
+                    Session.run(this@WatchService, gatt, dialer, ringer)
                 } catch (e: LinkLost) {
                     Log.i(GattLink.TAG, "link: ${e.message}")
                     direct = false

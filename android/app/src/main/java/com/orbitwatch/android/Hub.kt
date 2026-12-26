@@ -12,6 +12,7 @@ import com.orbitwatch.android.data.Store
 import com.orbitwatch.android.link.Companion
 import com.orbitwatch.android.link.Session
 import com.orbitwatch.android.link.WatchService
+import com.orbitwatch.android.protocol.Cover
 import com.orbitwatch.android.protocol.Hello
 import com.orbitwatch.android.protocol.Installed
 import com.orbitwatch.android.protocol.Kind
@@ -53,6 +54,8 @@ data class WatchState(
     val timeTaken: Boolean? = null,
     val callsSent: Int? = null,
     val calls: CallSettings = CallSettings(),
+    val cover: Cover? = null,
+    val reply: String? = null,
     val notes: NoteSettings = NoteSettings(),
     val noteApps: Map<String, String> = emptyMap(),
     val notesSent: Int? = null,
@@ -99,6 +102,7 @@ object Hub {
             items = s?.items.orEmpty(),
             syncedAt = s?.at ?: 0,
             calls = store.calls,
+            reply = store.reply,
             notes = store.notes,
             noteApps = store.noteApps,
         )
@@ -112,7 +116,7 @@ object Hub {
         WatchService.start(context)
     }
 
-    private fun WatchState.unpaired() = WatchState(calls = calls, notes = notes, noteApps = noteApps)
+    private fun WatchState.unpaired() = WatchState(calls = calls, reply = reply, notes = notes, noteApps = noteApps)
 
     private fun wear(look: Look) {
         store.look = look
@@ -175,6 +179,15 @@ object Hub {
         store.calls = c
         update { it.copy(calls = c) }
         session?.callsChanged()
+    }
+
+    fun setCover(c: Cover) {
+        session?.coverWanted(c)
+    }
+
+    fun setReply(words: String?) {
+        store.reply = words
+        update { it.copy(reply = words) }
     }
 
     fun setNotes(n: NoteSettings) {

@@ -24,6 +24,8 @@ interface FrameLink {
 
 sealed interface WatchEvent {
     data class Dial(val request: DialRequest) : WatchEvent
+    data class Reject(val request: RejectRequest) : WatchEvent
+    data class CoverNow(val cover: Cover) : WatchEvent
     data object TimeAsk : WatchEvent
     data class Note(val request: NoteRequest) : WatchEvent
 }
@@ -58,6 +60,8 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         val op = f[0].toInt() and 0xFF
         when {
             op == Op.DIAL -> dial(f)?.let { happened.trySend(WatchEvent.Dial(it)) }
+            op == Op.REJECT -> reject(f)?.let { happened.trySend(WatchEvent.Reject(it)) }
+            op == Op.COVER_NOW -> if (f.size == 3) happened.trySend(WatchEvent.CoverNow(Cover.of(f[2].toInt())))
             op == Op.TIME_ASK -> happened.trySend(WatchEvent.TimeAsk)
             op == Op.NOTE_DO -> noteRequest(f)?.let { happened.trySend(WatchEvent.Note(it)) }
             f.size < 3 -> Unit
@@ -70,6 +74,12 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         if (f.size < 7 || f.size != 7 + (f[6].toInt() and 0xFF)) return null
         val r = Reader(f, 2)
         return DialRequest(r.u32(), r.string())
+    }
+
+    private fun reject(f: ByteArray): RejectRequest? {
+        if (f.size != 11) return null
+        val r = Reader(f, 2)
+        return RejectRequest(r.u32(), r.u32().toInt(), r.u8() != 0)
     }
 
     private fun noteRequest(f: ByteArray): NoteRequest? {
@@ -249,6 +259,25 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
     suspend fun dialResult(id: Long, result: DialResult) {
         val body = ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN).putInt(id.toInt()).put(result.ordinal.toByte()).array()
         ask(Op.DIAL_RESULT, body, 1000, 4, setOf(Status.OK, Status.NOT_FOUND))
+    }
+
+    suspend fun cover(change: Cover? = null): Cover {
+        val body = change?.let { byteArrayOf(it.flags.toByte()) } ?: ByteArray(0)
+        return Cover.of(Reader(ask(Op.COVER, body, 1500, 4, one).second).u8())
+    }
+
+    suspend fun ring(call: Int, number: String, name: String, quiet: Boolean) {
+        val digits = if (number.length <= 31 && number.all { it.code in 0x20..0x7E }) number.toByteArray(Charsets.US_ASCII) else ByteArray(0)
+        val words = cut(name.filterNot { it.isISOControl() }, 95)
+        ask(Op.RING, Bytes().u8(if (quiet) 3 else 1).u32(call).u8(digits.size).raw(digits).u8(words.size).raw(words).bytes, 1000, 4, one)
+    }
+
+    suspend fun ringOver(call: Int) {
+        ask(Op.RING, Bytes().u8(0).u32(call).bytes, 1000, 4, one)
+    }
+
+    suspend fun rejectResult(id: Long, result: RejectResult) {
+        ask(Op.REJECT_RESULT, Bytes().u32(id.toInt()).u8(result.ordinal).bytes, 1000, 4, setOf(Status.OK, Status.NOT_FOUND))
     }
 
     private val one = setOf(Status.OK)

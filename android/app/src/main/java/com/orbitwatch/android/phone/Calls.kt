@@ -51,7 +51,7 @@ object Calls {
         else -> null
     }
 
-    private fun contact(c: Context, number: String): String? {
+    fun contact(c: Context, number: String): String? {
         if (!namesAllowed(c)) return null
         val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
         return c.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {

@@ -5,11 +5,13 @@ import com.orbitwatch.android.protocol.AddKind
 import com.orbitwatch.android.protocol.Added
 import com.orbitwatch.android.protocol.CallEntry
 import com.orbitwatch.android.protocol.CallKind
+import com.orbitwatch.android.protocol.Cover
 import com.orbitwatch.android.protocol.DialResult
 import com.orbitwatch.android.protocol.FrameLink
 import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.Look
+import com.orbitwatch.android.protocol.RejectResult
 import com.orbitwatch.android.protocol.STYLE_MOST
 import com.orbitwatch.android.protocol.Style
 import com.orbitwatch.android.protocol.WORDS_MOST
@@ -212,6 +214,23 @@ class WatchClientTest {
         w.client.dialResult(dial.request.id, DialResult.BUSY)
         assertEquals(0, w.client.sendCalls(emptyList(), w.client.callsInfo()))
         assertEquals(0, w.client.callsInfo().held)
+    }
+
+    @Test
+    fun tellsOfRingingAndTakesTheRejection() = checked {
+        val w = watch()
+        assertEquals(Cover(reject = false, reply = true), w.client.cover())
+        assertEquals(Cover(reject = true, reply = false), w.client.cover(Cover(reject = true, reply = false)))
+        assertEquals(Cover(reject = true, reply = true), w.client.cover(Cover(reject = true, reply = true)))
+        w.client.ring(77, "", "", false)
+        w.client.ring(77, "+15550100", "\u0418\u043C\u044F \uD83D\uDE00 ".repeat(30), true)
+        w.write("r")
+        val r = (w.client.events.receive() as WatchEvent.Reject).request
+        assertEquals(77, r.call)
+        assertTrue(r.reply)
+        w.client.rejectResult(r.id, RejectResult.DONE)
+        w.client.rejectResult(r.id, RejectResult.UNSENT)
+        w.client.ringOver(77)
     }
 
     @Test

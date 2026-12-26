@@ -50,6 +50,8 @@ import com.orbitwatch.android.R
 import com.orbitwatch.android.Transfer
 import com.orbitwatch.android.Trouble
 import com.orbitwatch.android.WatchState
+import com.orbitwatch.android.phone.Ringer
+import com.orbitwatch.android.protocol.Cover
 import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.Status
 import java.util.Locale
@@ -142,8 +144,27 @@ fun CallsPage(s: WatchState, back: () -> Unit) {
             ask.launch(what)
         }
     }
+    val covers = remember(seen) { Ringer.allowed(c) }
+    val texts = remember(seen) { Ringer.mayText(c) }
+    var coverWanted by remember { mutableStateOf<Cover?>(null) }
+    val askCover = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        seen++
+        val cover = coverWanted
+        coverWanted = null
+        if (cover != null && (!cover.reject || Ringer.allowed(c))) Hub.setCover(cover)
+    }
+    fun cover(to: Cover) {
+        val need = (if (to.reject) Ringer.NEEDED else emptyList()) + (if (to.reject && to.reply) listOf(permission.SEND_SMS) else emptyList())
+        val lacking = need.filterNot { has(c, it) }
+        if (lacking.isEmpty()) return Hub.setCover(to)
+        coverWanted = to
+        askCover.launch(lacking.toTypedArray())
+    }
+    var writing by remember { mutableStateOf(false) }
+    val usual = stringResource(R.string.call_reply_default)
+    val cover = s.cover ?: Cover(reject = false, reply = false)
     val denied = stringResource(R.string.permission_denied)
-    val lacks = (s.calls.log && !log) || (s.calls.names && !names) || (s.calls.dial && !dial)
+    val lacks = (s.calls.log && !log) || (s.calls.names && !names) || (s.calls.dial && !dial) || (cover.reject && (!covers || (cover.reply && !texts)))
     Page(stringResource(R.string.calls), back) {
         Scrolling {
             Toggle(stringResource(R.string.call_log), s.calls.log, if (s.calls.log && !log) denied else "") { on ->
@@ -155,11 +176,21 @@ fun CallsPage(s: WatchState, back: () -> Unit) {
             Toggle(stringResource(R.string.dial_from_watch), s.calls.dial, if (s.calls.dial && !dial) denied else "", s.calls.log) { on ->
                 change(on, dial, permission.CALL_PHONE) { Hub.setCalls(Hub.state.value.calls.copy(dial = on)) }
             }
+            Toggle(stringResource(R.string.cover_reject), cover.reject, if (cover.reject && !covers) denied else "", s.ready && s.cover != null) { cover(cover.copy(reject = it)) }
+            Toggle(stringResource(R.string.call_reply), cover.reply, if (cover.reject && cover.reply && !texts) denied else "", s.ready && cover.reject) { cover(cover.copy(reply = it)) }
+            Entry(stringResource(R.string.call_reply_text), s.reply ?: usual) { writing = true }
             if (s.ready && s.callsSent != null) Entry(stringResource(R.string.calls_on_watch), "${s.callsSent}")
             if (lacks) LinkButton(stringResource(R.string.open_settings)) { openApp(c) }
         }
     }
+    fun write(words: String?) {
+        writing = false
+        Hub.setReply(words?.takeIf { it != usual })
+    }
+    if (writing) PhraseDialog(s.reply ?: usual, stringResource(R.string.call_reply_text), REPLY, if (s.reply != null) stringResource(R.string.default_text) else null, { writing = false }, { write(null) }) { write(it) }
 }
+
+private const val REPLY = 300
 
 fun openApp(c: Context) = c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null)))
 

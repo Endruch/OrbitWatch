@@ -39,6 +39,7 @@ static void log_faults() {
 static void touch_poll() {
   TouchEv e;
   while (touch_get(e)) {
+    if (ring_touch(e)) continue;
     if (e.type == T_PALM) {
       Serial.printf("touch: palm%s\n", !set.palm ? " (Cover to sleep is off)" : screen != AWAKE ? " (asleep already)" : "");
       const bool over = charge_on;
@@ -161,7 +162,7 @@ void loop() {
   bt_poll(), link_watch(), link_poll(), time_poll(), guard_poll(), countdown_watch();
   mark(S_CLOCK);
   const tm now = clock_now();
-  time_watch(now), picker_watch(now), app_watch(now), theme_watch(now), calls_watch(), notes_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll();
+  time_watch(now), picker_watch(now), app_watch(now), theme_watch(now), calls_watch(), ring_watch(), notes_watch(), sync_watch(), battery_watch(), charge_watch(), armed_poll();
   const bool moving = motion_poll();
   mark(S_SCREEN);
   idle_poll(), screen_poll();

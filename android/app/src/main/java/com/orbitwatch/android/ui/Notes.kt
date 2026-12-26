@@ -117,25 +117,24 @@ fun PhrasesPage(s: WatchState, back: () -> Unit) {
             if (all.size < PHRASES) LinkButton(stringResource(R.string.add_element)) { edited = all.size }
         }
     }
-    edited?.let { i -> PhraseDialog(all.getOrElse(i) { "" }, i < all.size, { edited = null }, { keep(all.filterIndexed { k, _ -> k != i }) }) { words -> keep(all.take(i) + words + all.drop(i + 1)) } }
+    edited?.let { i -> PhraseDialog(all.getOrElse(i) { "" }, stringResource(R.string.reply), PHRASE, if (i < all.size) stringResource(R.string.delete_element) else null, { edited = null }, { keep(all.filterIndexed { k, _ -> k != i }) }) { words -> keep(all.take(i) + words + all.drop(i + 1)) } }
 }
 
 @Composable
-private fun PhraseDialog(before: String, held: Boolean, close: () -> Unit, delete: () -> Unit, keep: (String) -> Unit) {
+fun PhraseDialog(before: String, label: String, most: Int, drop: String?, close: () -> Unit, delete: () -> Unit, keep: (String) -> Unit) {
     var typed by remember { mutableStateOf(before) }
-    val label = stringResource(R.string.reply)
     AlertDialog(
         onDismissRequest = close,
         text = {
             BasicTextField(
-                typed, { if (it.length <= PHRASE) typed = it }, Modifier.fillMaxWidth().semantics { contentDescription = label }, textStyle = Words.row, singleLine = true, cursorBrush = SolidColor(Ink.blue),
+                typed, { if (it.length <= most) typed = it }, Modifier.fillMaxWidth().semantics { contentDescription = label }, textStyle = Words.row, singleLine = most <= PHRASE, cursorBrush = SolidColor(Ink.blue),
                 decorationBox = { Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.line).padding(14.dp)) { it() } },
             )
         },
         confirmButton = { TextButton({ keep(typed.trim()) }, enabled = typed.isNotBlank()) { Text(stringResource(R.string.save), color = if (typed.isBlank()) Ink.dim else Ink.link) } },
         dismissButton = {
             Row {
-                if (held) TextButton(delete) { Text(stringResource(R.string.delete_element), color = Ink.orange) }
+                if (drop != null) TextButton(delete) { Text(drop, color = Ink.orange) }
                 TextButton(close) { Text(stringResource(R.string.cancel), color = Ink.link) }
             }
         },

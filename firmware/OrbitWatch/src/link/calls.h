@@ -9,7 +9,7 @@
 #define CALL_NAME 95
 #define DIAL_MS 5000
 
-enum CallOp : uint8_t { OP_CALLS_INFO = 0x20, OP_CALLS_BEGIN, OP_CALLS_PUT, OP_CALLS_END, OP_DIAL = 0x28, OP_DIAL_RESULT, OP_CALLS_LAST = 0x2F };
+enum CallOp : uint8_t { OP_CALLS_INFO = 0x20, OP_CALLS_BEGIN, OP_CALLS_PUT, OP_CALLS_END, OP_RING, OP_COVER, OP_DIAL = 0x28, OP_DIAL_RESULT, OP_REJECT, OP_REJECT_RESULT, OP_COVER_NOW, OP_CALLS_LAST = 0x2F };
 enum CallKind : uint8_t { CALL_IN = 1, CALL_OUT, CALL_MISSED, CALL_REJECTED };
 struct Call {
   uint32_t at;
@@ -140,6 +140,7 @@ static void dial_result(Answer &a, uint8_t ch, const uint8_t *p, size_t n) {
   if (p[4] == DIAL_OK) dial_set(DIAL_TAKEN, DIAL_OK);
   else dial_set(DIAL_FAILED, p[4] < DIAL_ERROR ? p[4] : DIAL_ERROR);
 }
+#include "ring.h"
 static size_t calls_handle(uint8_t ch, const uint8_t *q, size_t n, uint8_t *out) {
   if (n < 2 || n > FRAME_MAX || (ch == CH_BLE && (calls_shut || !link_up(ch)))) return 0;
   Answer a = {out, 0};
@@ -153,6 +154,9 @@ static size_t calls_handle(uint8_t ch, const uint8_t *q, size_t n, uint8_t *out)
     case OP_CALLS_PUT: calls_put(a, ch, q, n); break;
     case OP_CALLS_END: calls_end(a, ch, q, n); break;
     case OP_DIAL_RESULT: dial_result(a, ch, q, n); break;
+    case OP_RING: ring_take(a, ch, q, n); break;
+    case OP_COVER: cover_set(a, q, n); break;
+    case OP_REJECT_RESULT: reject_result(a, ch, q, n); break;
     default: a.fail(ST_BAD_OP, ""); break;
   }
   faces_unlock();
@@ -203,6 +207,7 @@ static void phone_forgotten() {
   calls_up.on = false, calls_shut = calls_changed = true;
   if (dial.state == DIAL_WAIT) dial_set(DIAL_FAILED, DIAL_LOST);
   dial.id = 0;
+  memset(&incoming, 0, sizeof incoming), ring_changed = true;
   notes_forget();
   faces_unlock();
 }

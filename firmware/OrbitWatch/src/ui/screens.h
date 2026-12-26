@@ -6,6 +6,7 @@
 #include "home.h"
 #include "motion.h"
 #include "notes.h"
+#include "ring.h"
 #include "shell.h"
 #include "windows.h"
 #include "theme_views.h"
@@ -84,7 +85,7 @@ static void paint_peek() {
   if (m.n && !layered) return posed(m, peek.at, 1, paint_notes, [] { themed_draw(SURF_PEEK, 0); });
   paint_notes(), themed_draw(SURF_PEEK, lroundf((peek.at - 1) * themed_tall(SURF_PEEK)));
 }
-static void paint_now() { charge_on ? draw_charge() : paint_peek(); }
+static void paint_now() { ring_shown ? draw_ring() : charge_on ? draw_charge() : paint_peek(); }
 static void paint() {
   if (!shift.on) return paint_now();
   posed(theme_motion[shift.kind], shift.k, 1, [] { memcpy(fb, fx_mem(FX_SHOT) + clip0 * LCD_W, (clip1 - clip0) * LCD_W * 2); }, paint_now);
