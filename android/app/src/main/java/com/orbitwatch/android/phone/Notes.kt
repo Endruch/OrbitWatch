@@ -128,11 +128,14 @@ object Notes {
 
     fun connected(l: NoteListener) {
         listener = l
+        Players.start(l)
         changed()
     }
 
     fun disconnected(l: NoteListener) {
-        if (listener === l) listener = null
+        if (listener !== l) return
+        listener = null
+        Players.stop()
     }
 
     fun changed() {

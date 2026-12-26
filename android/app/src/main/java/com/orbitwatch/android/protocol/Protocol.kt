@@ -33,6 +33,8 @@ object Op {
     const val TIME_ASK = 0x31
     const val STYLE = 0x40
     const val STYLE_GET = 0x41
+    const val PLAYER = 0x50
+    const val PLAYER_DO = 0x51
     const val LANG_BEGIN = 0x60
     const val LANG_PUT = 0x61
     const val LANG_END = 0x62
@@ -123,6 +125,47 @@ data class RejectRequest(val id: Long, val call: Int, val reply: Boolean)
 enum class RingDo(val code: Int) { ANSWER(1), SILENCE(2) }
 
 data class RingRequest(val id: Long, val call: Int, val what: RingDo)
+
+enum class PlayerDo { PLAY, PAUSE, NEXT, PREVIOUS, SEEK }
+
+data class PlayerRequest(val what: PlayerDo, val track: Int, val at: Long)
+
+data class PlayerNow(
+    val track: Int,
+    val runs: Boolean,
+    val previous: Boolean,
+    val next: Boolean,
+    val seek: Boolean,
+    val at: Long,
+    val length: Long,
+    val speed: Int,
+    val title: String,
+    val artist: String,
+    val coming: String,
+    val read: Long,
+) {
+    fun same(o: PlayerNow): Boolean {
+        if (copy(at = 0, read = 0) != o.copy(at = 0, read = 0)) return false
+        val moved = if (runs) (o.read - read) * speed / 100 else 0
+        return kotlin.math.abs(at + moved - o.at) < DRIFT
+    }
+
+    fun packed(room: Int): ByteArray {
+        val flags = 1 or (if (runs) 2 else 0) or (if (previous) 4 else 0) or (if (next) 8 else 0) or (if (seek) 16 else 0)
+        val out = Bytes().u8(flags).u32(track).u32(at.toInt()).u32(length.toInt()).u16(speed)
+        var left = room - out.bytes.size - 3
+        for ((words, most) in listOf(title to 95, artist to 63, coming to 63)) {
+            val b = cut(words.filterNot { it.isISOControl() }, minOf(most, left))
+            left -= b.size
+            out.u8(b.size).raw(b)
+        }
+        return out.bytes
+    }
+
+    private companion object {
+        const val DRIFT = 1000
+    }
+}
 
 data class HangupRequest(val id: Long, val call: Int)
 

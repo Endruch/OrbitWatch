@@ -10,6 +10,7 @@ enum Channel : uint8_t { CH_WATCH, CH_BLE, CH_USB };
 #include "../link/timesync.h"
 #include "../link/langsync.h"
 #include "../link/notes.h"
+#include "../link/player.h"
 #define OP_PREVIEWS 0xF0
 #define OP_ICONS 0xF1
 #define OP_APP_OPEN 0xF2
@@ -465,6 +466,7 @@ static void store_task(void *) {
         if (m.ch == CH_WATCH) store_quiet();
         const size_t n = calls_op(m.b[0]) ? calls_handle(m.ch, m.b, m.n, out) : time_op(m.b[0]) ? time_handle(m.ch, m.b, m.n, out)
                        : lang_op(m.b[0]) ? lang_handle(m.ch, m.b, m.n, out) : notes_op(m.b[0]) ? notes_handle(m.ch, m.b, m.n, out)
+                       : player_op(m.b[0]) ? player_handle(m.ch, m.b, m.n, out)
                        : store_handle(m.b, m.n, out);
         if (m.ch != CH_WATCH && n) {
           if (m.b[0] >= OP_FINISH) memcpy(last[m.ch], out, n), last_n[m.ch] = n, last_h[m.ch] = h, last_ms[m.ch] = millis();
@@ -582,6 +584,11 @@ static bool zone_at(Surface f, int x, int y, bool hold, Zone &out, bool pull = f
   }
   faces_unlock();
   return hit;
+}
+static const char *prog_name(int k) {
+  for (int i = 0; i < L_N; i++)
+    if (!strcmp(progs[k].id, WORD_KEY[i])) return tr((Word)i);
+  return progs[k].name;
 }
 static bool face_ask(uint8_t op, const char *id) {
   uint8_t b[3 + ID_MAX] = {op, 0, (uint8_t)strlen(id)};

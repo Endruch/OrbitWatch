@@ -7,10 +7,12 @@ import com.orbitwatch.android.protocol.CallEntry
 import com.orbitwatch.android.protocol.CallKind
 import com.orbitwatch.android.protocol.Cover
 import com.orbitwatch.android.protocol.DialResult
+import com.orbitwatch.android.protocol.FRAME_MOST
 import com.orbitwatch.android.protocol.FrameLink
 import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.Look
+import com.orbitwatch.android.protocol.PlayerNow
 import com.orbitwatch.android.protocol.RejectResult
 import com.orbitwatch.android.protocol.RingDo
 import com.orbitwatch.android.protocol.TalkState
@@ -139,7 +141,7 @@ class WatchClientTest {
         val w = watch()
         val h = w.client.hello()
         assertTrue(h.ready)
-        assertEquals(6, h.engine)
+        assertEquals(7, h.engine)
         assertEquals(16, h.appsMost)
         assertTrue(w.client.list().isEmpty())
         w.install("one", Kind.FACE, pack("one", "face", simple))
@@ -199,6 +201,21 @@ class WatchClientTest {
         val w = watch(lose = 40)
         w.install("big", Kind.FACE, big)
         assertEquals("big", w.client.list().single().id)
+    }
+
+    @Test
+    fun tellsThePlayer() = checked {
+        val w = watch()
+        val now = PlayerNow(7, true, true, true, true, 84_000, 224_000, 100, "Night Transit", "\u041C\u0430\u044F\u043A", "Low Tide", 5_000)
+        w.client.player(now)
+        w.client.player(now.copy(title = "\u0418\u043C\u044F ".repeat(60), artist = "A".repeat(300), coming = "B".repeat(300)))
+        w.client.player(null)
+        assertTrue(now.packed(FRAME_MOST - 2).size <= FRAME_MOST - 2)
+        assertTrue(now.copy(title = "\u0418".repeat(200), artist = "A".repeat(300), coming = "B".repeat(300)).packed(100).size <= 100)
+        assertTrue(now.same(now.copy(at = 94_300, read = 15_000)))
+        assertFalse(now.same(now.copy(at = 84_000, read = 15_000)))
+        assertFalse(now.same(now.copy(runs = false)))
+        assertTrue(now.copy(runs = false).same(now.copy(runs = false, read = 90_000)))
     }
 
     @Test

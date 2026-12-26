@@ -28,6 +28,7 @@ sealed interface WatchEvent {
     data class Ringing(val request: RingRequest) : WatchEvent
     data class Hangup(val request: HangupRequest) : WatchEvent
     data class CoverNow(val cover: Cover) : WatchEvent
+    data class Player(val request: PlayerRequest) : WatchEvent
     data object TimeAsk : WatchEvent
     data class Note(val request: NoteRequest) : WatchEvent
 }
@@ -66,6 +67,7 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
             op == Op.CALL_DO -> ringRequest(f)?.let { happened.trySend(WatchEvent.Ringing(it)) }
             op == Op.HANGUP -> if (f.size == 10) Reader(f, 2).let { happened.trySend(WatchEvent.Hangup(HangupRequest(it.u32(), it.u32().toInt()))) }
             op == Op.COVER_NOW -> if (f.size == 3) happened.trySend(WatchEvent.CoverNow(Cover.of(f[2].toInt())))
+            op == Op.PLAYER_DO -> playerRequest(f)?.let { happened.trySend(WatchEvent.Player(it)) }
             op == Op.TIME_ASK -> happened.trySend(WatchEvent.TimeAsk)
             op == Op.NOTE_DO -> noteRequest(f)?.let { happened.trySend(WatchEvent.Note(it)) }
             f.size < 3 -> Unit
@@ -93,6 +95,13 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
         val call = r.u32().toInt()
         val code = r.u8()
         return RingDo.entries.find { it.code == code }?.let { RingRequest(id, call, it) }
+    }
+
+    private fun playerRequest(f: ByteArray): PlayerRequest? {
+        if (f.size != 11) return null
+        val r = Reader(f, 2)
+        val what = PlayerDo.entries.getOrNull(r.u8()) ?: return null
+        return PlayerRequest(what, r.u32().toInt(), r.u32())
     }
 
     private fun noteRequest(f: ByteArray): NoteRequest? {
@@ -307,6 +316,10 @@ class WatchClient(private val link: FrameLink, scope: CoroutineScope) {
 
     suspend fun rejectResult(id: Long, result: RejectResult) {
         ask(Op.REJECT_RESULT, Bytes().u32(id.toInt()).u8(result.ordinal).bytes, 1000, 4, setOf(Status.OK, Status.NOT_FOUND))
+    }
+
+    suspend fun player(now: PlayerNow?) {
+        ask(Op.PLAYER, now?.packed(minOf(link.frame, FRAME_MOST) - 2) ?: byteArrayOf(0), 1000, 4, one)
     }
 
     private val one = setOf(Status.OK)

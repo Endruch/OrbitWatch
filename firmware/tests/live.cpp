@@ -49,7 +49,7 @@ int main(int c, char **v) {
       if (s[0] != '@') { order(s.data()); continue; }
       const size_t k = line_read(s.data() + 1, s.size() - 1, f);
       if (!k) continue;
-      const size_t m = calls_op(f[0]) ? calls_handle(CH_BLE, f, k, out) : time_op(f[0]) ? time_handle(CH_BLE, f, k, out) : lang_op(f[0]) ? lang_handle(CH_BLE, f, k, out) : notes_op(f[0]) ? notes_handle(CH_BLE, f, k, out) : store_handle(f, k, out);
+      const size_t m = calls_op(f[0]) ? calls_handle(CH_BLE, f, k, out) : time_op(f[0]) ? time_handle(CH_BLE, f, k, out) : lang_op(f[0]) ? lang_handle(CH_BLE, f, k, out) : notes_op(f[0]) ? notes_handle(CH_BLE, f, k, out) : player_op(f[0]) ? player_handle(CH_BLE, f, k, out) : store_handle(f, k, out);
       if (m) write(1, line, line_make(out, m, line));
     }
     step();

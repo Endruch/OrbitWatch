@@ -12,6 +12,7 @@ import com.orbitwatch.android.phone.Calls
 import com.orbitwatch.android.phone.Dialer
 import com.orbitwatch.android.phone.Notes
 import com.orbitwatch.android.phone.Pictures
+import com.orbitwatch.android.phone.Players
 import com.orbitwatch.android.phone.Ringer
 import com.orbitwatch.android.phone.Ringing
 import com.orbitwatch.android.phone.Talking
@@ -21,6 +22,7 @@ import com.orbitwatch.android.protocol.Item
 import com.orbitwatch.android.protocol.Kind
 import com.orbitwatch.android.protocol.LinkLost
 import com.orbitwatch.android.protocol.NotesInfo
+import com.orbitwatch.android.protocol.PlayerNow
 import com.orbitwatch.android.protocol.RejectRequest
 import com.orbitwatch.android.protocol.RejectResult
 import com.orbitwatch.android.protocol.Status
@@ -71,6 +73,7 @@ class Session private constructor(private val context: Context, private val scop
     private var rung: Ringing? = null
     private val talkWanted = Channel<Unit>(Channel.CONFLATED)
     private var talked: Talking? = null
+    private val playerWanted = Channel<Unit>(Channel.CONFLATED)
     private var sending: Job? = null
 
     private suspend fun go() {
@@ -90,6 +93,8 @@ class Session private constructor(private val context: Context, private val scop
         ringWanted.trySend(Unit)
         scope.launch { for (u in talkWanted) quietly("the call") { talk() } }
         talkWanted.trySend(Unit)
+        scope.launch { players() }
+        playerWanted.trySend(Unit)
         timeWanted.trySend(Unit)
         scope.launch { for (u in wordsWanted) quietly("language") { work.withLock { sendWords() } } }
         wordsWanted.trySend(Unit)
@@ -113,6 +118,7 @@ class Session private constructor(private val context: Context, private val scop
             is WatchEvent.Reject -> scope.launch { quietly("reject") { reject(e.request) } }
             is WatchEvent.Ringing -> scope.launch { quietly("a ringing call") { client.rejectResult(e.request.id, ringer.act(e.request)) } }
             is WatchEvent.Hangup -> scope.launch { quietly("hang up") { client.hangupResult(e.request.id, Talks.hangUp(context, e.request)) } }
+            is WatchEvent.Player -> Players.act(context, e.request)
             is WatchEvent.CoverNow -> Hub.update { it.copy(cover = e.cover) }
             is WatchEvent.Dial -> scope.launch { quietly("dial") { client.dialResult(e.request.id, dialer.answer(e.request)) } }
         }
@@ -167,6 +173,30 @@ class Session private constructor(private val context: Context, private val scop
 
     fun talkChanged() {
         talkWanted.trySend(Unit)
+    }
+
+    private suspend fun players() {
+        var told = false
+        var before: PlayerNow? = null
+        for (u in playerWanted) {
+            val now = Players.now(context)
+            if (told && (now === before || now != null && before?.same(now) == true)) continue
+            try {
+                client.player(now)
+                told = true
+                before = now
+            } catch (e: WatchRefused) {
+                if (e.status == Status.BAD_OP) return
+                Log.w(GattLink.TAG, "the player: ${e.message}")
+            } catch (e: LinkLost) {
+                Log.w(GattLink.TAG, "the player: ${e.message}")
+            }
+            delay(150)
+        }
+    }
+
+    fun playerChanged() {
+        playerWanted.trySend(Unit)
     }
 
     private suspend fun reject(r: RejectRequest) {

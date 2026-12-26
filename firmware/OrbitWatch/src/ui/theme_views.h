@@ -76,7 +76,7 @@ static void theme_data(ThemeState &s, uint8_t f) {
     }
     case SURF_MENU:
       for (const App &a : APPS) theme_item(s, "settings", tr(a.name));
-      for (int i = 0; i < progs_n; i++) theme_item(s, progs[i].id, progs[i].name)->removable = true;
+      for (int i = 0; i < progs_n; i++) theme_item(s, progs[i].id, prog_name(i))->removable = true;
       break;
     case SURF_FACES:
       for (int i = 0; i < faces_n; i++) {
@@ -100,7 +100,7 @@ static void theme_data(ThemeState &s, uint8_t f) {
       for (int i = 0; i < open_n; i++) {
         const bool own = opened[i].app != APP_INSTALLED;
         const int k = own ? -1 : prog_find(opened[i].id);
-        snprintf(theme_item(s, own ? "settings" : opened[i].id, own ? tr(APPS[opened[i].app].name) : k < 0 ? "" : progs[k].name)->more, sizeof s.items[0].more, "%s", view_word(opened[i].at));
+        snprintf(theme_item(s, own ? "settings" : opened[i].id, own ? tr(APPS[opened[i].app].name) : k < 0 ? "" : prog_name(k))->more, sizeof s.items[0].more, "%s", view_word(opened[i].at));
       }
       break;
     case SURF_PAIRING: {

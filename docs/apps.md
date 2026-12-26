@@ -23,6 +23,12 @@ The screen is 410 x 502; the top 105 pixels hold the watch's header: the back ar
 | `load()` | the kept string or `nil` |
 | `cardlog("start" / "stop")` | engine 6: the watch's log on the microSD card, on or off; it goes on with the app closed and the screen off |
 | `cardlog()` | engine 6: returns the state (`"off"`, `"on"`, `"nocard"`, `"failed"`), the records, the seconds and the touches |
+| `player()` | engine 7: what plays on the phone, or `nil` without the phone. A table: `on` (`false`: nothing plays), `playing`, `prev`, `next`, `seek` (what the player can do), `rev` (changes with each message from the phone), `track`, `at` and `length` in milliseconds (`length` 0: unknown), `title`, `artist`, `coming` (the next track, may be empty) |
+| `player(what, ms)` | engine 7: asks the phone: `"play"`, `"pause"`, `"next"`, `"prev"`, `"seek"` with the place in milliseconds. `false` if it was not sent |
+| `word(key)` | engine 7: the watch's own word (`src/lang.h`) in the phone's language |
+
+`bare = true` in `main.lua` (engine 7): the app draws its own header; a touch in the top 105 pixels still goes back. An app whose id is a key
+of `src/lang.h` has its name translated. An example of all this: `apps/music`.
 
 One app runs at a time. While it is off the screen `draw` is not called, but its memory is kept; once another one is opened, or it is
 closed with the cross in the list of open apps, only what `save` kept remains. On an error the app is closed with "Stopped" on the

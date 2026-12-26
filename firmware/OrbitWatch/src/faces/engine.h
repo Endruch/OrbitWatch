@@ -36,6 +36,19 @@ struct CardNow { uint8_t state; uint32_t lines, secs, touches; };
 static CardNow card_now;
 static volatile int8_t card_ask = -1;
 
+struct PlayerNow {
+  bool on, runs, can_prev, can_next, can_seek;
+  uint32_t rev, track, at, length;
+  uint16_t speed;
+  char title[96], artist[64], next[64];
+};
+enum PlayerDo : uint8_t { PLAYER_DO_PLAY, PLAYER_DO_PAUSE, PLAYER_DO_NEXT, PLAYER_DO_PREV, PLAYER_DO_SEEK };
+struct PlayerAsk { uint8_t what; uint32_t track, at; };
+#define PLAYER_ASKS 8
+static PlayerAsk player_asks[PLAYER_ASKS];
+static int player_asks_n;
+static bool (*player_seen)(PlayerNow &out);
+
 static void faces_lock();
 static void faces_unlock();
 
@@ -122,7 +135,7 @@ struct Runtime {
   bool painted;
   Surf *surf;
   uint32_t has;
-  bool acting;
+  bool acting, bare;
   Motion motions[MOTIONS];
 };
 
@@ -465,6 +478,29 @@ static int l_cardlog(lua_State *L) {
   const CardNow c = card_now;
   return lua_pushstring(L, CARD_S[c.state]), lua_pushinteger(L, c.lines), lua_pushinteger(L, c.secs), lua_pushinteger(L, c.touches), 4;
 }
+static int l_player(lua_State *L) {
+  static const char *const ASKS[] = {"play", "pause", "next", "prev", "seek", nullptr};
+  PlayerNow p;
+  const bool there = player_seen && player_seen(p);
+  if (!lua_isnoneornil(L, 1)) {
+    const int what = luaL_checkoption(L, 1, nullptr, ASKS);
+    const uint32_t at = what == PLAYER_DO_SEEK ? (uint32_t)luaL_checkinteger(L, 2) : 0;
+    faces_lock();
+    const bool room = there && player_asks_n < PLAYER_ASKS;
+    if (room) player_asks[player_asks_n++] = {(uint8_t)what, p.track, at};
+    faces_unlock();
+    return lua_pushboolean(L, room), 1;
+  }
+  if (!there) return lua_pushnil(L), 1;
+  lua_newtable(L);
+  auto yes = [&](const char *k, bool v) { lua_pushboolean(L, v), lua_setfield(L, -2, k); };
+  auto num = [&](const char *k, uint32_t v) { lua_pushinteger(L, v & 0x7FFFFFFF), lua_setfield(L, -2, k); };
+  auto str = [&](const char *k, const char *v) { lua_pushstring(L, v), lua_setfield(L, -2, k); };
+  yes("on", p.on), yes("playing", p.runs), yes("prev", p.can_prev), yes("next", p.can_next), yes("seek", p.can_seek);
+  num("rev", p.rev), num("track", p.track), num("at", p.at), num("length", p.length);
+  str("title", p.title), str("artist", p.artist), str("coming", p.next);
+  return 1;
+}
 static int l_wake(lua_State *L) { return rt_of(L)->wake = arg_n(L, 1, WAKE_MIN, 60000), 0; }
 static Surf *surf_of(lua_State *L) {
   Runtime *r = rt_of(L);
@@ -692,6 +728,7 @@ static int rt_setup(lua_State *L) {
                                    {"pull", l_pull}, {"size", l_size}, {"run", l_run}, {"lines", l_lines}, {"words", l_words}, {"badge", l_badge}, {nullptr, nullptr}};
   luaL_setfuncs(L, rt_of(L)->man.app ? APP : rt_of(L)->man.kind == K_THEME ? THEME : FACE, 0);
   if (rt_of(L)->man.app && rt_of(L)->man.engine >= 6) lua_pushcfunction(L, l_cardlog), lua_setfield(L, -2, "cardlog");
+  if (rt_of(L)->man.app && rt_of(L)->man.engine >= 7) lua_pushcfunction(L, l_player), lua_setfield(L, -2, "player"), lua_pushcfunction(L, l_word), lua_setfield(L, -2, "word");
   lua_pop(L, 1);
   luaL_requiref(L, "string", luaopen_string, 1), keep_only(L, STR);
   lua_pushcfunction(L, l_rep), lua_setfield(L, -2, "rep"), lua_pop(L, 1);
@@ -761,6 +798,7 @@ static int rt_main(lua_State *L) {
     return 0;
   }
   if (lua_getglobal(L, "draw") != LUA_TFUNCTION) luaL_error(L, "no draw()");
+  r->bare = r->man.app && r->man.engine >= 7 && lua_getglobal(L, "bare") == LUA_TBOOLEAN && lua_toboolean(L, -1);
   return 0;
 }
 static void push_w(lua_State *L, const FaceState &w) {

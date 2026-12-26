@@ -41,7 +41,7 @@ static void draw_apps() {
     if (k < 0) APPS[i].icon(x + 38, y + 36, INK, PANE);
     else prog_icon(progs[k].id, progs[k].name, x + 38, y + 36);
     char s[64];
-    snprintf(s, sizeof s, "%s", k < 0 ? tr(APPS[i].name) : progs[k].name);
+    snprintf(s, sizeof s, "%s", k < 0 ? tr(APPS[i].name) : prog_name(k));
     const Font &f = text_w(f_tile, s) > APP_NAME_W ? f_small : f_tile;
     name_fit(s, f, APP_NAME_W);
     text(f, s, x + 20, y + 82, INK, LEFT);
@@ -84,7 +84,7 @@ static void draw_open_w() {
     const bool own = opened[i].app != APP_INSTALLED;
     const int k = own ? -1 : prog_find(opened[i].id);
     char name[64];
-    snprintf(name, sizeof name, "%s", own ? tr(APPS[opened[i].app].name) : k < 0 ? "" : progs[k].name);
+    snprintf(name, sizeof name, "%s", own ? tr(APPS[opened[i].app].name) : k < 0 ? "" : prog_name(k));
     name_fit(name, f_tile, OPEN_X - X0 - 80);
     const char *at = view_word(opened[i].at);
     rrect(X0, y - 40, RW, 80, 34, PANE);

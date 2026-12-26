@@ -4,10 +4,13 @@
 
 static void draw_app_w() {
   const int k = prog_find(app_id);
-  if (rt_app && !strcmp(rt_app->man.id, app_id)) shapes_draw(*app_front, rt_app->blob), rrect(0, 0, LCD_W, 105, 0, BG);
-  else if (k >= 0 && *progs[k].err) text_in(f_mid, tr(L_stopped), LCD_W / 2, LCD_H / 2, RW, BAD);
-  char s[NAME_MAX_ + 1];
-  snprintf(s, sizeof s, "%s", k < 0 ? "" : progs[k].name), name_fit(s, f_mid, 240);
+  if (rt_app && !strcmp(rt_app->man.id, app_id)) {
+    shapes_draw(*app_front, rt_app->blob);
+    if (rt_app->bare) return;
+    rrect(0, 0, LCD_W, 105, 0, BG);
+  } else if (k >= 0 && *progs[k].err) text_in(f_mid, tr(L_stopped), LCD_W / 2, LCD_H / 2, RW, BAD);
+  char s[64];
+  snprintf(s, sizeof s, "%s", k < 0 ? "" : prog_name(k)), name_fit(s, f_mid, 240);
   header(s);
 }
 static void tap_app_w(int x, int y) {
@@ -34,6 +37,10 @@ static void app_watch(const tm &now) {
     calls = app_calls, strcpy(id, app_called);
     faces_unlock();
     if (!pairing_shown()) drag_cancel(), sheet_set(notes, 0, true), sheet_set(apps, 0, true), app_go(id);
+  }
+  if (player_changed) {
+    player_changed = false;
+    if (view == W_APP) app_fresh = true;
   }
   if (app_hit) app_hit = false, haptics_touch(set.touch);
   if (app_dirty) app_dirty = false, redraw = redraw || view == W_APP;

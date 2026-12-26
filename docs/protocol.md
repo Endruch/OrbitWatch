@@ -163,6 +163,22 @@ taken. Without the link the call is off the watch's screen at once, and after 2 
 
 To try it without a phone: `orbit.py --usb calls tools/calls.json --answer busy` sends a log and answers in the phone's place.
 
+## Player
+
+What plays on the phone, whatever app it is, and its buttons on the watch. The code: `link/player.h`. Status 2 to op 0x50 means the firmware knows nothing of it.
+
+| op | Command | From | Data | Answer |
+|---|---|---|---|---|
+| 0x50 | PLAYER | phone | flags u8, track u32, position u32 (ms), length u32 (ms, 0: unknown), speed u16 (percent), title, artist, next track (strings, UTF-8); or a single byte 0: nothing plays | |
+| 0x51 | PLAYER_DO | **watch** | what u8 (0 play, 1 pause, 2 next, 3 previous, 4 seek), track u32, position u32 (ms, for the seek) | none: the phone sends a new PLAYER |
+
+- The flags: 1 there is a player, 2 it plays, 4 it has a previous track, 8 a next one, 16 it can seek. The watch dims what the player cannot do.
+- Send PLAYER after each connection and when something in it changes. The watch counts the position on by itself, by the speed: send it again only
+  if the real one is a second or more away.
+- The watch keeps 95 bytes of the title and 63 of the artist and of the next track, cut by whole characters. An unknown artist or next track is an empty string.
+- PLAYER_DO is a request as DIAL is: no 0x80 bit, seq 0. The track is the one the watch showed, 0 if there was none; the phone seeks only if it is still the same.
+- The watch forgets the player with the link.
+
 ## Time
 
 The phone's time on the watch. The code: `link/timesync.h`. Status 2 to op 0x30 means the firmware takes no time.

@@ -24,7 +24,7 @@ int main(int c, char **v) {
     if (ch != '\n') { if (n < (int)sizeof line) line[n++] = ch; continue; }
     const size_t k = line_read(line, n, f); n = -1;
     if (!k || (lose && rand() % lose == 0)) continue;
-    const size_t m = calls_op(f[0]) ? calls_handle(CH_USB, f, k, out) : time_op(f[0]) ? time_handle(CH_USB, f, k, out) : lang_op(f[0]) ? lang_handle(CH_USB, f, k, out) : notes_op(f[0]) ? notes_handle(CH_USB, f, k, out) : store_handle(f, k, out);
+    const size_t m = calls_op(f[0]) ? calls_handle(CH_USB, f, k, out) : time_op(f[0]) ? time_handle(CH_USB, f, k, out) : lang_op(f[0]) ? lang_handle(CH_USB, f, k, out) : notes_op(f[0]) ? notes_handle(CH_USB, f, k, out) : player_op(f[0]) ? player_handle(CH_USB, f, k, out) : store_handle(f, k, out);
     cover_poll(), sent.clear();
     if (crash && up.on && up.got >= crash) _exit(9);
     if (rand() % 5 == 0) dprintf(1, "loop: longest gap 15 ms (rest 15); heap 1, least 1\n");
