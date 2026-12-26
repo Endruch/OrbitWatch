@@ -126,6 +126,9 @@ def pack(path):
                 files.append((n[:-4], picture(full)))
             else:
                 files.append((n, open(full, "rb").read()))
+        own = json.load(open(os.path.join(path, "manifest.json"))).get("face") if kind == "theme" else None
+        if own:
+            files.append(("face.owp", pack(os.path.join(path, "..", "..", "faces", own))[1]))
         blob = build(files)
     else:
         blob = open(path, "rb").read()

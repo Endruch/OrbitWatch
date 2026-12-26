@@ -94,7 +94,7 @@ static void time_watch(const tm &now) {
 static void sync_watch() {
   if (time_changed) time_changed = false, redraw = true;
   if (theme_poll()) redraw = true;
-  if (lang_poll()) redraw = theme_fresh = true;
+  if (lang_poll()) redraw = theme_fresh = face_fresh = true;
 }
 static void charge_watch() {
   static bool usb = bat_usb;

@@ -41,7 +41,7 @@ static int theme_acts_n;
 static volatile uint32_t theme_has, theme_wake_at;
 static volatile bool theme_asked, theme_fresh, theme_drawn;
 static FaceState face_want;
-static volatile bool face_asked;
+static volatile bool face_asked, face_fresh;
 static volatile bool face_dirty;
 static volatile bool faces_ready;
 static volatile uint32_t face_shown;
@@ -482,9 +482,9 @@ static bool store_post(uint8_t, const uint8_t *b, size_t n) {
 #endif
 
 static void face_update(const FaceState &s) {
-  if (!memcmp(&s, &face_want, sizeof s)) return;
+  if (!face_fresh && !memcmp(&s, &face_want, sizeof s)) return;
 #ifdef ORBIT_HOST
-  face_want = s;
+  face_want = s, face_fresh = false;
   Job run = {J_RUN};
   job_do(run);
 #else
@@ -492,7 +492,7 @@ static void face_update(const FaceState &s) {
   face_want = s;
   portEXIT_CRITICAL(&face_mux);
   if (face_asked || !rt_now) return;
-  face_asked = true;
+  face_asked = true, face_fresh = false;
   Job *none = nullptr;
   if (xQueueSend(job_q, &none, 0) != pdTRUE) face_asked = false, memset(&face_want, 0, sizeof face_want);
 #endif

@@ -427,7 +427,7 @@ static int rt_setup(lua_State *L) {
   static const char *const TAB[] = {"concat", "insert", "remove", "sort", "unpack", nullptr};
   static const luaL_Reg OURS[] = {{"rect", l_rect}, {"circle", l_circle}, {"ring", l_ring}, {"line", l_line}, {"text", l_text},
                                   {"width", l_width}, {"image", l_image}, {"icon", l_icon}, {"key", l_key}, {"arc", l_arc}, {nullptr, nullptr}};
-  static const luaL_Reg FACE[] = {{"part", l_part}, {"color", l_color}, {nullptr, nullptr}};
+  static const luaL_Reg FACE[] = {{"part", l_part}, {"color", l_color}, {"word", l_word}, {nullptr, nullptr}};
   static const luaL_Reg APP[] = {{"save", l_save}, {"load", l_load}, {"wake", l_wake}, {nullptr, nullptr}};
   luaL_requiref(L, "_G", luaopen_base, 0), keep_only(L, BASE), luaL_setfuncs(L, OURS, 0);
   static const luaL_Reg THEME[] = {{"zone", l_zone}, {"hold", l_hold}, {"scroll", l_scroll}, {"word", l_word}, {"appicon", l_appicon}, {"wake", l_wake}, {nullptr, nullptr}};

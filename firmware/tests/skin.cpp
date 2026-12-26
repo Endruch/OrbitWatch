@@ -59,7 +59,8 @@ int main(int, char **v) {
   host_dir(), on_restart = [] {}, setup(), store_start(""), set.sleep = 5, run(100);
   CK(put(load(pk + "/dial.owp"))); CK(put(load(pk + "/stopwatch.owp")));
   CK(put(load(pk + "/theme-orbit.owp"))); if (!why.empty()) printf("%s\n", why.c_str());
-  CK(theme_has == 1 && !strcmp(theme_id(), "theme-orbit"));
+  CK(theme_has == 1 && !strcmp(theme_id(), "theme-orbit") && !strcmp(face_cur, "orbit") && faces_n == 2);
+  set.secs = true, st = CONNECTED, bat_pct = 87, run(1200), shot("face"), set.secs = false;
   sheet_open(), shot("first"); CK(grid == 0 && grid_end() == 126);
   drag_(300, 300, 300, 170, 400); CK(grid == 126); shot("second");
   tap(270, 125); CK(grid == 0 && open_all(apps));
@@ -96,7 +97,7 @@ int main(int, char **v) {
   tap(205, 60), run(50);
   const Bytes face = make("its-own", "face", "function draw(w) circle(205, 251, 50, 0xFF0000) end function preview(w) end");
   CK(put(make("faced", "theme", "function menu(w, v) circle(205, 251, 90, 0x00FF00) zone('back', 0, 0, 410, 502) end", face)));
-  CK(!strcmp(face_cur, "its-own") && theme_has == 1 && faces_n == 2);
+  CK(!strcmp(face_cur, "its-own") && theme_has == 1 && faces_n == 3);
   sheet_open(), tap(205, 251); CK(!out(apps));
   face_ask(OP_USE, "dial"), run(50); CK(!strcmp(face_cur, "dial"));
   face_ask(OP_USE, "theme-orbit"), run(50); CK(!strcmp(face_cur, "dial") && theme_has == 1 && !strcmp(theme_id(), "theme-orbit"));
