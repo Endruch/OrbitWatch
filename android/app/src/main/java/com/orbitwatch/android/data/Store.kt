@@ -26,6 +26,10 @@ class Store(context: Context) {
         get() = p.getString("address", null)
         set(v) = p.edit { putString("address", v) }
 
+    var parted: Boolean
+        get() = p.getBoolean("parted", false)
+        set(v) = p.edit { putBoolean("parted", v) }
+
     var calls: CallSettings
         get() = CallSettings(p.getBoolean("calls_log", false), p.getBoolean("calls_names", false), p.getBoolean("calls_dial", false))
         set(v) = p.edit { putBoolean("calls_log", v.log).putBoolean("calls_names", v.names).putBoolean("calls_dial", v.dial) }
